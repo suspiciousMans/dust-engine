@@ -150,6 +150,11 @@ impl Scene {
             let k = 0.92 + 0.08 * (sim.time * 3.1 + m.pos.x).sin();
             l.push((m.pos, m.radius, [m.color[0] * k, m.color[1] * k, m.color[2] * k]));
         }
+        // The lantern flare.
+        if sim.flare_t > 0.0 {
+            l.truncate(11);
+            l.push((sim.player.pos + Vec3::new(0.0, 2.5, 0.0), 55.0, [0.95 * sim.flare_t, 0.82 * sim.flare_t, 0.55 * sim.flare_t]));
+        }
         // The gate's pale doorway.
         if sim.gate_open {
             l.push((sim.world.gate + Vec3::new(0.0, 6.0, 4.0), 40.0, [0.4, 0.6, 0.9]));

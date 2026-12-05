@@ -79,6 +79,8 @@ pub struct Staring {
     pub from_night: u32,
     /// Where it stands when nobody is near.
     pub home: Vec3,
+    /// Seconds a lantern flare still holds it back.
+    pub stun: f32,
 }
 
 pub struct FarLandmark {
@@ -432,6 +434,7 @@ impl World {
                 yaw: rng.range(0.0, 6.28),
                 from_night: if i < 4 { 0 } else { 1 + (i as u32 - 4) / 2 },
                 home: Vec3::new(*x, y, *z),
+                stun: 0.0,
             });
         }
     }
