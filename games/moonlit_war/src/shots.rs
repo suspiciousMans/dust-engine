@@ -45,7 +45,7 @@ fn free(g: &mut Moonlit, eye: [f32; 3], target: [f32; 3]) {
 fn echo(g: &mut Moonlit, index: usize, t: f32) {
     g.sim.echo = Some(EchoPlay { index, t });
     let title = g.sim.story.echoes.get(index).map(|e| e.title.clone()).unwrap_or_default();
-    g.set_banner(&format!("Echo {}", crate::ui::roman(index as u32)), &title, 60.0);
+    g.set_banner(&format!("Echo {}", crate::ui::roman(index as u32 + 1)), &title, 60.0);
 }
 
 fn all_explored(g: &mut Moonlit) {
@@ -117,7 +117,7 @@ impl Tour {
             } },
             Shot { name: "12_echo_three", settle: 8, setup: |g| {
                 place(g, (150.0, -35.0), -1.57, 0.2, 12.0, 0);
-                free(g, [118.0, 15.0, -38.0], [196.0, 26.0, -35.0]);
+                free(g, [128.0, 13.0, -38.0], [190.0, 22.0, -35.0]);
                 echo(g, 2, 12.0);
             } },
             Shot { name: "13_lantern_path", settle: 40, setup: |g| {

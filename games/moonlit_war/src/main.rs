@@ -9,6 +9,7 @@ mod audio;
 mod gfx;
 mod party;
 mod scene;
+mod scripting;
 mod settings;
 mod shots;
 mod sim;
@@ -55,6 +56,7 @@ pub struct Moonlit {
     renderer: Option<Renderer>,
     egui: Option<EguiState>,
     audio: audio::Audio,
+    scripts: scripting::Scripts,
     pub sim: Sim,
     pub screen: Screen,
     pub settings: Settings,
@@ -94,6 +96,7 @@ impl Moonlit {
             renderer: None,
             egui: None,
             audio: audio::Audio::new(),
+            scripts: scripting::Scripts::start(scripting::scripts_dir(&root), settings::data_dir().join("ox_cache")),
             sim,
             screen: Screen::Title,
             settings,
@@ -195,10 +198,11 @@ impl Moonlit {
                 let t = s.phase_t.min(ENDING_LEN);
                 let p = s.player.pos;
                 let k = t / ENDING_LEN;
+                let gy = s.world.map.height_at(SWORD.x + 196.0, SWORD.z).max(9.0);
                 Cam {
-                    eye: p + Vec3::new(-9.0 + 5.0 * k, 2.6 + 7.0 * k, 15.0 - 4.0 * k),
-                    target: SWORD + Vec3::new(190.0, 14.0 + 40.0 * k, 0.0),
-                    fov: 58.0 + 6.0 * k,
+                    eye: p + Vec3::new(-16.0 + 6.0 * k, 4.0 + 9.0 * k, 18.0 - 3.0 * k),
+                    target: Vec3::new(SWORD.x + 196.0, gy + 18.0 + 30.0 * k, SWORD.z),
+                    fov: 60.0 + 6.0 * k,
                 }
             }
             _ => self.cam_forward_pose(),
@@ -272,7 +276,7 @@ impl Moonlit {
             match e {
                 Event::EchoStart(i) => {
                     let title = self.sim.story.echoes.get(i).map(|e| e.title.clone()).unwrap_or_default();
-                    self.set_banner(&format!("Echo {}", ui::roman(i as u32)), &title, 5.0);
+                    self.set_banner(&format!("Echo {}", ui::roman(i as u32 + 1)), &title, 5.0);
                 }
                 Event::EchoEnd(_) => self.set_banner("", "Echo heard", 3.0),
                 Event::NightPassed(n) => self.set_banner("", &format!("Night {}", ui::roman(n)), 4.0),
@@ -456,6 +460,12 @@ impl Game for Moonlit {
         let res = self.settings.res_scale();
         let internal = ((size.0 as f32 * res).round(), (size.1 as f32 * res).round());
 
+        let (flicker, fog) = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night);
+        {
+            let sc = self.scene.as_mut().unwrap();
+            sc.flicker = flicker;
+            sc.fog = fog;
+        }
         let mut renderer = self.renderer.take().unwrap();
         renderer.resize_if_needed(gl, size)?;
         renderer.set_time(self.sim.time);

@@ -12,7 +12,7 @@ use dust_engine::mesh::GpuMesh;
 
 use crate::gfx::{Frame, Gfx};
 use crate::sim::{Phase, Sim, ECHO_LEN};
-use crate::world::{figure_parts, part, Part, Shape, CAMP, SWORD};
+use crate::world::{figure_parts, part, Part, Shape, SWORD};
 
 pub const FAR: f32 = 1200.0;
 pub const MOON_RADIUS: f32 = 0.15;
@@ -38,6 +38,9 @@ pub struct Scene {
     chunk_meshes: HashMap<(usize, usize, usize), GpuMesh>,
     chunk_lod: HashMap<(usize, usize), usize>,
     motes: Vec<Vec3>,
+    /// Campfire flicker and fog colour, supplied each frame by the scripts.
+    pub flicker: f32,
+    pub fog: [f32; 3],
 }
 
 pub fn echo_alpha(t: f32) -> f32 {
@@ -48,10 +51,6 @@ pub fn echo_alpha(t: f32) -> f32 {
 
 fn hash(i: f32) -> f32 {
     ((i * 12.9898).sin() * 43758.5).fract().abs()
-}
-
-pub fn fire_flicker(t: f32) -> f32 {
-    0.82 + 0.12 * (t * 11.0).sin() + 0.08 * (t * 23.0 + 1.3).sin() + 0.05 * (t * 41.0).sin()
 }
 
 pub fn draw_parts(gl: &glow::Context, g: &Gfx, base: &Mat4, parts: &[Part], alpha: f32, emissive_boost: f32) {
@@ -76,7 +75,7 @@ impl Scene {
                 Vec3::new(hash(f) * 90.0 - 45.0, hash(f + 400.0) * 5.0 + 0.5, hash(f + 800.0) * 90.0 - 45.0)
             })
             .collect();
-        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes })
+        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, flicker: 0.82, fog: [0.032, 0.048, 0.092] })
     }
 
     /// Streams terrain chunk meshes in for the LOD each chunk currently wants.
@@ -108,7 +107,7 @@ impl Scene {
     }
 
     pub fn lights(&self, sim: &Sim) -> Vec<(Vec3, f32, [f32; 3])> {
-        let fl = fire_flicker(sim.time);
+        let fl = self.flicker;
         let f = sim.fire_pos();
         let mut l = vec![(f + Vec3::new(0.0, 1.8, 0.0), 30.0, [1.25 * fl, 0.62 * fl, 0.24 * fl])];
         for c in &sim.party {
@@ -130,11 +129,6 @@ impl Scene {
         l
     }
 
-    pub fn fog_color(sim: &Sim) -> [f32; 3] {
-        let n = (sim.night as f32).min(6.0);
-        [0.032 + n * 0.006, 0.048, 0.092 - n * 0.006]
-    }
-
     pub fn frame(&self, sim: &Sim, cam: &Cam, internal: (f32, f32), aspect: f32) -> Frame {
         Frame {
             view: Mat4::look_at_rh(cam.eye, cam.target, Vec3::Y),
@@ -143,7 +137,7 @@ impl Scene {
             time: sim.time,
             moon_dir: moon_sky_dir(),
             light_dir: moon_light_dir(),
-            fog_color: Self::fog_color(sim),
+            fog_color: self.fog,
             fog_start: 18.0,
             fog_end: 430.0,
             snap: [internal.0, internal.1],
@@ -226,7 +220,7 @@ impl Scene {
 
     fn draw_fire(&self, gl: &glow::Context, sim: &Sim) {
         let g = &self.gfx;
-        let fl = fire_flicker(sim.time);
+        let fl = self.flicker;
         let fire_pos = sim.fire_pos();
         let flame = [
             part(Shape::Cone, Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, Vec3::new(1.5 * fl, 2.2 * fl, 1.5 * fl), [1.0, 0.45, 0.12], 1.6),
@@ -336,7 +330,7 @@ impl Scene {
         };
         let g = &self.gfx;
         g.set_blend(gl, true);
-        let a = echo_alpha(t) * 0.55 * a_scale;
+        let a = echo_alpha(t) * 0.7 * a_scale;
         let u = (t / ECHO_LEN).clamp(0.0, 1.0);
         let spear = |x: f32| part(Shape::Cylinder, Vec3::new(x, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8);
         let half = std::f32::consts::FRAC_PI_2;
@@ -377,7 +371,8 @@ impl Scene {
                     let x = 152.0 + (k % 3) as f32 * 3.0;
                     self.ghost(gl, SWORD + Vec3::new(x, 9.0, z), half, 2.0, bow, a, None);
                 }
-                self.ghost(gl, SWORD + Vec3::new(196.0, 9.0, 0.0), half, 52.0, 0.35 * (1.0 - u) + 0.1, a * 0.55, None);
+                let gy = sim.world.map.height_at(SWORD.x + 196.0, SWORD.z).max(9.0);
+                self.ghost(gl, Vec3::new(SWORD.x + 196.0, gy, SWORD.z), half, 64.0, 0.35 * (1.0 - u) + 0.1, a * 0.8, None);
                 // The sword it holds out, a column of pale light.
                 let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.7, 120.0, 0.7), [0.6, 0.8, 1.0], 1.2);
                 draw_parts(gl, g, &Mat4::from_translation(SWORD + Vec3::new(168.0, 9.0, 0.0)), &[col], a * 0.4 * u, 0.2);
@@ -386,15 +381,3 @@ impl Scene {
         g.set_blend(gl, false);
     }
 }
-
-/// Where the lantern prompt should hang in world space.
-pub fn prompt_anchor(sim: &Sim) -> Vec3 {
-    if sim.near_fire() {
-        sim.fire_pos() + Vec3::new(0.0, 3.2, 0.0)
-    } else {
-        sim.player.pos + Vec3::new(0.0, 3.0, 0.0)
-    }
-}
-
-#[allow(dead_code)]
-pub const CAMP_POS: Vec3 = CAMP;
