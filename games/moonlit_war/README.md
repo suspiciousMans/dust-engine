@@ -5,18 +5,20 @@ Plan: see the project's "Moonlit War" plan doc. Built on the Dust engine.
 
 ```
 cargo run -p moonlit_war --release        # the game: title screen, then Begin
-cargo test -p moonlit_war                 # 25 tests: sim rules, story file, save/settings, audio loops, .ox parity
+cargo test -p moonlit_war                 # 50 tests: sim rules, story file, save/settings, audio loops, .ox parity
 MOONLIT_SHOTS=out/ xvfb-run -a ./target/debug/moonlit_war   # screenshot tour of every screen -> PNGs
 ```
 
-Controls: WASD move, mouse look, Shift run, E rest at the fire, Q light the lantern path (on the ledge),
-M map, Esc pause. Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
+Controls: WASD move, mouse look, Shift run, E rest at the fire / read found objects, Q light the lantern path (on the ledge),
+F flare the lantern (drives watchers back), J journal, M map, Esc pause. Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
 (default `./moonlit_saves`).
 
-## The demo
-Walk the valley to the Riverblade, climb the pilgrim steps, hear three echoes of the war (the foot of the steps,
-the middle of the blade, the broken tip), light the Wizard's lantern path from the ledge to reach the tip, rest at
-the fire between nights. The third echo ends the demo.
+## The game
+Five regions (Riverblade, Spearhold, Bolt Market, Shield Lake, Crown Field), fifteen echoes of the war, a branching
+final scene with four endings, 19 found objects collected in the journal, and watchers that creep closer whenever
+you look away. Every visual is a procedurally sculpted mesh (`modeling.rs`, `models.rs`, `landmarks.rs`, `props.rs`);
+the world is lit by the moon, lamps and braziers, with ground fog and drifting ash. There is no violence: the only
+weapon is your lantern.
 
 ## Layout
 `sim.rs` is the whole game with no window (`SimInput` in, state out; what the tests drive). `scene.rs` draws it,
@@ -25,8 +27,8 @@ the fire between nights. The third echo ends the demo.
 same formulas run in Rust (`scripting.rs`, with a test that the two agree).
 
 ## Where the story goes
-Everything narrative lives in `story/story.ron` and every line there is a
-`[STORY HOOK]` placeholder. Edit the RON file; no recompiling needed.
+Everything narrative lives in `story/story.ron` (schema at the top of the file); found-object text is in `src/notes.rs`.
+Edit the RON file; no recompiling needed.
 
 ## Not done yet
-- Other four regions (far landmarks only), combat, skinned characters, shadows.
+- Skinned character animation and real shadow maps.
