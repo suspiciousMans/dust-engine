@@ -238,3 +238,67 @@ fn run(pad: bool) {
         a.problems.join("\n")
     );
 }
+
+/// Fast preview of the art alone: `PHOSPHOR_GALLERY=/tmp/art cargo test -p phosphor art_preview`.
+#[test]
+fn art_preview() {
+    use crate::art::*;
+    use crate::kit::Rect;
+    let mut a = Audit::new("art_");
+    let mut c = rec();
+    c.clear(crate::palette::BLACK);
+    lighthouse(&mut c, 40, 150, 90, 0.4);
+    station(
+        &mut c,
+        (100, 10),
+        Cut {
+            build: 1.0,
+            time: 1.0,
+            sweep: 0.6,
+            docked: true,
+            relay_warm: false,
+        },
+    );
+    station(
+        &mut c,
+        (210, 10),
+        Cut {
+            build: 0.55,
+            time: 1.0,
+            sweep: 0.6,
+            docked: true,
+            relay_warm: false,
+        },
+    );
+    let whos = [
+        Who::Varga,
+        Who::Anselm,
+        Who::Dez,
+        Who::Mara,
+        Who::Hale,
+        Who::Orrin,
+        Who::Kestrel,
+        Who::Ch9,
+        Who::Dish,
+        Who::Ring,
+        Who::Vesper,
+    ];
+    for (i, w) in whos.iter().enumerate() {
+        portrait(
+            &mut c,
+            100 + (i as i32 % 6) * 24,
+            110 + (i as i32 / 6) * 24,
+            *w,
+            0.5,
+        );
+    }
+    a.check("sheet1", &c);
+    let mut c = rec();
+    for (i, id) in ["home", "clearwater", "next_keeper", "long_light"]
+        .iter()
+        .enumerate()
+    {
+        vignette(&mut c, Rect::new(16, 4 + i as i32 * 48, 288, 40), id, 1.3);
+    }
+    a.check("sheet2", &c);
+}

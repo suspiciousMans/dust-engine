@@ -328,6 +328,17 @@ impl Game {
             Phase::Boot(t) => {
                 c.clear(BLACK);
                 boot_screen(c, &story.boot_lines, *t);
+                crate::art::station(
+                    c,
+                    (214, 16),
+                    crate::art::Cut {
+                        build: (*t / 4.2).min(1.0),
+                        time: *t,
+                        sweep: *t * 0.7,
+                        docked: true,
+                        relay_warm: false,
+                    },
+                );
                 previously(c, story, &self.save, *t);
             }
             Phase::Shift(s) => {

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::art;
 use crate::chrome::CONTENT;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
@@ -325,7 +326,10 @@ impl Inbox {
             return;
         };
         let inner = kit::panel(c, PANE, if t.doc { "DOCUMENT" } else { "MESSAGE" }, true);
-        c.text(inner.x, inner.y, &format!("FROM  {}", t.from), BRIGHT);
+        art::ornate(c, PANE, MID);
+        art::portrait(c, inner.x, inner.y, art::Who::from_sender(&t.from), time);
+        let hx = inner.x + art::PORTRAIT_W + 4;
+        c.text(hx, inner.y + 1, &format!("FROM  {}", t.from), BRIGHT);
         if let Some(left) = item
             .left
             .filter(|_| item.answered.is_none() && !item.lapsed)
@@ -342,8 +346,8 @@ impl Inbox {
                 },
             );
         }
-        c.text(inner.x, inner.y + 9, &format!("RE    {}", t.subject), MID);
-        c.hline(inner.x, inner.right() - 1, inner.y + 19, DIM);
+        c.text(hx, inner.y + 10, &format!("RE  {}", t.subject), MID);
+        c.hline(inner.x, inner.right() - 1, inner.y + 20, DIM);
         let lines = body_lines(story, &item.key);
         let rows = body_rows(story, &item.key);
         let mut budget = self.typed as usize;

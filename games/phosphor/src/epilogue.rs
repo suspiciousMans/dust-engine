@@ -4,6 +4,7 @@
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::art;
 use crate::chrome;
 use crate::kit::{self, Rect};
 use crate::palette::*;
@@ -14,6 +15,9 @@ const PANEL: Rect = Rect::new(12, 17, 296, 164);
 const COLS: usize = 47;
 const LINE: i32 = 9;
 const PARA: i32 = 4;
+/// Height of the ending's banner at the top of each page, and the gap under it.
+const BANNER: i32 = 34;
+const GAP: i32 = 6;
 pub const TYPE_RATE: f32 = 45.0;
 
 /// One screenful of the epilogue: lines, with `None` for a paragraph gap.
@@ -30,7 +34,7 @@ pub fn pages(story: &Story, ending: Option<usize>, save: &Save) -> Vec<Page> {
             }
         }
     }
-    let room = PANEL.inset(4).h - 4;
+    let room = PANEL.inset(4).h - 4 - BANNER - GAP;
     let mut out: Vec<Page> = Vec::new();
     let mut page: Page = Vec::new();
     let mut used = 0;
@@ -118,6 +122,7 @@ pub fn draw(
         e.map(|e| e.title.as_str()).unwrap_or("SHIFT COMPLETE")
     };
     let inner = kit::panel(c, PANEL, title, true);
+    art::ornate(c, PANEL, MID);
     let typing;
     if on_record {
         typing = false;
@@ -126,7 +131,15 @@ pub fn draw(
         let p = &pages[page];
         let mut budget = (time * TYPE_RATE) as usize;
         typing = budget < page_chars(p);
-        let mut y = inner.y + 2;
+        if let Some(e) = e {
+            art::vignette(
+                c,
+                Rect::new(inner.x, inner.y + 1, inner.w, BANNER),
+                &e.id,
+                time,
+            );
+        }
+        let mut y = inner.y + 2 + BANNER + GAP;
         let mut cursor = None;
         for l in p {
             match l {

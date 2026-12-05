@@ -192,6 +192,7 @@ impl Survey {
         c.hline(inner.x, inner.right() - 1, base, DIM);
         c.dotted_line(inner.x, base - 22, inner.right() - 1, base - 22, 4, DIM);
 
+        self.draw_dish(c, inner, time);
         let target = self
             .current(story)
             .filter(|_| self.entries.get(self.sel).is_some_and(|e| !e.done));
@@ -342,9 +343,54 @@ impl Survey {
         }
         if let Some(t) = self.current(story) {
             if !t.hint.is_empty() && !self.entries.get(self.sel).is_some_and(|e| e.done) {
-                for (i, l) in kit::wrap(&t.hint, 31).iter().take(2).enumerate() {
+                for (i, l) in kit::wrap(&t.hint, 26).iter().take(2).enumerate() {
                     c.text(inner.x + 1, inner.y + 1 + i as i32 * 8, l, DIM);
                 }
+            }
+        }
+    }
+
+    /// The dish itself in the scope's empty corner, tipping as you tune and
+    /// ringing when the signal is strong.
+    fn draw_dish(&self, c: &mut PixelCanvas, inner: Rect, time: f32) {
+        let (bx, by) = (inner.right() - 14, inner.y + 26);
+        let col = if self.signal >= LOCK_LEVEL {
+            BRIGHT
+        } else if self.signal > 0.12 {
+            MID
+        } else {
+            DIM
+        };
+        c.vline(bx, by - 4, by, DIM);
+        c.hline(bx - 4, bx + 4, by, DIM);
+        let a = -0.5 - self.freq * 1.1;
+        let (dx, dy) = ((a.cos() * 9.0) as i32, (a.sin() * 9.0) as i32);
+        let (nx, ny) = (-dy / 2, dx / 2);
+        let pivot = (bx, by - 5);
+        c.line(pivot.0 + nx, pivot.1 + ny, pivot.0 - nx, pivot.1 - ny, col);
+        c.line(
+            pivot.0 + nx,
+            pivot.1 + ny,
+            pivot.0 + nx + dx / 3,
+            pivot.1 + ny + dy / 3,
+            col,
+        );
+        c.line(
+            pivot.0 - nx,
+            pivot.1 - ny,
+            pivot.0 - nx + dx / 3,
+            pivot.1 - ny + dy / 3,
+            col,
+        );
+        if self.signal > 0.12 {
+            for k in 1..=3 {
+                let r = 4 + k * 4 + ((time * 8.0) as i32 % 4);
+                let ang = a + (k as f32 - 2.0) * 0.12;
+                c.set(
+                    pivot.0 + (ang.cos() * r as f32) as i32,
+                    pivot.1 + (ang.sin() * r as f32) as i32,
+                    col,
+                );
             }
         }
     }

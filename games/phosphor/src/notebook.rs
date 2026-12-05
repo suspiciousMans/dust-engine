@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::art;
 use crate::kit::{self, Rect};
 use crate::palette::*;
 use crate::story::Story;
@@ -65,6 +66,7 @@ pub fn listed(story: &Story, flags: &BTreeSet<String>) -> Vec<(usize, Q)> {
 pub fn draw(c: &mut PixelCanvas, story: &Story, flags: &BTreeSet<String>, sel: usize, time: f32) {
     c.fill_rect(PANEL.x - 2, PANEL.y - 4, PANEL.w + 4, PANEL.h + 6, BLACK);
     let inner = kit::panel(c, PANEL, "NOTEBOOK", true);
+    art::ornate(c, PANEL, MID);
     let list = listed(story, flags);
     let open = list.iter().filter(|(_, q)| *q == Q::Open).count();
     let done = list.len() - open;
