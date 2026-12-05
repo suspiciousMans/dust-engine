@@ -8,7 +8,8 @@ use dust_engine::glam::{Quat, Vec2, Vec3};
 
 use crate::party::{Companion, Kind};
 use crate::story::Story;
-use crate::world::{World, CAMP, LANTERN_SLABS};
+use crate::regions::REGION_COUNT;
+use crate::world::{World, CAMP};
 
 pub const PLAYER_SPEED: f32 = 4.4;
 pub const ECHO_LEN: f32 = 24.0;
@@ -17,6 +18,7 @@ pub const ECHO_COUNT: usize = 3;
 /// Seconds the screen is dark while the party sleeps.
 pub const REST_LEN: f32 = 5.0;
 pub const ENDING_LEN: f32 = 16.0;
+pub const TRAVEL_LEN: f32 = 2.4;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct SimInput {
@@ -28,6 +30,10 @@ pub struct SimInput {
     pub ability: bool,
     /// Camera look this frame, radians (x = yaw, y = pitch).
     pub look: Vec2,
+    /// Advance / choose in a conversation (pressed this frame).
+    pub confirm: bool,
+    /// -1 / +1 to move the choice cursor (pressed this frame).
+    pub nav: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,14 +42,23 @@ pub enum Event {
     EchoEnd(usize),
     NightPassed(u32),
     PathLit,
+    GateOpened,
+    Travel(usize),
+    Fell,
     EndingStart,
     Footstep { metal: bool },
+    SceneStart,
+    SceneEnd,
+    Choice,
+    Blip,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Intro,
     Play,
+    /// Walking through the gate to the next region.
+    Travel,
     Ending,
     Finished,
 }
@@ -89,8 +104,16 @@ pub struct Sim {
     pub found: u32,
     pub echo: Option<EchoPlay>,
     pub echo_cooldown: f32,
-    pub lantern_lit: bool,
-    pub lantern_anim: f32,
+    /// Bit per span ever unlocked (see `Span::bit`).
+    pub unlocked: u32,
+    pub span_anim: f32,
+    pub region: usize,
+    pub gate_open: bool,
+    /// Where to put the player back after a fall.
+    pub last_safe: Vec3,
+    pub fall_t: f32,
+    pub travel_to: usize,
+    explored_store: Vec<Vec<bool>>,
     pub lines: Vec<Line>,
     pub line: Option<(Line, f32)>,
     pub events: Vec<Event>,
@@ -99,6 +122,14 @@ pub struct Sim {
     pub walked: f32,
     /// Map fog-of-war, `MAP_N` x `MAP_N` cells over the whole valley.
     pub explored: Vec<bool>,
+    /// Story flags raised by choices (see `dialogue.rs`).
+    pub flags: std::collections::BTreeMap<String, i32>,
+    pub scenes_seen: Vec<String>,
+    pub dialogue: Option<crate::dialogue::Dialogue>,
+    /// A scene waiting for free play: (scene index, seconds to wait).
+    pub queued: Option<(usize, f32)>,
+    /// Index into `story.endings` once the final choice is made.
+    pub ending: Option<usize>,
 }
 
 pub const MAP_N: usize = 64;
@@ -108,7 +139,7 @@ pub const SPAWN: (f32, f32) = (-6.0, 22.0);
 
 impl Sim {
     pub fn new(story: Story) -> Self {
-        let world = World::new();
+        let world = World::new(0);
         let y = world.support(SPAWN.0, SPAWN.1, 50.0);
         let spawn = Vec3::new(SPAWN.0, y, SPAWN.1);
         let mut s = Self {
@@ -129,14 +160,25 @@ impl Sim {
             found: 0,
             echo: None,
             echo_cooldown: 0.0,
-            lantern_lit: false,
-            lantern_anim: 0.0,
+            unlocked: 0,
+            span_anim: 0.0,
+            region: 0,
+            gate_open: false,
+            last_safe: spawn,
+            fall_t: 0.0,
+            travel_to: 0,
+            explored_store: vec![Vec::new(); 5],
             lines: Vec::new(),
             line: None,
             events: Vec::new(),
             rail: CameraRail::new(vec![RailKey { eye: Vec3::ZERO, target: Vec3::ZERO }], 1.0),
             walked: 0.0,
             explored: vec![false; MAP_N * MAP_N],
+            flags: Default::default(),
+            scenes_seen: Vec::new(),
+            dialogue: None,
+            queued: None,
+            ending: None,
         };
         s.place_party(0.0);
         s.build_rail();
@@ -160,12 +202,26 @@ impl Sim {
         self.found = 0;
         self.echo = None;
         self.echo_cooldown = 0.0;
-        self.lantern_lit = false;
-        self.lantern_anim = 0.0;
+        self.unlocked = 0;
+        self.span_anim = 0.0;
+        self.gate_open = false;
+        self.fall_t = 0.0;
+        self.explored_store = vec![Vec::new(); 5];
+        if self.region != 0 {
+            self.world = World::new(0);
+            self.region = 0;
+        }
+        self.player.pos.y = self.world.support(SPAWN.0, SPAWN.1, 50.0);
+        self.last_safe = self.player.pos;
         self.lines.clear();
         self.line = None;
         self.events.clear();
         self.walked = 0.0;
+        self.flags.clear();
+        self.scenes_seen.clear();
+        self.dialogue = None;
+        self.queued = None;
+        self.ending = None;
         self.explored = vec![false; MAP_N * MAP_N];
         self.place_party(0.0);
         self.build_rail();
@@ -191,30 +247,42 @@ impl Sim {
         self.reveal_at(p, MAP_REVEAL);
     }
 
+    /// Echoes heard in the current region.
     pub fn echoes_found(&self) -> u32 {
+        (0..ECHO_COUNT).filter(|&i| self.has_echo(i)).count() as u32
+    }
+
+    /// Echoes heard in the whole game.
+    pub fn total_found(&self) -> u32 {
         self.found.count_ones()
     }
 
+    /// Has echo `i` (0..3) of the current region been heard?
     pub fn has_echo(&self, i: usize) -> bool {
-        self.found & (1 << i) != 0
+        self.found & (1 << (self.region * ECHO_COUNT + i)) != 0
     }
 
-    /// Index of the objective the player should be working toward.
-    pub fn objective(&self) -> usize {
+    pub fn is_last_region(&self) -> bool {
+        self.region + 1 >= REGION_COUNT
+    }
+
+    pub fn region_info(&self) -> &'static crate::regions::RegionInfo {
+        &crate::regions::INFO[self.region.min(4)]
+    }
+
+    /// Stage within the current region: 0..=2 = echoes still to hear, 3 = go to the gate.
+    pub fn stage(&self) -> usize {
         match self.phase {
             Phase::Intro => 0,
-            Phase::Ending | Phase::Finished => 4,
-            Phase::Play => {
-                if !self.has_echo(0) {
-                    0
-                } else if !self.has_echo(1) {
-                    1
-                } else if !self.has_echo(2) {
-                    2
-                } else {
-                    3
-                }
-            }
+            _ => (0..ECHO_COUNT).find(|&i| !self.has_echo(i)).unwrap_or(3),
+        }
+    }
+
+    /// Index into the story's objective list.
+    pub fn objective(&self) -> usize {
+        match self.phase {
+            Phase::Ending | Phase::Finished => REGION_COUNT * 4,
+            _ => self.region * 4 + self.stage(),
         }
     }
 
@@ -227,12 +295,31 @@ impl Sim {
         Vec3::new(CAMP.x, self.world.map.height_at(CAMP.x, CAMP.z + 5.0), CAMP.z + 5.0)
     }
 
-    /// True when the lantern path can be lit from here.
-    pub fn can_light_path(&self) -> bool {
-        !self.lantern_lit
-            && self.phase == Phase::Play
-            && Vec2::new(self.player.pos.x - self.world.ledge.x, self.player.pos.z - self.world.ledge.z).length() < 14.0
-            && self.player.pos.y > 3.5
+    /// The span (if any) whose ability can be used from where the player stands.
+    pub fn span_here(&self) -> Option<usize> {
+        if self.phase != Phase::Play || self.echo.is_some() {
+            return None;
+        }
+        self.world.spans.iter().position(|sp| {
+            self.unlocked & sp.bit == 0
+                && Vec2::new(self.player.pos.x - sp.ledge.x, self.player.pos.z - sp.ledge.z).length() < sp.radius
+                && (self.player.pos.y - sp.ledge.y).abs() < 2.5
+        })
+    }
+
+    pub fn can_use_ability(&self) -> bool {
+        self.span_here().is_some()
+    }
+
+    /// A closed gate is a wall of pale light across the arch.
+    pub fn gate_shut_at(&self, x: f32, z: f32) -> bool {
+        let g = self.world.gate;
+        !self.gate_open && (x - g.x).abs() < 5.2 && (z - g.z).abs() < 1.2
+    }
+
+    pub fn near_gate(&self) -> bool {
+        let g = self.world.gate;
+        self.phase == Phase::Play && Vec2::new(self.player.pos.x - g.x, self.player.pos.z - g.z).length() < 9.0
     }
 
     pub fn build_rail(&mut self) {
@@ -291,8 +378,11 @@ impl Sim {
 
     /// The subtitle to show right now (speaker, text), if any.
     pub fn subtitle(&self) -> Option<(String, String)> {
+        if self.dialogue.is_some() {
+            return None;
+        }
         if let Some(e) = self.echo {
-            let echo = self.story.echoes.get(e.index).or_else(|| self.story.echoes.first())?;
+            let echo = self.story.echoes.get(self.region * ECHO_COUNT + e.index).or_else(|| self.story.echoes.get(e.index)).or_else(|| self.story.echoes.first())?;
             let n = echo.lines.len().max(1);
             let idx = (((e.t / ECHO_LEN) * n as f32) as usize).min(n - 1);
             return echo.lines.get(idx).map(|l| ("ECHO".to_string(), l.clone()));
@@ -317,6 +407,12 @@ impl Sim {
                     self.phase_t = 0.0;
                 }
             }
+            Phase::Travel => {
+                if self.phase_t >= TRAVEL_LEN {
+                    let to = self.travel_to;
+                    self.enter_region(to);
+                }
+            }
             Phase::Ending => {
                 if self.phase_t >= ENDING_LEN {
                     self.phase = Phase::Finished;
@@ -329,7 +425,7 @@ impl Sim {
         self.cam_yaw -= input.look.x;
         self.cam_pitch = (self.cam_pitch + input.look.y).clamp(-0.25, 1.2);
 
-        let can_move = self.phase == Phase::Play && self.rest.is_none();
+        let can_move = self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none();
         let mut input = *input;
         if !can_move {
             input.mv = Vec2::ZERO;
@@ -338,8 +434,11 @@ impl Sim {
         self.update_party(dt);
         self.update_echo(dt);
         self.update_rest(dt, &input);
-        self.update_lantern(dt, &input);
+        self.update_gate(dt);
+        self.update_ability(dt, &input);
+        self.update_fall(dt);
         self.update_lines(dt);
+        self.update_dialogue(dt, &input);
         if self.phase == Phase::Play && (self.time * 4.0).floor() != ((self.time - dt) * 4.0).floor() {
             self.reveal();
         }
@@ -350,14 +449,14 @@ impl Sim {
         let r = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin());
         let mv = r * input.mv.x + f * input.mv.y;
         self.player.moving = mv.length_squared() > 1e-4;
-        let lit = self.lantern_lit;
+        let lit = self.unlocked;
         if self.player.moving {
             let dir = mv.normalize();
             let speed = if input.run { PLAYER_SPEED * 1.7 } else { PLAYER_SPEED };
             let step = dir * speed * dt * mv.length().min(1.0);
             let p = self.player.pos;
             for cand in [p + step, p + Vec3::new(step.x, 0.0, 0.0), p + Vec3::new(0.0, 0.0, step.z)] {
-                if !self.world.blocked_with(cand.x, cand.z, p.y, lit) && !too_steep(&self.world, p, cand) {
+                if !self.world.blocked_with(cand.x, cand.z, p.y, lit) && !too_steep(&self.world, p, cand) && !self.gate_shut_at(cand.x, cand.z) {
                     self.walked += Vec2::new(cand.x - p.x, cand.z - p.z).length();
                     self.player.pos.x = cand.x;
                     self.player.pos.z = cand.z;
@@ -411,7 +510,7 @@ impl Sim {
                 let idx = e.index;
                 self.echo = None;
                 self.echo_cooldown = 6.0;
-                self.found |= 1 << idx;
+                self.found |= 1 << (self.region * ECHO_COUNT + idx);
                 self.events.push(Event::EchoEnd(idx));
                 self.after_echo(idx);
             }
@@ -435,23 +534,32 @@ impl Sim {
 
     fn after_echo(&mut self, idx: usize) {
         // Someone in the party reacts.
-        let comp = idx % self.story.companions.len().max(1);
+        let comp = (self.region * ECHO_COUNT + idx) % self.story.companions.len().max(1);
         if let Some(c) = self.story.companions.get(comp) {
-            let line = c.echo_reactions.get(idx % c.echo_reactions.len().max(1)).cloned().unwrap_or_default();
+            let line = c.echo_reactions.get((self.region * ECHO_COUNT + idx) % c.echo_reactions.len().max(1)).cloned().unwrap_or_default();
             if !line.is_empty() {
                 let name = c.name.clone();
                 self.say(name, line, 6.0);
             }
         }
         if self.echoes_found() as usize >= ECHO_COUNT {
-            self.phase = Phase::Ending;
-            self.phase_t = 0.0;
-            self.events.push(Event::EndingStart);
+            if self.is_last_region() {
+                if let Some(i) = self.find_scene("final") {
+                    self.queue_scene(i, 2.5);
+                    return;
+                }
+                self.phase = Phase::Ending;
+                self.phase_t = 0.0;
+                self.events.push(Event::EndingStart);
+            } else {
+                self.gate_open = true;
+                self.events.push(Event::GateOpened);
+            }
         }
     }
 
     fn update_rest(&mut self, dt: f32, input: &SimInput) {
-        if self.rest.is_none() && input.interact && self.near_fire() && self.phase == Phase::Play && self.echo.is_none() {
+        if self.rest.is_none() && input.interact && self.near_fire() && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
             self.rest = Some(0.0);
         }
         if let Some(t) = self.rest {
@@ -463,8 +571,16 @@ impl Sim {
                 if let Some(d) = self.story.dreams.get((self.night as usize - 1) % n).cloned() {
                     self.say("", d, 4.0);
                 }
+                // A story scene replaces the morning banter.
+                let scene = self.find_scene("camp");
+                if let Some(i) = scene {
+                    self.queue_scene(i, 0.4);
+                }
                 // After waking, each companion speaks once.
                 for i in 0..self.story.companions.len() {
+                    if scene.is_some() {
+                        break;
+                    }
                     if let Some((name, line)) = self.story.companion_line(i, self.night - 1).map(|(a, b)| (a.to_string(), b.to_string())) {
                         self.say(name, line, 5.0);
                     }
@@ -474,16 +590,84 @@ impl Sim {
         }
     }
 
-    fn update_lantern(&mut self, dt: f32, input: &SimInput) {
-        if input.ability && self.can_light_path() {
-            self.lantern_lit = true;
+    fn update_ability(&mut self, dt: f32, input: &SimInput) {
+        if let (true, Some(k), true) = (input.ability, self.span_here(), self.dialogue.is_none()) {
+            let sp = &self.world.spans[k];
+            self.unlocked |= sp.bit;
+            let who = sp.who;
             self.events.push(Event::PathLit);
-            let name = self.story.companions.first().map(|c| c.name.clone()).unwrap_or_default();
-            let line = self.story.path_line.clone();
+            let name = self.story.companions.get(who).map(|c| c.name.clone()).unwrap_or_default();
+            let line = self.story.ability_line(self.region);
             self.say(name, line, 5.0);
         }
-        let target = if self.lantern_lit { 1.0 } else { 0.0 };
-        self.lantern_anim += (target - self.lantern_anim).clamp(-dt * 0.6, dt * 0.6);
+        let on = self.world.spans.iter().any(|sp| self.unlocked & sp.bit != 0);
+        let target = if on { 1.0 } else { 0.0 };
+        self.span_anim += (target - self.span_anim).clamp(-dt * 0.6, dt * 0.6);
+    }
+
+    /// Walking into an open gate carries the party on to the next region.
+    fn update_gate(&mut self, _dt: f32) {
+        if self.gate_open && self.near_gate() && !self.is_last_region() {
+            self.travel_to = self.region + 1;
+            self.phase = Phase::Travel;
+            self.phase_t = 0.0;
+        }
+    }
+
+    /// Anything that falls out of the world is put back where it last stood safely.
+    fn update_fall(&mut self, dt: f32) {
+        self.fall_t = (self.fall_t - dt).max(0.0);
+        let p = self.player.pos;
+        if p.y < self.world.fall_y {
+            self.player.pos = self.last_safe;
+            self.player.vy = 0.0;
+            self.fall_t = 1.2;
+            self.events.push(Event::Fell);
+            let s = self.last_safe;
+            self.place_party_at(s);
+        } else if self.player.vy == 0.0 && p.y > self.world.fall_y + 4.0 && self.fall_clear(p) {
+            self.last_safe = p;
+        }
+    }
+
+    /// A spot is a good place to return to if it is not at the edge of a drop.
+    fn fall_clear(&self, p: Vec3) -> bool {
+        [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y].iter().all(|d| {
+            let q = p + Vec3::new(d.x, 0.0, d.y) * 2.5;
+            self.world.support_with(q.x, q.z, p.y, self.unlocked) > self.world.fall_y + 4.0 && self.world.support_with(q.x, q.z, p.y, self.unlocked) > p.y - 3.0
+        })
+    }
+
+    /// Re-seat the party around a position (after a fall).
+    fn place_party_at(&mut self, p: Vec3) {
+        self.player.pos = p;
+        let h = self.player.yaw;
+        self.place_party(h);
+    }
+
+    /// Rebuild the world for `region` and put the party at its camp.
+    pub fn enter_region(&mut self, region: usize) {
+        self.explored_store[self.region] = std::mem::take(&mut self.explored);
+        self.world = World::new(region);
+        self.region = region;
+        self.gate_open = (0..ECHO_COUNT).all(|i| self.has_echo(i));
+        self.phase = Phase::Play;
+        self.phase_t = 0.0;
+        self.echo = None;
+        self.rest = None;
+        let y = self.world.support(SPAWN.0, SPAWN.1, 50.0);
+        self.player.pos = Vec3::new(SPAWN.0, y, SPAWN.1);
+        self.player.vy = 0.0;
+        self.cam_yaw = 0.0;
+        self.last_safe = self.player.pos;
+        self.span_anim = if self.world.spans.iter().any(|sp| self.unlocked & sp.bit != 0) { 1.0 } else { 0.0 };
+        self.explored = if self.explored_store[region].len() == MAP_N * MAP_N { self.explored_store[region].clone() } else { vec![false; MAP_N * MAP_N] };
+        self.place_party(0.0);
+        self.reveal();
+        self.events.push(Event::Travel(region));
+        if let Some(i) = self.find_scene("arrive") {
+            self.queue_scene(i, 2.0);
+        }
     }
 
     fn update_lines(&mut self, dt: f32) {
@@ -500,9 +684,10 @@ impl Sim {
         }
     }
 
-    /// Number of lantern slabs currently solid (they appear one by one).
+    /// Number of slabs of this region's span currently solid (they appear one by one).
     pub fn slabs_visible(&self) -> usize {
-        ((self.lantern_anim * LANTERN_SLABS as f32 * 1.0).ceil() as usize).min(LANTERN_SLABS)
+        let n = self.world.spans.first().map(|s| s.slabs.len()).unwrap_or(0);
+        ((self.span_anim * n as f32).ceil() as usize).min(n)
     }
 
     // ---- save / load ------------------------------------------------------
@@ -511,8 +696,15 @@ impl Sim {
         let mut extra = std::collections::HashMap::new();
         extra.insert("night".to_string(), self.night as f32);
         extra.insert("found".to_string(), self.found as f32);
-        extra.insert("lantern".to_string(), self.lantern_lit as u8 as f32);
+        extra.insert("unlocked".to_string(), self.unlocked as f32);
+        extra.insert("region".to_string(), self.region as f32);
         extra.insert("walked".to_string(), self.walked);
+        for (k, v) in &self.flags {
+            extra.insert(format!("flag:{k}"), *v as f32);
+        }
+        for id in &self.scenes_seen {
+            extra.insert(format!("seen:{id}"), 1.0);
+        }
         dust_engine::save::SaveData {
             level_name: "riverblade".into(),
             player_position: self.player.pos.to_array(),
@@ -529,10 +721,29 @@ impl Sim {
         let g = |k: &str| s.extra.get(k).copied().unwrap_or(0.0);
         self.night = g("night") as u32;
         self.found = g("found") as u32;
-        self.lantern_lit = g("lantern") > 0.5;
-        self.lantern_anim = if self.lantern_lit { 1.0 } else { 0.0 };
+        self.unlocked = g("unlocked") as u32;
         self.walked = g("walked");
+        self.flags.clear();
+        self.scenes_seen.clear();
+        for (k, v) in &s.extra {
+            if let Some(n) = k.strip_prefix("flag:") {
+                self.flags.insert(n.to_string(), *v as i32);
+            } else if let Some(n) = k.strip_prefix("seen:") {
+                self.scenes_seen.push(n.to_string());
+            }
+        }
+        self.scenes_seen.sort();
+        self.dialogue = None;
+        self.queued = None;
+        let region = (g("region") as usize).min(REGION_COUNT - 1);
+        if region != self.region {
+            self.world = World::new(region);
+            self.region = region;
+        }
+        self.gate_open = (0..ECHO_COUNT).all(|i| self.has_echo(i));
+        self.span_anim = if self.world.spans.iter().any(|sp| self.unlocked & sp.bit != 0) { 1.0 } else { 0.0 };
         self.player.pos = Vec3::from(s.player_position);
+        self.last_safe = self.player.pos;
         self.cam_yaw = s.player_yaw;
         self.cam_pitch = s.player_pitch;
         self.phase = Phase::Play;

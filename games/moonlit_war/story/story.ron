@@ -1,110 +1,549 @@
 // MOONLIT WAR: STORY FILE
 // ---------------------------------------------------------------------------
-// Everything here is a PLACEHOLDER written so the game runs end to end.
-// Replace any "[STORY HOOK]" text with your own. The game reloads this file on
-// start; no Rust changes are needed. Add as many lines/echoes as you like.
+// Everything the game says lives here. Edit freely; the game reads this file on
+// start, so no recompiling is needed. This is the first full draft: rewrite any
+// line you like. Keep the structure and the game still works.
 //
-// Where each field shows up in the game:
-//   intro_lines     - over the opening camera shot (first ~9 seconds)
-//   companions      - camp_lines: said at the fire, one per night (wraps)
-//                     echo_reactions: murmured when a ghost scene ends
-//   echoes          - ghost replays of the war; lines play one after another
-//   dreams          - the Dream: shown on the black screen when the party rests
-//   path_line       - said by the Wizard when you light the lantern path (Q)
-//   objectives      - the line at the top of the screen, one per stage
-//   ending_lines    - the closing card at the end of the demo
-//   stranger_lines  - the stranger at camp that only you can see (night 1+)
+// THE SHAPE OF THE STORY (spoilers):
+//   The Giant Ossan kept the valley of Vael. Afraid of its grief, King Aldric
+//   made war on it with five weapons. Ossan let itself be beaten, knelt, and
+//   wore the iron Crown that put it to sleep, so the kingdom could stop being
+//   afraid. The moon is Ossan's open eye. The war you walk is its dream.
+//   Brannoc gave the order. The Wizard forged the Crown. Wren was the child who
+//   fed Ossan bread. The Hollow is Ossan's grief, given wings. And you, the
+//   Walker, are the king's heir who climbed into the dream to ask it to wake.
+//   This is not your first walk: Wren has been counting the loops.
+//
+// FIELDS
+//   intro_lines    - over the opening camera shot
+//   companions     - camp_lines: banter after a rest when no scene plays;
+//                    echo_reactions: murmured when an echo ends (they cycle)
+//   echoes         - 3 per region, in order; lines play one after another
+//   dreams         - shown on the black screen when the party sleeps (per night)
+//   ability_lines  - said when a region's companion ability opens the way
+//   objectives     - 4 per region (echo 1, echo 2, echo 3, the gate), then one for the end
+//   scenes         - conversations. when: "camp" (after a rest), "arrive" (entering
+//                    a region), "final" (the choice at the Crown). A scene plays once,
+//                    when night/echoes/region/requires all hold. A choice sets flags
+//                    (name, amount) and may add reply lines.
+//   endings        - the first whose requires all hold is shown; requires are (flag, minimum)
+//
+// FLAGS the game sets itself: final (1 wake, 2 keep, 3 wear). The rest are yours:
+// trust, mercy, doubt, sang, spared, loops.
 (
     title: "MOONLIT WAR",
-    tagline: "[STORY HOOK] a one-line promise of the dream you all share",
+    tagline: "The war ended. The night did not.",
     intro_lines: [
-        "[STORY HOOK] You woke in a field under a moon that has not moved.",
-        "[STORY HOOK] Three strangers woke beside you. All of you dreamed the same war.",
+        "You wake in a field under a moon that has not moved.",
+        "Three others wake beside you. None of you remember lying down.",
+        "All four of you dreamed the same war, and the same giant kneeling at the end of it.",
+        "A sword lies across the valley, large as a road. Somebody has already drawn it on a map.",
     ],
     companions: [
         (
             id: "wizard",
             name: "The Lantern Wizard",
             camp_lines: [
-                "[STORY HOOK] A riddle about the light.",
-                "[STORY HOOK] A riddle about orders that were never withdrawn.",
-                "[STORY HOOK] A riddle about the one who gave them.",
+                "A lantern is a promise to the dark. I am only the one who keeps it.",
+                "It burns a little lower each time we sleep. Do not tell the others I said so.",
+                "Orders are like fires. They keep burning long after anyone remembers lighting them.",
+                "I know every hinge of this dream. I made some of them.",
+                "Do not look at the moon too long. It looks back.",
+                "When the last of the oil is gone, I will tell you whose it was.",
             ],
-            echo_reactions: ["[STORY HOOK] The wizard recognises something."],
+            echo_reactions: [
+                "That banner. I have mended that banner.",
+                "Hm. They sang that march in tune. It was never in tune, in life.",
+                "The giant did not flinch. Remember that. It did not flinch.",
+                "Iron has a sound when it is being made to hold something. I know that sound.",
+                "Some of us were not soldiers. Some of us were only needed.",
+                "Light the way, they said. I never once asked where it led.",
+            ],
         ),
         (
             id: "brannoc",
             name: "Brannoc",
             camp_lines: [
-                "[STORY HOOK] Brannoc, about his too-large armour.",
-                "[STORY HOOK] Brannoc, about what the gauntlet remembers.",
+                "This armour is a size too big. Somebody else's. I keep it anyway.",
+                "I dream I am shouting. I wake and my throat hurts, and I do not know what I said.",
+                "Do not ask me about spears.",
+                "A captain eats last. I think I was a captain. I am always hungry.",
+                "If I am to be a coward, let it be a quiet one.",
+                "Whatever we find ahead, you walk behind my shield. That is not a request.",
             ],
-            echo_reactions: ["[STORY HOOK] Brannoc steadies himself."],
+            echo_reactions: [
+                "Stand up straight, lads. That is not how a line is kept.",
+                "I know that voice. I know that voice. Stop playing it.",
+                "My hands are cold. They are never cold.",
+                "That was not a battle. A battle has two sides.",
+                "I counted them. Every one. I counted them going in.",
+                "Say what you like. I did what I was told, and I am still doing it.",
+            ],
         ),
         (
             id: "wren",
             name: "Wren",
             camp_lines: [
-                "[STORY HOOK] Wren, about the map she already drew.",
-                "[STORY HOOK] Wren, about a page that changed overnight.",
+                "Crumb says hello. He says you snore. I told him that is rude.",
+                "I keep a tally in the corner of the map. Do not look at it. Please.",
+                "Some places I draw before we reach them. I stopped being afraid of that. Mostly.",
+                "My grandmother said giants were a kind of weather. You do not hate weather.",
+                "I think I knew the giant. I think I brought it something. Bread, maybe.",
+                "If we get to the end of the map, will the map end, or will we?",
             ],
-            echo_reactions: ["[STORY HOOK] Wren sketches quickly."],
+            echo_reactions: [
+                "I am drawing it all. If it is a dream, someone should remember it.",
+                "That child at the front. She has my coat.",
+                "Crumb will not stop shaking. That is how I know it is real.",
+                "I have drawn this crowd before. The same faces. In the margins.",
+                "I do not think they are ghosts. I think they are waiting to be remembered.",
+                "Do not tell me what comes next. I think I already know.",
+            ],
         ),
         (
             id: "hollow",
             name: "The Hollow",
             camp_lines: [
-                "[STORY HOOK] The Hollow hums. It is not a language, but you understand.",
+                "It hums. It is not a language, but you understand: it is cold, and it is glad you are near.",
+                "It hums a lullaby with no tune. Under it, something very large breathes.",
+                "It circles the fire three times and settles on your shoulder. It will not say why.",
+                "It hums the way a lake sounds when nobody is looking at it.",
+                "It does not hum tonight. It watches the dark between the tents, and the dark watches back.",
+                "It lands in your open hand. For a moment you feel something very old try to speak.",
             ],
-            echo_reactions: ["[STORY HOOK] The Hollow glows brighter."],
+            echo_reactions: [
+                "The Hollow dims, as if it is trying not to be seen.",
+                "The Hollow trembles. It knows this tune.",
+                "The Hollow presses against your shoulder, hard.",
+                "The Hollow lets out one clear note, and the ghosts turn their heads.",
+                "The Hollow is crying. Moths cannot cry. It is crying.",
+                "The Hollow does not move at all.",
+            ],
         ),
     ],
     echoes: [
+        // --- 1. The Riverblade ---------------------------------------------
         (
             id: "riverblade_01",
-            title: "[STORY HOOK] Echo: the Riverblade",
+            title: "The March",
             lines: [
-                "[STORY HOOK] Soldiers march along the blade toward a kneeling giant.",
-                "[STORY HOOK] A voice gives an order that no one remembers refusing.",
-                "[STORY HOOK] The giant lowers its head. The river runs dry.",
+                "Soldiers climb the Riverblade in files, singing, toward a giant kneeling at the far end.",
+                "A voice gives an order no one will remember refusing.",
+                "The giant lowers its head. The river runs dry beneath it.",
             ],
         ),
         (
             id: "riverblade_02",
-            title: "[STORY HOOK] Echo: the Waiting Ranks",
+            title: "The Waiting Ranks",
             lines: [
-                "[STORY HOOK] Ranks stand shoulder to shoulder on the blade and wait.",
-                "[STORY HOOK] A banner is raised for a king whose name has been scraped away.",
-                "[STORY HOOK] Nobody on the blade is afraid. That is the worst part.",
+                "Ranks stand shoulder to shoulder on the blade, and wait.",
+                "A banner goes up for a king whose name has been scraped from the cloth.",
+                "Nobody on the blade is afraid. That is the worst of it.",
             ],
         ),
         (
             id: "riverblade_03",
-            title: "[STORY HOOK] Echo: the Kneeling",
+            title: "The Gift",
             lines: [
-                "[STORY HOOK] At the broken tip the host kneels, and the giant kneels with them.",
-                "[STORY HOOK] The sword is held out. Someone takes it. Someone always does.",
-                "[STORY HOOK] The moon stops. This is where the night began.",
+                "At the broken tip the host kneels, and the giant kneels with them.",
+                "The sword is not taken from its hand. It is held out. It is given.",
+                "The moon stops. This is where the night began.",
+            ],
+        ),
+        // --- 2. Spearhold --------------------------------------------------
+        (
+            id: "spearhold_01",
+            title: "The Oath of the Spears",
+            lines: [
+                "Spearmen file toward the shaft. Each touches the wood and says a name.",
+                "The names are not the king's. They are the names of their children.",
+                "They are told: it will be quick, and it will be for them.",
+            ],
+        ),
+        (
+            id: "spearhold_02",
+            title: "The Shaft Breaks",
+            lines: [
+                "They cross in file. Halfway, the shaft cracks like a bone.",
+                "The ones ahead keep walking into the dark. The ones behind are told to keep walking.",
+                "Someone calls the order. Brannoc says the word before the ghost does.",
+            ],
+        ),
+        (
+            id: "spearhold_03",
+            title: "The Throw",
+            lines: [
+                "At the keep a giant draws the spear back as if to throw it at the army.",
+                "It turns instead, and drives it into the mountain, away from them all.",
+                "The army weeps with relief. They are told to cheer. They do.",
+            ],
+        ),
+        // --- 3. The Bolt Market --------------------------------------------
+        (
+            id: "market_01",
+            title: "The Fletchers",
+            lines: [
+                "Fletchers make bolts with no points. They are not told why. They do not ask.",
+                "The bolts are loaded and aimed at a giant who is not resisting.",
+                "A bell rings the hour. The market sells bread to the army, as on any other day.",
+            ],
+        ),
+        (
+            id: "market_02",
+            title: "Bread for the Giant",
+            lines: [
+                "A child climbs the giant's fingers with a loaf in her coat.",
+                "The giant takes it very gently, as if it were the last bread in the world.",
+                "Wren says her own name before the ghost does.",
+            ],
+        ),
+        (
+            id: "market_03",
+            title: "The Blinding",
+            lines: [
+                "The order comes down the market street from stall to stall.",
+                "The bolts do not wound. They tie a net of light across the giant's eyes.",
+                "It does not close them. It is only asked to, and it does.",
+            ],
+        ),
+        // --- 4. The Shield Lake --------------------------------------------
+        (
+            id: "lake_01",
+            title: "The Rim",
+            lines: [
+                "Shield-bearers circle a basin in the earth, rim to rim, locking the iron.",
+                "The giant sits in the middle and does not fight the circle.",
+                "It asks only that the child on the hill be sent home.",
+            ],
+        ),
+        (
+            id: "lake_02",
+            title: "What the Lake Is",
+            lines: [
+                "The giant weeps. The basin fills. No one has seen a thing so large cry so quietly.",
+                "A single tear falls clear of the water and does not land.",
+                "It opens wings. It looks at them. It does not know its own name.",
+            ],
+        ),
+        (
+            id: "lake_03",
+            title: "The Hollow Is Born",
+            lines: [
+                "The grief the giant could not carry is given a shape, so that it can be held.",
+                "It is small, and cold, and entirely without malice.",
+                "The Wizard says: I told it to be small. I told it to stay.",
+            ],
+        ),
+        // --- 5. The Crown Field --------------------------------------------
+        (
+            id: "crown_01",
+            title: "The Field of Banners",
+            lines: [
+                "A thousand banners, each for a different dead. The kingdom has come to watch.",
+                "The king walks out alone, carrying a crown too heavy for one man.",
+                "The giant bows so that he can reach it.",
+            ],
+        ),
+        (
+            id: "crown_02",
+            title: "The Forging",
+            lines: [
+                "The Wizard hammers the last band of the Crown. It is not meant to cage. It is meant to quiet.",
+                "He says: it will sleep, and it will dream, and when the kingdom is ready we will wake it.",
+                "He is the only one who knows the way to wake it. He writes it on his lantern, and forgets.",
+            ],
+        ),
+        (
+            id: "crown_03",
+            title: "The Heir",
+            lines: [
+                "A figure walks into the Crown's shadow. You know the walk. It is yours.",
+                "They say: I will go in after it. I will ask it to wake, and I will bring it home.",
+                "They go in. The moon opens. This is the ninth time you have asked.",
             ],
         ),
     ],
     dreams: [
-        "[STORY HOOK] Dream, night one: a hallway of blades, a door shaped like a moon.",
-        "[STORY HOOK] Dream, night two: someone is counting the party, and gets it wrong.",
-        "[STORY HOOK] Dream, night three: the giant looks up.",
-    ],
-    path_line: "[STORY HOOK] The Wizard lifts the lantern. A path of light climbs the broken blade.",
-    objectives: [
-        "[STORY HOOK] Walk toward the sword.",
-        "[STORY HOOK] Climb the blade and cross the river.",
-        "[STORY HOOK] Reach the broken tip. The Wizard can light the way.",
-        "[STORY HOOK] Return to the fire.",
-    ],
-    ending_lines: [
-        "[STORY HOOK] The giant looks up. The dream was the war asking to be finished.",
-        "[STORY HOOK] End of the Riverblade. Four regions remain.",
+        "You dream of a hallway of blades, and a door shaped like a moon.",
+        "You dream of someone counting the party. They get it wrong. They count five.",
+        "You dream of a very large hand, holding very still, so as not to hurt you.",
+        "You dream of a loaf of bread, warm, in a hand that is not yours.",
+        "You dream that the moon blinks. When you wake it has not moved, but it is looking at you.",
+        "You dream of a field of banners. One of them is yours.",
     ],
     stranger_lines: [
-        "[STORY HOOK] The stranger at the edge of the firelight says nothing. Nobody else looks.",
+        "At the edge of the firelight, a tall figure stands very still. Nobody else looks.",
+        "The figure has moved closer. It tilts its head the way you do.",
+        "It lifts one hand, slowly, as if asking permission. You lift yours. It lowers its own.",
+        "It is sitting by the fire now. Its shadow falls the wrong way.",
+        "It is gone. A warm patch of earth where it sat. A single loaf of bread, half eaten.",
+        "It says nothing. Its eyes are the moon.",
+    ],
+    path_line: "The Wizard lifts the lantern. A path of light climbs the broken blade.",
+    ability_lines: [
+        "The Wizard lifts the lantern. A path of light climbs the broken blade.",
+        "Brannoc plants his shield and does not look down. The wall holds. He does not say a word.",
+        "Wren throws the line. The rope bridge hums like a plucked string and stays.",
+        "The Hollow sings one low note. Stones rise out of the water, one for each step.",
+        "All four of them stand with you. The Crown waits.",
+    ],
+    objectives: [
+        // Riverblade
+        "Walk toward the sword.",
+        "Climb the blade and cross the river.",
+        "Reach the broken tip. The Wizard can light the way.",
+        "The gate is open. Go on.",
+        // Spearhold
+        "Follow the spear to its keep.",
+        "The shaft is broken. Brannoc can raise a shield wall.",
+        "Climb to the keep and hear what the spear remembers.",
+        "The gate is open. Go on.",
+        // The Bolt Market
+        "Find the market in the great bolt.",
+        "Cross the fletching tower. Wren can throw a line.",
+        "Hear what the market sold.",
+        "The gate is open. Go on.",
+        // The Shield Lake
+        "Walk the rim of the lake.",
+        "The island is out of reach. The Hollow can lift stones.",
+        "Hear what the lake is made of.",
+        "The gate is open. Go on.",
+        // The Crown Field
+        "Cross the field of banners.",
+        "Climb into the helm.",
+        "Hear who goes in after the giant.",
+        "Decide.",
+        // end
+        "",
+    ],
+    ending_lines: [
+        "The dream goes on. So does the walk.",
+        "Ahead of you, the road is still unfinished.",
+    ],
+    scenes: [
+        // ---------------------------------------------------------------- camp
+        (
+            id: "wren_map",
+            when: "camp",
+            night: 1,
+            lines: [
+                ("Wren", "Do not laugh. I drew this before we walked it. Every ridge. The sword, the river, the spear."),
+                ("Wren", "And look at the hand. That is not my hand. I think it is yours."),
+                ("Brannoc", "She drew me in it too. Standing exactly where I stood this morning. Right down to the scowl."),
+            ],
+            choices: [
+                (text: "Trust her. A map is a map.", set: [("trust", 1), ("wren", 1)], reply: [("Wren", "Thank you. I thought you would take it away. I will keep drawing, then.")]),
+                (text: "Ask how many times she has drawn it.", set: [("doubt", 1), ("loops", 1)], reply: [("Wren", "...Nine. I think. I stopped counting out loud. Crumb keeps the tally.")]),
+                (text: "Say nothing. Study the handwriting.", set: [("doubt", 1)], reply: [("Wren", "You know it too, do you not. You know it, and you will not say.")]),
+            ],
+        ),
+        (
+            id: "wizard_lantern",
+            when: "camp",
+            night: 2,
+            lines: [
+                ("The Lantern Wizard", "Look closely at the flame. It is not oil that burns."),
+                ("The Lantern Wizard", "Every night we sleep, a little more of something is spent. I would rather you hear it from me."),
+                ("Brannoc", "Spent how? Spent on what?"),
+                ("The Lantern Wizard", "On keeping the dream steady. There is a thing at the bottom of it that wants very badly to wake."),
+            ],
+            choices: [
+                (text: "Then stop sleeping.", set: [("trust", 1)], reply: [("The Lantern Wizard", "I would. But the dream does not ask. It is done to us. I merely keep the lamp trimmed.")]),
+                (text: "Ask what happens when it is gone.", set: [("doubt", 1)], reply: [("The Lantern Wizard", "Then the thing at the bottom wakes. And you will find out whether that is a mercy.")]),
+                (text: "Ask him to let you carry it.", set: [("trust", 1), ("mercy", 1)], reply: [("The Lantern Wizard", "...No one has ever asked me that. Take it. Gently. It is lighter than you think.")]),
+            ],
+        ),
+        (
+            id: "hollow_hum",
+            when: "camp",
+            night: 3,
+            lines: [
+                ("The Hollow", "..."),
+                ("Wren", "It is humming that tune again. Crumb is crying. I did not know rats could."),
+                ("Brannoc", "It is a lullaby. I know it. My mother sang it, and then I sang it, and then I stopped."),
+            ],
+            choices: [
+                (text: "Hum it back.", set: [("trust", 1), ("sang", 1)], reply: [("The Hollow", "It goes quiet, and quiet again, and then, very faintly, sings the second verse.")]),
+                (text: "Hold out your hand.", set: [("mercy", 1)], reply: [("The Hollow", "It settles in your palm. It is lighter than breath, and as cold as a lake at night.")]),
+                (text: "Ask the others who it is.", set: [("doubt", 1)], reply: [("Wren", "I think it is someone's sorrow. I think it has been trying to get your attention for a long time.")]),
+            ],
+        ),
+        // ------------------------------------------------------------ arrivals
+        (
+            id: "spear_arrive",
+            when: "arrive",
+            region: 1,
+            lines: [
+                ("Brannoc", "Spearhold."),
+                ("Wren", "You have been here?"),
+                ("Brannoc", "No. Yes. My feet know the way down. I do not like it."),
+            ],
+            choices: [
+                (text: "Let him lead.", set: [("trust", 1)], reply: [("Brannoc", "No. I will stay at your back. I will not be first on that shaft again.")]),
+                (text: "Ask what he remembers.", set: [("doubt", 1)], reply: [("Brannoc", "A word. A single word. I said it, once. I have been trying to take it back ever since.")]),
+            ],
+        ),
+        (
+            id: "brannoc_confession",
+            when: "camp",
+            night: 3,
+            echoes: 6,
+            lines: [
+                ("Brannoc", "It was me."),
+                ("Brannoc", "The order. At the shaft. I gave it. Throw, I said, and they threw, and I told myself the giant was a monster."),
+                ("Brannoc", "It was not. You saw. It turned the spear into the mountain, so none of us would be hurt."),
+                ("Wren", "Brannoc..."),
+                ("Brannoc", "Say what you want. I have said it all to myself already, every night, and it is worse in my own voice."),
+            ],
+            choices: [
+                (text: "Forgive him. He was afraid.", set: [("trust", 2), ("mercy", 2), ("spared", 1)], reply: [("Brannoc", "You should not. But I will carry it better, knowing that you did.")]),
+                (text: "Tell him it was still his order.", set: [("doubt", 1), ("harsh", 1)], reply: [("Brannoc", "Yes. It was. Thank you for not letting me off. I would not have believed you if you had.")]),
+                (text: "Ask him to help you undo it.", set: [("trust", 1), ("mercy", 1)], reply: [("Brannoc", "That is the only thing I have wanted since the dream began. Yes.")]),
+            ],
+        ),
+        (
+            id: "market_arrive",
+            when: "arrive",
+            region: 2,
+            lines: [
+                ("Wren", "The Bolt Market. I used to buy bread here."),
+                ("Brannoc", "You have never been to this valley."),
+                ("Wren", "I know. I know I have not. But the baker always saved me the heel."),
+            ],
+            choices: [
+                (text: "Ask her to lead.", set: [("trust", 1), ("wren", 1)], reply: [("Wren", "Left at the well. Then the street of the fletchers. Please do not look at the stalls.")]),
+                (text: "Ask her what she is not telling us.", set: [("doubt", 1)], reply: [("Wren", "I am a child in this dream. That is all. I gave a giant my lunch, and I have been paying for it since.")]),
+            ],
+        ),
+        (
+            id: "wren_loaf",
+            when: "camp",
+            night: 4,
+            echoes: 8,
+            lines: [
+                ("Wren", "It was me. At the market. I was the girl with the loaf."),
+                ("Wren", "I climbed up its hand because it was lonely. Everyone else was afraid of it. I was seven."),
+                ("Wren", "And then the war came, and I was told to stay inside, and when I came out the moon had stopped."),
+            ],
+            choices: [
+                (text: "Tell her the giant remembers.", set: [("trust", 1), ("wren", 2), ("mercy", 1)], reply: [("Wren", "Do you think so? Do you think it knows I never came back?")]),
+                (text: "Tell her it was not her fault.", set: [("trust", 1), ("wren", 1)], reply: [("Wren", "I know. I know. It does not help, but thank you.")]),
+                (text: "Ask her why the map is in your handwriting.", set: [("doubt", 1), ("loops", 1)], reply: [("Wren", "Because it is. Because you drew it with me. Every time. Every single time.")]),
+            ],
+        ),
+        (
+            id: "lake_arrive",
+            when: "arrive",
+            region: 3,
+            lines: [
+                ("The Hollow", "..."),
+                ("Wren", "It will not stop shaking. Look at it. It wants to go in."),
+                ("The Lantern Wizard", "Let it. It is going home."),
+            ],
+            choices: [
+                (text: "Go with it.", set: [("trust", 1), ("sang", 1)], reply: [("The Hollow", "It slips into your sleeve like a held breath. It will not be left behind again.")]),
+                (text: "Ask the Wizard what he means.", set: [("doubt", 1)], reply: [("The Lantern Wizard", "That water is the giant's grief. That creature is what was left when the grief was too large to carry. I made it. I told it to stay small.")]),
+            ],
+        ),
+        (
+            id: "wizard_crown",
+            when: "camp",
+            night: 5,
+            echoes: 11,
+            lines: [
+                ("The Lantern Wizard", "The lantern is the last ember of the Crown. The one thing I kept when I forged it. I should have said."),
+                ("Brannoc", "You forged the Crown. You put a sleeping thing on the head of the only one who stood between us and ruin."),
+                ("The Lantern Wizard", "I did. I told it we would wake it when the kingdom was ready. The kingdom was never ready. So I kept the ember, and I kept waiting."),
+                ("Wren", "How long?"),
+                ("The Lantern Wizard", "I stopped counting at nine."),
+            ],
+            choices: [
+                (text: "Ask him to give you the ember.", set: [("trust", 2), ("mercy", 1)], reply: [("The Lantern Wizard", "...Yes. It was always meant for the one who would finally ask.")]),
+                (text: "Ask him how to wake the giant.", set: [("trust", 1)], reply: [("The Lantern Wizard", "I wrote it down. On the lantern. I have forgotten how to read it. You will have to.")]),
+                (text: "Say nothing.", set: [("doubt", 1)], reply: [("The Lantern Wizard", "No. That is fair. I would say nothing, too.")]),
+            ],
+        ),
+        (
+            id: "crown_arrive",
+            when: "arrive",
+            region: 4,
+            lines: [
+                ("Brannoc", "The Crown Field. A thousand banners."),
+                ("Wren", "One of them has my name on it."),
+                ("The Hollow", "..."),
+                ("The Lantern Wizard", "Whatever you decide up there, you decide for all of us. I do not envy you."),
+            ],
+            choices: [
+                (text: "Walk on.", set: [], reply: [("Brannoc", "At your back. Always.")]),
+            ],
+        ),
+        // ---------------------------------------------------------------- final
+        (
+            id: "final_choice",
+            when: "final",
+            region: 4,
+            lines: [
+                ("The Lantern Wizard", "The Crown rests on its brow. It is only a ring of iron and one stubborn ember, and I know how to open it. Do you?"),
+                ("Wren", "It is looking at us. It has been looking at us this whole time."),
+                ("Brannoc", "I will take whatever follows. Say it."),
+                ("The Hollow", "..."),
+                ("The Lantern Wizard", "If we wake it, the dream ends. The moon moves. The four of us may not be in whatever morning comes."),
+                ("The Lantern Wizard", "If we leave it, we may all walk this road forever. We will not remember that it is forever."),
+                ("The Lantern Wizard", "Or one of us may wear the Crown, and let the giant go. That one does not get to wake."),
+            ],
+            choices: [
+                (text: "Take off the Crown. Let it wake.", set: [("final", 1)], reply: [("Wren", "Then let us be kind about it."), ("Brannoc", "Let us be brave about it.")]),
+                (text: "Leave the Crown. Keep the dream.", set: [("final", 2)], reply: [("The Lantern Wizard", "Then we will have this night again. And again. I will keep the lantern.")]),
+                (text: "Put the Crown on yourself.", set: [("final", 3)], reply: [("The Hollow", "No. No, no. Not again. Please not again.")]),
+            ],
+        ),
+    ],
+    endings: [
+        // Order matters: the first ending whose requires all hold is shown. Because flags
+        // only ever go up, the higher 'final' choices are listed first.
+        (
+            id: "the_crown",
+            title: "THE CROWN",
+            requires: [("final", 3)],
+            lines: [
+                "The iron settles on your brow as gently as a hand.",
+                "Ossan wakes, and stands, and does not look back. It has been asked not to.",
+                "The moon moves. Behind you, a small cold thing says your name, and you hear it.",
+                "You keep the night, so that they may have the day.",
+            ],
+        ),
+        (
+            id: "long_night",
+            title: "THE LONG NIGHT",
+            requires: [("final", 2)],
+            lines: [
+                "You leave the Crown where it is. Nobody argues.",
+                "The fire is lit again. The Wizard trims the lamp. Wren opens the map to a fresh page.",
+                "Somewhere under the moon, a very large heart goes on beating, once a century, like a bell.",
+                "In the morning that does not come, you walk again.",
+            ],
+        ),
+        (
+            id: "dawn_together",
+            title: "DAWN, TOGETHER",
+            requires: [("final", 1), ("trust", 5), ("mercy", 3)],
+            lines: [
+                "The Crown comes off like a held breath finally let go.",
+                "The moon moves. For the first time in a hundred years, it moves.",
+                "Ossan stands, and looks at the four small figures, and does not forget them.",
+                "It carries the morning on its back, and you ride in it, all of you, remembered.",
+            ],
+        ),
+        (
+            id: "dawn_alone",
+            title: "DAWN",
+            requires: [("final", 1)],
+            lines: [
+                "The Crown comes off. The moon moves.",
+                "Ossan stands, and the dream folds up like a map no one needs.",
+                "You wake in a field, under a sun. Your hand is closed around something small and cold.",
+                "You do not remember what it is. You keep it anyway.",
+            ],
+        ),
     ],
 )
