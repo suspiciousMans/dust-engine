@@ -49,6 +49,52 @@ impl Default for Companion {
     }
 }
 
+/// A spoken line: (speaker, text).
+pub type Spoken = (String, String);
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(default)]
+pub struct Choice {
+    pub text: String,
+    /// Flags to raise: (name, amount added).
+    pub set: Vec<(String, i32)>,
+    pub reply: Vec<Spoken>,
+}
+
+/// A conversation. `when` is "camp" (after a rest), "arrive" (on entering a region)
+/// or "final" (the choice that ends the game). Each scene plays once.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Scene {
+    pub id: String,
+    pub when: String,
+    /// Plays from this night on (0 = any).
+    pub night: u32,
+    /// Needs at least this many echoes heard in total.
+    pub echoes: u32,
+    /// Only in this region (-1 = anywhere; arrive scenes name the region entered).
+    pub region: i32,
+    /// Flags that must be at least this value: (name, minimum).
+    pub requires: Vec<(String, i32)>,
+    pub lines: Vec<Spoken>,
+    pub choices: Vec<Choice>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self { id: String::new(), when: String::new(), night: 0, echoes: 0, region: -1, requires: Vec::new(), lines: Vec::new(), choices: Vec::new() }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(default)]
+pub struct Ending {
+    pub id: String,
+    pub title: String,
+    pub requires: Vec<(String, i32)>,
+    pub lines: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Story {
@@ -70,6 +116,8 @@ pub struct Story {
     pub objectives: Vec<String>,
     /// Shown on the closing card of the demo.
     pub ending_lines: Vec<String>,
+    pub scenes: Vec<Scene>,
+    pub endings: Vec<Ending>,
 }
 
 impl Default for Story {
@@ -92,6 +140,8 @@ impl Default for Story {
                 "".into(),
             ],
             ending_lines: vec!["[STORY HOOK] closing line".into()],
+            scenes: Vec::new(),
+            endings: Vec::new(),
         }
     }
 }

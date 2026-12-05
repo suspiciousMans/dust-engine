@@ -30,6 +30,10 @@ pub struct SimInput {
     pub ability: bool,
     /// Camera look this frame, radians (x = yaw, y = pitch).
     pub look: Vec2,
+    /// Advance / choose in a conversation (pressed this frame).
+    pub confirm: bool,
+    /// -1 / +1 to move the choice cursor (pressed this frame).
+    pub nav: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,6 +47,10 @@ pub enum Event {
     Fell,
     EndingStart,
     Footstep { metal: bool },
+    SceneStart,
+    SceneEnd,
+    Choice,
+    Blip,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,6 +122,14 @@ pub struct Sim {
     pub walked: f32,
     /// Map fog-of-war, `MAP_N` x `MAP_N` cells over the whole valley.
     pub explored: Vec<bool>,
+    /// Story flags raised by choices (see `dialogue.rs`).
+    pub flags: std::collections::BTreeMap<String, i32>,
+    pub scenes_seen: Vec<String>,
+    pub dialogue: Option<crate::dialogue::Dialogue>,
+    /// A scene waiting for free play: (scene index, seconds to wait).
+    pub queued: Option<(usize, f32)>,
+    /// Index into `story.endings` once the final choice is made.
+    pub ending: Option<usize>,
 }
 
 pub const MAP_N: usize = 64;
@@ -158,6 +174,11 @@ impl Sim {
             rail: CameraRail::new(vec![RailKey { eye: Vec3::ZERO, target: Vec3::ZERO }], 1.0),
             walked: 0.0,
             explored: vec![false; MAP_N * MAP_N],
+            flags: Default::default(),
+            scenes_seen: Vec::new(),
+            dialogue: None,
+            queued: None,
+            ending: None,
         };
         s.place_party(0.0);
         s.build_rail();
@@ -196,6 +217,11 @@ impl Sim {
         self.line = None;
         self.events.clear();
         self.walked = 0.0;
+        self.flags.clear();
+        self.scenes_seen.clear();
+        self.dialogue = None;
+        self.queued = None;
+        self.ending = None;
         self.explored = vec![false; MAP_N * MAP_N];
         self.place_party(0.0);
         self.build_rail();
@@ -352,6 +378,9 @@ impl Sim {
 
     /// The subtitle to show right now (speaker, text), if any.
     pub fn subtitle(&self) -> Option<(String, String)> {
+        if self.dialogue.is_some() {
+            return None;
+        }
         if let Some(e) = self.echo {
             let echo = self.story.echoes.get(self.region * ECHO_COUNT + e.index).or_else(|| self.story.echoes.get(e.index)).or_else(|| self.story.echoes.first())?;
             let n = echo.lines.len().max(1);
@@ -396,7 +425,7 @@ impl Sim {
         self.cam_yaw -= input.look.x;
         self.cam_pitch = (self.cam_pitch + input.look.y).clamp(-0.25, 1.2);
 
-        let can_move = self.phase == Phase::Play && self.rest.is_none();
+        let can_move = self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none();
         let mut input = *input;
         if !can_move {
             input.mv = Vec2::ZERO;
@@ -409,6 +438,7 @@ impl Sim {
         self.update_ability(dt, &input);
         self.update_fall(dt);
         self.update_lines(dt);
+        self.update_dialogue(dt, &input);
         if self.phase == Phase::Play && (self.time * 4.0).floor() != ((self.time - dt) * 4.0).floor() {
             self.reveal();
         }
@@ -514,6 +544,10 @@ impl Sim {
         }
         if self.echoes_found() as usize >= ECHO_COUNT {
             if self.is_last_region() {
+                if let Some(i) = self.find_scene("final") {
+                    self.queue_scene(i, 2.5);
+                    return;
+                }
                 self.phase = Phase::Ending;
                 self.phase_t = 0.0;
                 self.events.push(Event::EndingStart);
@@ -525,7 +559,7 @@ impl Sim {
     }
 
     fn update_rest(&mut self, dt: f32, input: &SimInput) {
-        if self.rest.is_none() && input.interact && self.near_fire() && self.phase == Phase::Play && self.echo.is_none() {
+        if self.rest.is_none() && input.interact && self.near_fire() && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
             self.rest = Some(0.0);
         }
         if let Some(t) = self.rest {
@@ -537,8 +571,16 @@ impl Sim {
                 if let Some(d) = self.story.dreams.get((self.night as usize - 1) % n).cloned() {
                     self.say("", d, 4.0);
                 }
+                // A story scene replaces the morning banter.
+                let scene = self.find_scene("camp");
+                if let Some(i) = scene {
+                    self.queue_scene(i, 0.4);
+                }
                 // After waking, each companion speaks once.
                 for i in 0..self.story.companions.len() {
+                    if scene.is_some() {
+                        break;
+                    }
                     if let Some((name, line)) = self.story.companion_line(i, self.night - 1).map(|(a, b)| (a.to_string(), b.to_string())) {
                         self.say(name, line, 5.0);
                     }
@@ -549,7 +591,7 @@ impl Sim {
     }
 
     fn update_ability(&mut self, dt: f32, input: &SimInput) {
-        if let (true, Some(k)) = (input.ability, self.span_here()) {
+        if let (true, Some(k), true) = (input.ability, self.span_here(), self.dialogue.is_none()) {
             let sp = &self.world.spans[k];
             self.unlocked |= sp.bit;
             let who = sp.who;
@@ -623,6 +665,9 @@ impl Sim {
         self.place_party(0.0);
         self.reveal();
         self.events.push(Event::Travel(region));
+        if let Some(i) = self.find_scene("arrive") {
+            self.queue_scene(i, 2.0);
+        }
     }
 
     fn update_lines(&mut self, dt: f32) {
@@ -654,6 +699,12 @@ impl Sim {
         extra.insert("unlocked".to_string(), self.unlocked as f32);
         extra.insert("region".to_string(), self.region as f32);
         extra.insert("walked".to_string(), self.walked);
+        for (k, v) in &self.flags {
+            extra.insert(format!("flag:{k}"), *v as f32);
+        }
+        for id in &self.scenes_seen {
+            extra.insert(format!("seen:{id}"), 1.0);
+        }
         dust_engine::save::SaveData {
             level_name: "riverblade".into(),
             player_position: self.player.pos.to_array(),
@@ -672,6 +723,18 @@ impl Sim {
         self.found = g("found") as u32;
         self.unlocked = g("unlocked") as u32;
         self.walked = g("walked");
+        self.flags.clear();
+        self.scenes_seen.clear();
+        for (k, v) in &s.extra {
+            if let Some(n) = k.strip_prefix("flag:") {
+                self.flags.insert(n.to_string(), *v as i32);
+            } else if let Some(n) = k.strip_prefix("seen:") {
+                self.scenes_seen.push(n.to_string());
+            }
+        }
+        self.scenes_seen.sort();
+        self.dialogue = None;
+        self.queued = None;
         let region = (g("region") as usize).min(REGION_COUNT - 1);
         if region != self.region {
             self.world = World::new(region);

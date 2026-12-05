@@ -169,6 +169,21 @@ pub fn synth_chime() -> Vec<f32> {
     out
 }
 
+/// A soft glassy tick for menu/choice movement (`deep` = the confirm tone).
+pub fn synth_blip(deep: bool) -> Vec<f32> {
+    let n = len(0.35);
+    let f0 = if deep { 330.0f32 } else { 660.0 };
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let env = (-t * 16.0).exp() * (t * 400.0).min(1.0);
+            ((std::f32::consts::TAU * f0 * t).sin() + 0.35 * (std::f32::consts::TAU * f0 * 2.0 * t).sin()) * env
+        })
+        .collect();
+    normalize(&mut out, 0.22);
+    out
+}
+
 /// A low swell as an echo begins.
 pub fn synth_swell() -> Vec<f32> {
     let n = len(3.0);
@@ -189,13 +204,15 @@ pub struct Audio {
     metal: Vec<Vec<f32>>,
     chime: Vec<f32>,
     swell: Vec<f32>,
+    blip: Vec<f32>,
+    choice: Vec<f32>,
     count: usize,
 }
 
 impl Audio {
     pub fn new() -> Self {
         if std::env::var_os("MOONLIT_SHOTS").is_some() || std::env::var_os("MOONLIT_MUTE").is_some() {
-            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), count: 0 };
+            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0 };
         }
         let engine = match AudioContext::new() {
             Ok(mut e) => {
@@ -213,7 +230,8 @@ impl Audio {
         let steps = if engine.is_some() { (0..6).map(|v| synth_step(false, v)).collect() } else { Vec::new() };
         let metal = if engine.is_some() { (0..4).map(|v| synth_step(true, v)).collect() } else { Vec::new() };
         let (chime, swell) = if engine.is_some() { (synth_chime(), synth_swell()) } else { (Vec::new(), Vec::new()) };
-        Self { engine, steps, metal, chime, swell, count: 0 }
+        let (blip, choice) = if engine.is_some() { (synth_blip(false), synth_blip(true)) } else { (Vec::new(), Vec::new()) };
+        Self { engine, steps, metal, chime, swell, blip, choice, count: 0 }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -234,6 +252,8 @@ impl Audio {
                 }
             }
             Event::PathLit => eng.play_samples(&self.chime, RATE),
+            Event::Blip => eng.play_samples(&self.blip, RATE),
+            Event::Choice | Event::SceneStart => eng.play_samples(&self.choice, RATE),
             Event::EchoStart(_) | Event::EndingStart => eng.play_samples(&self.swell, RATE),
             _ => {}
         }
@@ -272,6 +292,8 @@ mod tests {
         }
         clean(&synth_chime());
         clean(&synth_swell());
+        clean(&synth_blip(false));
+        clean(&synth_blip(true));
         // Variants differ, so steps do not machine-gun.
         assert_ne!(synth_step(false, 0), synth_step(false, 1));
     }

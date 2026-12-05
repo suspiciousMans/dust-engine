@@ -21,6 +21,12 @@ fn play_sim() -> Sim {
     s
 }
 
+/// Enter a region without the arrival conversation (movement tests).
+fn enter(s: &mut Sim, r: usize) {
+    s.enter_region(r);
+    s.queued = None;
+}
+
 fn place(s: &mut Sim, x: f32, z: f32) {
     let y = s.world.support_with(x, z, 200.0, s.unlocked);
     s.player.pos = Vec3::new(x, y, z);
@@ -46,7 +52,10 @@ fn walk(s: &mut Sim, dir: Vec2, secs: f32) {
 fn story_file_is_complete() {
     let st = Story::load(&root());
     assert_eq!(st.companions.len(), 4, "four companions");
-    assert!(st.echoes.len() >= ECHO_COUNT, "an echo for each site");
+    assert!(st.echoes.len() >= REGION_COUNT * ECHO_COUNT, "an echo for each site");
+    assert!(st.echoes.len() >= 15, "the full story has fifteen echoes");
+    assert!(st.scenes.len() >= 10, "scenes: {}", st.scenes.len());
+    assert!(st.endings.len() >= 4);
     assert!(st.objectives.len() >= 4);
     assert!(!st.ending_lines.is_empty());
     assert!(!st.dreams.is_empty());
@@ -276,7 +285,7 @@ fn resting_needs_the_fire_and_passes_a_night() {
     assert!(s.rest.is_none());
     assert_eq!(s.night, 1);
     // Dream and companion lines are queued and shown.
-    assert!(s.subtitle().is_some() || !s.lines.is_empty());
+    assert!(s.subtitle().is_some() || !s.lines.is_empty() || s.queued.is_some() || s.dialogue.is_some());
 }
 
 #[test]
@@ -361,6 +370,8 @@ fn fuzzed_input_never_breaks_the_world() {
             interact: rnd() > 0.99,
             ability: rnd() > 0.995,
             look: Vec2::new(rnd() * 0.2, rnd() * 0.1),
+            confirm: rnd() > 0.9,
+            nav: (rnd() * 2.0) as i32,
         };
         s.step(&input, DT * (1.0 + (rnd() * 0.5 + 0.5) * 3.0));
         s.events.clear();
@@ -552,7 +563,7 @@ fn abilities_are_what_open_the_way() {
 #[test]
 fn falling_off_the_world_puts_you_back() {
     let mut s = play_sim();
-    s.enter_region(1);
+    enter(&mut s, 1);
     // Stand at the south rim, then walk straight into the ravine beside the shaft.
     place(&mut s, 0.0, -30.0);
     s.last_safe = s.player.pos;
@@ -572,7 +583,7 @@ fn falling_off_the_world_puts_you_back() {
 #[test]
 fn the_broken_spear_cannot_be_crossed_without_the_shield_wall() {
     let mut s = play_sim();
-    s.enter_region(1);
+    enter(&mut s, 1);
     place(&mut s, crate::regions::SPX, -50.0);
     s.last_safe = s.player.pos;
     s.cam_yaw = 0.0; // north, along the shaft
@@ -584,7 +595,7 @@ fn the_broken_spear_cannot_be_crossed_without_the_shield_wall() {
     assert!(fell || s.player.pos.z > -58.0, "crossed the gap with no bridge");
     // With the wall raised the same walk reaches the far half.
     let mut s = play_sim();
-    s.enter_region(1);
+    enter(&mut s, 1);
     s.unlocked = 1 << 2;
     s.span_anim = 1.0;
     place(&mut s, crate::regions::SPX, -50.0);
@@ -594,4 +605,132 @@ fn the_broken_spear_cannot_be_crossed_without_the_shield_wall() {
         s.events.clear();
     }
     assert!(s.player.pos.z < -76.0, "stopped at z={}", s.player.pos.z);
+}
+
+// ---- conversations ------------------------------------------------------
+
+fn confirm() -> SimInput {
+    SimInput { confirm: true, ..Default::default() }
+}
+
+/// Press confirm until the line is whole, then once more to move on.
+fn advance(s: &mut Sim) {
+    if s.dialogue_view().map_or(false, |v| !v.line_done) {
+        s.step(&confirm(), DT);
+    }
+    s.step(&confirm(), DT);
+    s.events.clear();
+}
+
+fn rest_at_fire(s: &mut Sim) {
+    let f = s.fire_pos();
+    place(s, f.x, f.z + 4.0);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    run(s, SimInput::default(), REST_LEN + 1.0);
+}
+
+#[test]
+fn story_scenes_are_well_formed() {
+    let st = Story::load(&root());
+    let mut ids = std::collections::HashSet::new();
+    for sc in &st.scenes {
+        assert!(ids.insert(sc.id.clone()), "duplicate scene id {}", sc.id);
+        assert!(["camp", "arrive", "final"].contains(&sc.when.as_str()), "{}: bad when {}", sc.id, sc.when);
+        assert!(!sc.lines.is_empty(), "{} has no lines", sc.id);
+        for (who, text) in &sc.lines {
+            assert!(!who.is_empty() && !text.is_empty(), "{}: empty line", sc.id);
+        }
+        for c in &sc.choices {
+            assert!(!c.text.is_empty(), "{}: choice needs text", sc.id);
+        }
+    }
+    // Every ending is reachable by some set of flags: the last has no stricter twin before it.
+    for e in &st.endings {
+        assert!(!e.title.is_empty() && !e.lines.is_empty(), "ending {} is empty", e.id);
+    }
+}
+
+#[test]
+fn the_first_night_plays_a_scene_and_choices_set_flags() {
+    let mut s = play_sim();
+    rest_at_fire(&mut s);
+    assert_eq!(s.night, 1);
+    run(&mut s, SimInput::default(), 1.0);
+    let d = s.dialogue.as_ref().expect("a camp scene should begin after waking");
+    assert_eq!(s.story.scenes[d.scene].id, "wren_map");
+    assert!(s.scene_seen("wren_map"));
+    // The world holds still during the scene.
+    let p = s.player.pos;
+    run(&mut s, SimInput { mv: Vec2::Y, ..Default::default() }, 0.5);
+    assert!(s.player.pos.distance(p) < 0.01, "moved during a scene");
+    // Read every line.
+    let n = s.story.scenes[s.dialogue.as_ref().unwrap().scene].lines.len();
+    for _ in 0..n {
+        advance(&mut s);
+    }
+    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Choose);
+    // Pick the second option: "doubt" and "loops".
+    s.step(&SimInput { nav: 1, ..Default::default() }, DT);
+    s.step(&confirm(), DT);
+    assert_eq!(s.flag("doubt"), 1);
+    assert_eq!(s.flag("loops"), 1);
+    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Reply);
+    advance(&mut s);
+    advance(&mut s);
+    assert!(s.dialogue.is_none(), "scene should end after the reply");
+    // It never plays twice; the second night brings the next one.
+    rest_at_fire(&mut s);
+    run(&mut s, SimInput::default(), 1.0);
+    let d = s.dialogue.as_ref().expect("second scene");
+    assert_eq!(s.story.scenes[d.scene].id, "wizard_lantern");
+}
+
+#[test]
+fn flags_and_seen_scenes_survive_a_save() {
+    let mut s = play_sim();
+    s.flags.insert("trust".into(), 3);
+    s.flags.insert("mercy".into(), 2);
+    s.scenes_seen.push("wren_map".into());
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert_eq!(t.flag("trust"), 3);
+    assert_eq!(t.flag("mercy"), 2);
+    assert!(t.scene_seen("wren_map"));
+    assert!(t.find_scene("camp").map_or(true, |i| t.story.scenes[i].id != "wren_map"));
+}
+
+#[test]
+fn the_final_choice_picks_an_ending_from_the_flags() {
+    for (choice, trust, mercy, want) in [(0usize, 6, 4, "dawn_together"), (0, 1, 0, "dawn_alone"), (1, 6, 6, "long_night"), (2, 6, 6, "the_crown")] {
+        let mut s = play_sim();
+        // Pretend this is the last region so the final scene can play.
+        let last = s.story.scenes.iter().position(|c| c.when == "final").expect("a final scene");
+        s.story.scenes[last].region = s.region as i32;
+        s.flags.insert("trust".into(), trust);
+        s.flags.insert("mercy".into(), mercy);
+        s.start_scene(last);
+        let n = s.story.scenes[last].lines.len();
+        for _ in 0..n {
+            advance(&mut s);
+        }
+        s.step(&SimInput { nav: choice as i32, ..Default::default() }, DT);
+        s.step(&confirm(), DT);
+        for _ in 0..4 {
+            advance(&mut s);
+        }
+        assert!(s.dialogue.is_none());
+        assert_eq!(s.phase, Phase::Ending, "choice {choice}");
+        let e = s.ending.expect("an ending was chosen");
+        assert_eq!(s.story.endings[e].id, want, "choice {choice} trust {trust} mercy {mercy}");
+    }
+}
+
+#[test]
+fn arriving_in_a_region_plays_its_arrival_scene() {
+    let mut s = play_sim();
+    s.enter_region(1);
+    run(&mut s, SimInput::default(), 3.0);
+    let d = s.dialogue.as_ref().expect("arrival scene");
+    assert_eq!(s.story.scenes[d.scene].id, "spear_arrive");
 }

@@ -6,6 +6,7 @@
 //! glue that turns SDL input into `SimInput`/`UiInput` and runs the screens.
 
 mod audio;
+mod dialogue;
 mod gfx;
 mod party;
 mod regions;
@@ -247,6 +248,8 @@ impl Moonlit {
             interact: inp.just_pressed(Keycode::E),
             ability: inp.just_pressed(Keycode::Q),
             look,
+            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left),
+            nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S)) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W)) as i32,
         }
     }
 
@@ -291,7 +294,7 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip => {}
             }
         }
     }
@@ -355,12 +358,13 @@ impl Moonlit {
             night: s.night,
             subtitle: s.subtitle(),
             prompt: None,
-            letterbox: letter.max(if s.echo.is_some() { 0.6 } else { 0.0 }),
+            letterbox: letter.max(if s.echo.is_some() { 0.6 } else { 0.0 }).max(if s.dialogue.is_some() { (s.dialogue.as_ref().map_or(0.0, |d| d.age) / 0.6).min(1.0) * 0.55 } else { 0.0 }),
             banner: banner.or(title_banner),
             fade,
             center_text: None,
             controls_hint: if s.phase == Phase::Play { (1.0 - (s.phase_t - 18.0) / 3.0).clamp(0.0, 1.0) * (s.night == 0) as u8 as f32 } else { 0.0 },
-            show_hud: s.phase == Phase::Play && s.echo.is_none(),
+            show_hud: s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none(),
+            dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done }),
         }
     }
 }
@@ -506,7 +510,10 @@ impl Game for Moonlit {
         let s = &self.sim;
         let title = s.story.title.clone();
         let tagline = s.story.tagline.clone();
-        let ending_lines = s.story.ending_lines.clone();
+        let (end_kicker, ending_lines) = match s.ending.and_then(|i| s.story.endings.get(i)) {
+            Some(e) => (e.title.clone(), e.lines.clone()),
+            None => ("END OF THE DEMO".to_string(), s.story.ending_lines.clone()),
+        };
         let fire = Vec2::new(s.fire_pos().x, s.fire_pos().z);
         let shots_mode = self.shots.is_some();
         let es = self.egui.as_mut().unwrap();
@@ -557,7 +564,7 @@ impl Game for Moonlit {
                     }
                 }
                 Screen::End => {
-                    let ready = ui::draw_end(&p, &m, &ending_lines, s.total_found(), (regions::REGION_COUNT * 3) as u32, s.night, s.walked, screen_t);
+                    let ready = ui::draw_end(&p, &m, &end_kicker, &ending_lines, s.total_found(), (regions::REGION_COUNT * 3) as u32, s.night, s.walked, screen_t);
                     if ready && ui_in.confirm {
                         action = Action::ToTitle;
                     }
@@ -591,7 +598,7 @@ impl Game for Moonlit {
 impl Moonlit {
     fn prompt(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Option<Prompt> {
         let s = &self.sim;
-        if s.echo.is_some() {
+        if s.echo.is_some() || s.dialogue.is_some() || s.queued.is_some() {
             return None;
         }
         if let Some(k) = s.span_here() {

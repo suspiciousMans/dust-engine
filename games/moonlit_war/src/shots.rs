@@ -57,6 +57,17 @@ fn echo(g: &mut Moonlit, index: usize, t: f32) {
     g.set_banner(&format!("Echo {}", crate::ui::roman(index as u32 + 1)), &title, 60.0);
 }
 
+/// Start the named scene at line `idx` with `t` seconds of typewriter.
+fn scene(g: &mut Moonlit, id: &str, _night: u32, idx: usize, t: f32) {
+    if let Some(i) = g.sim.story.scenes.iter().position(|s| s.id == id) {
+        g.sim.start_scene(i);
+        if let Some(d) = g.sim.dialogue.as_mut() {
+            d.idx = idx;
+            d.t = t;
+        }
+    }
+}
+
 fn all_explored(g: &mut Moonlit) {
     for v in g.sim.explored.iter_mut() {
         *v = true;
@@ -165,6 +176,42 @@ impl Tour {
                 place_r(g, 1, (30.0, -205.0), 0.0, 0.14, 13.0, 1);
                 g.sim.found = 0b111000;
                 g.sim.gate_open = true;
+            } },
+            Shot { name: "27_dialogue_line", settle: 40, setup: |g| {
+                place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 1);
+                free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
+                scene(g, "wren_map", 1, 0, 0.0);
+                if let Some(d) = g.sim.dialogue.as_mut() {
+                    d.t = 1.4;
+                }
+            } },
+            Shot { name: "28_dialogue_choice", settle: 40, setup: |g| {
+                place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 1);
+                free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
+                scene(g, "wren_map", 1, 0, 0.0);
+                if let Some(d) = g.sim.dialogue.as_mut() {
+                    d.stage = crate::dialogue::Stage::Choose;
+                    d.cursor = 1;
+                    d.age = 6.0;
+                }
+            } },
+            Shot { name: "29_final_choice", settle: 40, setup: |g| {
+                place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 3);
+                free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
+                scene(g, "final_choice", 3, 0, 0.0);
+                if let Some(d) = g.sim.dialogue.as_mut() {
+                    d.stage = crate::dialogue::Stage::Choose;
+                    d.cursor = 0;
+                    d.age = 6.0;
+                }
+            } },
+            Shot { name: "30_ending_card", settle: 160, setup: |g| {
+                place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 3);
+                g.sim.found = 0b111111;
+                g.sim.walked = 3210.0;
+                g.sim.ending = g.sim.story.endings.iter().position(|e| e.id == "dawn_together");
+                g.sim.phase = Phase::Finished;
+                g.set_screen(Screen::End);
             } },
             Shot { name: "14_staring_figures", settle: 24, setup: |g| {
                 place(g, (-45.0, 60.0), 2.16, 0.08, 6.0, 3);

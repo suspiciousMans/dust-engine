@@ -125,6 +125,18 @@ pub struct Prompt {
     pub label: String,
 }
 
+/// One conversation moment, drawn as a lower-third over the frozen world.
+pub struct DialogueModel {
+    pub speaker: String,
+    pub text: String,
+    pub visible: usize,
+    pub choices: Vec<String>,
+    pub cursor: usize,
+    /// Seconds since the scene began, for the entrance and blink.
+    pub t: f32,
+    pub line_done: bool,
+}
+
 pub struct HudModel {
     pub objective: String,
     pub objective_no: usize,
@@ -139,6 +151,81 @@ pub struct HudModel {
     pub center_text: Option<String>,
     pub controls_hint: f32,
     pub show_hud: bool,
+    pub dialogue: Option<DialogueModel>,
+}
+
+/// Greedy word wrap using real glyph widths. Returns the rows of text.
+fn wrap(p: &Painter, text: &str, font: &FontId, width: f32) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let trial = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        let w = p.layout_no_wrap(trial.clone(), font.clone(), Color32::WHITE).size().x;
+        if w > width && !cur.is_empty() {
+            rows.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+        } else {
+            cur = trial;
+        }
+    }
+    if !cur.is_empty() {
+        rows.push(cur);
+    }
+    rows
+}
+
+pub fn draw_dialogue(p: &Painter, m: &Metrics, d: &DialogueModel) {
+    let u = m.u;
+    let enter = (d.t / 0.5).clamp(0.0, 1.0);
+    let band_h = (if d.choices.is_empty() { 250.0 } else { 330.0 }) * u;
+    vgradient(p, Rect::from_min_max(Pos2::new(0.0, m.h - band_h), Pos2::new(m.w, m.h)), a(Color32::BLACK, 0.0), a(Color32::BLACK, 0.78 * enter));
+    let col_w = (m.w * 0.5).clamp(420.0 * u, 760.0 * u);
+    let x0 = (m.w - col_w) * 0.5;
+    let font = FontId::new(21.0 * u, display());
+    let line_h = 31.0 * u;
+    let rows = wrap(p, &d.text, &font, col_w);
+    // Lay out from the bottom up: help line, choices, text, speaker.
+    let mut y = m.h - 44.0 * u;
+    let hint = if d.choices.is_empty() { if d.line_done { "ENTER  ·  CONTINUE" } else { "ENTER  ·  SKIP" } } else { "W  S  ·  CHOOSE        ENTER  ·  SAY IT" };
+    let blink = if d.line_done || !d.choices.is_empty() { 0.55 + 0.45 * (d.t * 3.0).sin() } else { 0.35 };
+    tracked(p, Pos2::new(x0 + col_w, y), Align2::RIGHT_BOTTOM, hint, FontId::new(9.5 * u, medium()), a(DIM, blink * enter), 2.6 * u);
+    y -= 30.0 * u;
+    if !d.choices.is_empty() {
+        for (i, c) in d.choices.iter().enumerate().rev() {
+            let sel = i == d.cursor;
+            let crow = wrap(p, c, &FontId::new(16.0 * u, FontFamily::Proportional), col_w - 44.0 * u);
+            let h = crow.len() as f32 * 24.0 * u + 12.0 * u;
+            let top = y - h;
+            if sel {
+                p.rect_filled(Rect::from_min_max(Pos2::new(x0 - 12.0 * u, top), Pos2::new(x0 + col_w + 12.0 * u, y)), 2.0 * u, a(EMBER, 0.035));
+                p.line_segment([Pos2::new(x0 - 12.0 * u, top), Pos2::new(x0 - 12.0 * u, y)], Stroke::new(1.5f32, EMBER));
+            }
+            let cy = top + 6.0 * u + 12.0 * u;
+            diamond(p, Pos2::new(x0 + 6.0 * u, cy), 3.6 * u, sel.then_some(EMBER), if sel { EMBER } else { FAINT.gamma_multiply(1.6) });
+            for (k, r) in crow.iter().enumerate() {
+                shadowed(p, Pos2::new(x0 + 28.0 * u, top + 6.0 * u + k as f32 * 24.0 * u), Align2::LEFT_TOP, r, FontId::new(16.0 * u, FontFamily::Proportional), if sel { SILVER } else { DIM }, 0.2 * u, 1.0);
+            }
+            y = top - 6.0 * u;
+        }
+        y -= 12.0 * u;
+        p.line_segment([Pos2::new(x0, y), Pos2::new(x0 + 40.0 * u, y)], Stroke::new(1.0f32, a(FAINT, enter)));
+        y -= 18.0 * u;
+    }
+    // The line itself, revealed a letter at a time.
+    let mut left = d.visible;
+    let total_h = rows.len() as f32 * line_h;
+    let top = y - total_h;
+    for (i, r) in rows.iter().enumerate() {
+        let n = r.chars().count();
+        let shown: String = r.chars().take(left.min(n)).collect();
+        left = left.saturating_sub(n + 1);
+        shadowed(p, Pos2::new(x0, top + i as f32 * line_h), Align2::LEFT_TOP, &shown, font.clone(), a(Color32::from_rgb(232, 238, 250), enter), 0.4 * u, 2.0);
+    }
+    if !d.speaker.is_empty() {
+        let sy = top - 22.0 * u;
+        diamond(p, Pos2::new(x0 + 4.0 * u, sy), 3.6 * u, Some(EMBER), EMBER);
+        tracked(p, Pos2::new(x0 + 18.0 * u, sy), Align2::LEFT_CENTER, &d.speaker.to_uppercase(), FontId::new(10.5 * u, medium()), a(EMBER, enter), 3.2 * u);
+    }
 }
 
 pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
@@ -196,6 +283,9 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
     // First-minute controls hint.
     if h.controls_hint > 0.01 {
         tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+    }
+    if let Some(d) = &h.dialogue {
+        draw_dialogue(p, m, d);
     }
     letterbox(p, m, h.letterbox);
     if let Some(t) = &h.center_text {
@@ -577,12 +667,12 @@ pub fn draw_map(p: &Painter, m: &Metrics, mm: &MapModel, night: u32) {
     tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "M  OR  ESC  CLOSE", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
 }
 
-pub fn draw_end(p: &Painter, m: &Metrics, lines: &[String], found: u32, of: u32, nights: u32, walked: f32, t: f32) -> bool {
+pub fn draw_end(p: &Painter, m: &Metrics, kicker: &str, lines: &[String], found: u32, of: u32, nights: u32, walked: f32, t: f32) -> bool {
     let u = m.u;
     let alpha = (t / 2.0).clamp(0.0, 1.0);
     p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::BLACK, 0.96 * alpha));
     let c = Pos2::new(m.w * 0.5, m.h * 0.34);
-    tracked(p, c, Align2::CENTER_CENTER, "END OF THE DEMO", FontId::new(11.0 * u, medium()), a(EMBER, alpha), 5.0 * u);
+    tracked(p, c, Align2::CENTER_CENTER, kicker, FontId::new(11.0 * u, medium()), a(EMBER, alpha), 5.0 * u);
     for (i, l) in lines.iter().enumerate() {
         let k = ((t - 1.5 - i as f32 * 1.2) / 1.0).clamp(0.0, 1.0);
         tracked(p, Pos2::new(c.x, c.y + 56.0 * u + i as f32 * 36.0 * u), Align2::CENTER_CENTER, l, FontId::new(20.0 * u, display()), a(SILVER, k), 0.4 * u);
