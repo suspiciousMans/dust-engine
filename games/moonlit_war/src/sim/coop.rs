@@ -18,15 +18,12 @@ pub struct PadInput {
     pub ability: bool,
     pub special: bool,
     pub swap: bool,
-    /// Conversation: move this player's choice up or down, and lock it in.
-    pub nav: i32,
-    pub confirm: bool,
 }
 
 impl SimInput {
     pub fn slot(&self, s: usize) -> PadInput {
         if s == 0 {
-            PadInput { mv: self.mv, run: self.run, interact: self.interact, ability: self.ability, special: self.special, swap: self.swap, nav: self.nav, confirm: self.confirm }
+            PadInput { mv: self.mv, run: self.run, interact: self.interact, ability: self.ability, special: self.special, swap: self.swap }
         } else {
             self.others.get(s - 1).copied().unwrap_or_default()
         }
@@ -139,7 +136,7 @@ pub fn ability_owner(who: usize) -> Kind {
     }
 }
 
-pub(super) fn dist2(a: Vec3, b: Vec3) -> f32 {
+fn dist2(a: Vec3, b: Vec3) -> f32 {
     Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
@@ -301,7 +298,6 @@ impl Sim {
                 self.world.staring[i].stun = stun;
             }
         }
-        self.banish_shades(at, radius);
         self.flare_t = 1.0;
         self.flare_at = at;
         self.flare_r = radius * 1.6;

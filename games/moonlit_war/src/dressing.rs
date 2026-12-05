@@ -58,45 +58,8 @@ pub fn build(w: &mut World) {
         3 => lake(&mut d),
         _ => crown(&mut d),
     }
-    vault_inside(&mut d);
     let parts = std::mem::take(&mut d.parts);
     d.w.props.push(Prop { pos: Vec3::ZERO, parts, cull: 260.0 });
-}
-
-/// What was locked away in the region's vault: two offerings by the notes, candles, and a few things of the dead.
-fn vault_inside(d: &mut Dress) {
-    let region = d.w.region.min(4);
-    let (cx, cz) = crate::notes::VAULTS[region];
-    let y = d.w.map.height_at(cx, cz) + 0.2;
-    let at = |dx: f32, dz: f32| Vec3::new(cx + dx, y, cz + dz);
-    for sx in [-1.0f32, 1.0] {
-        d.put_at(Model::Offering, at(sx * 2.2, -2.7), sx * 0.4, 1.0);
-        d.candle(at(sx * 3.2, -3.6) + Vec3::new(0.0, 0.1, 0.0), 7.0);
-    }
-    match region {
-        0 => {
-            d.put_at(Model::Table, at(0.0, -3.2), 0.0, 1.0);
-            d.put_at(Model::Chair, at(-1.2, -2.1), 2.6, 1.0);
-        }
-        1 => {
-            d.put_at(Model::Barrel, at(-3.2, -0.5), 0.0, 1.0);
-            d.put_at(Model::Barrel, at(3.2, -0.2), 0.7, 1.0);
-            d.put_at(Model::Boots, at(0.0, -2.2), 0.5, 1.0);
-        }
-        2 => {
-            d.put_at(Model::Doll, at(0.0, -2.6), 0.2, 1.0);
-            d.put_at(Model::Sack, at(-3.2, 0.3), 0.3, 1.0);
-            d.put_at(Model::CrateBox, at(3.2, 0.4), 0.2, 1.0);
-        }
-        3 => {
-            d.put_at(Model::ClothLine, at(0.0, -3.4), 0.0, 1.0);
-            d.put_at(Model::Barrel, at(3.2, 0.2), 0.0, 1.0);
-        }
-        _ => {
-            d.put_at(Model::TallyStone, at(0.0, -3.0), 0.0, 1.0);
-            d.put_at(Model::Sack, at(-3.2, 0.2), 0.5, 1.0);
-        }
-    }
 }
 
 fn riverblade(d: &mut Dress) {

@@ -15,18 +15,6 @@ Controller (auto-detected, hints switch to button names): left stick move, right
 confirm, X light the path, RB special move, Y swap character, d-pad up journal, Back map, Start pause, B back, d-pad menus.
 Tab swaps character on the keyboard, F is the special move.
 
-## Vaults
-Each region hides a sealed vault: two rune plates stand apart, and both must be lit together. A plate stays lit for 12 seconds after you step off, so a lone Walker can sprint between them, but a party does it easily. Inside: letters, ledgers and the heir's name.
-
-## The Long Night
-From the second night, resting at the fire (A / E) lets the dark come for it. Shades walk in from every side for about 45 seconds. Keep someone beside the fire, burn them away with Walker's flare or Wizard's beacon, stall them with Brannoc's brace, slip through with Wren's scamper. A shade's touch puts you down; a friend (or a companion, more slowly) standing beside you pulls you up. If the fire fails you may try again, and after two failures the night lets you sleep. Turn it off under Settings, The Long Night.
-
-## The Stone Song
-Four plates ring the camp fire. Stand by the fire and press X / Q to wake the stones; they sing a phrase (longer in each region), then you walk it back, plate by plate, in any split among players. A wrong plate sends it back to the start. Each region's song, once whole, brings a memory out of Brannoc.
-
-## Party votes
-In party play every conversation choice is a vote: each player moves their marker (D-pad up/down or W/S) and locks it in with A; when everyone has, the most votes wins and ties go to the leader. Moving your marker unlocks you.
-
 ## Party play (couch co-op, 1 to 4 players)
 Title screen, "Party play". Each controller joins with A and picks a character (Walker, Wizard, Brannoc, Wren); the
 keyboard can be a player too. Everyone shares one camera (player one's right stick or mouse) and is tethered to the group.

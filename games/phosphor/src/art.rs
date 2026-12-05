@@ -129,9 +129,9 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
         (base_x + w0 - 4, base_y - 8),
         (base_x + w0 + 2, base_y - 5),
         (base_x + w0 + 9, base_y - 6),
-        (base_x + w0 + 16, base_y - 2),
-        (base_x + w0 + 24, base_y + 3),
-        (base_x + w0 + 28, base_y + 6),
+        (base_x + w0 + 26, base_y - 6),
+        (base_x + w0 + 29, base_y - 1),
+        (base_x + w0 + 32, base_y + 6),
     ];
     c.polygon(&rock, DIM);
     for (i, p) in rock.windows(2).enumerate() {
@@ -154,7 +154,7 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
     }
 
     // Keeper's cottage tucked against the rock, one window lit.
-    let hx = base_x + w0 + 5;
+    let hx = base_x + w0 + 7;
     let hy = base_y - 6;
     c.fill_rect(hx, hy - 9, 15, 9, DIM);
     c.rect(hx, hy - 9, 15, 9, MID);
