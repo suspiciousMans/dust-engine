@@ -1561,6 +1561,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "moonlit_war"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "image",
+ "log",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

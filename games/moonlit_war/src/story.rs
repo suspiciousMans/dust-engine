@@ -1,0 +1,104 @@
+//! Story data loaded from `story/story.ron`.
+//!
+//! >>> THIS IS WHERE THE STORY GOES. <<<
+//! Every string in `story/story.ron` is a clearly marked PLACEHOLDER. Edit
+//! the RON file (no recompilation needed) to write the dialogue, echoes and
+//! night-by-night changes. Missing fields fall back to the placeholders below.
+
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Echo {
+    pub id: String,
+    pub title: String,
+    /// Shown one after another while the ghost scene replays.
+    pub lines: Vec<String>,
+}
+
+impl Default for Echo {
+    fn default() -> Self {
+        Self {
+            id: "riverblade_01".into(),
+            title: "[STORY HOOK] Echo title".into(),
+            lines: vec!["[STORY HOOK] What the ghosts say or what Wren sketches.".into()],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Companion {
+    pub id: String,
+    pub name: String,
+    /// Lines spoken at camp, one per night (wraps around).
+    pub camp_lines: Vec<String>,
+    /// Lines they murmur when an echo ends.
+    pub echo_reactions: Vec<String>,
+}
+
+impl Default for Companion {
+    fn default() -> Self {
+        Self {
+            id: "wizard".into(),
+            name: "[STORY HOOK] Companion".into(),
+            camp_lines: vec!["[STORY HOOK] Camp line.".into()],
+            echo_reactions: vec!["[STORY HOOK] Reaction to an echo.".into()],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Story {
+    pub title: String,
+    pub tagline: String,
+    /// Shown over the opening camera shot.
+    pub intro_lines: Vec<String>,
+    pub companions: Vec<Companion>,
+    pub echoes: Vec<Echo>,
+    /// One per night, shown while the camp sleeps (the Dream).
+    pub dreams: Vec<String>,
+    /// What the stranger at camp "says" (only the player sees them).
+    pub stranger_lines: Vec<String>,
+}
+
+impl Default for Story {
+    fn default() -> Self {
+        Self {
+            title: "MOONLIT WAR".into(),
+            tagline: "[STORY HOOK] one line that sells the dream".into(),
+            intro_lines: vec!["[STORY HOOK] Opening narration.".into()],
+            companions: vec![Companion::default()],
+            echoes: vec![Echo::default()],
+            dreams: vec!["[STORY HOOK] The Dream, night one.".into()],
+            stranger_lines: vec!["[STORY HOOK] ...".into()],
+        }
+    }
+}
+
+impl Story {
+    pub fn load(root: &Path) -> Self {
+        let path = root.join("story/story.ron");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match ron::from_str::<Story>(&text) {
+                Ok(s) => s,
+                Err(e) => {
+                    log::error!("{}: {e}", path.display());
+                    Story::default()
+                }
+            },
+            Err(_) => {
+                log::warn!("no {}; using built-in placeholders", path.display());
+                Story::default()
+            }
+        }
+    }
+
+    pub fn companion_line(&self, idx: usize, night: u32) -> Option<(&str, &str)> {
+        let c = self.companions.get(idx % self.companions.len().max(1))?;
+        let l = c.camp_lines.get(night as usize % c.camp_lines.len().max(1))?;
+        Some((c.name.as_str(), l.as_str()))
+    }
+}
