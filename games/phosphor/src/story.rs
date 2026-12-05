@@ -195,6 +195,17 @@ pub struct Target {
     pub hint: String,
 }
 
+/// A question the keeper writes down, and the answer once it is found.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Question {
+    pub ask: String,
+    pub answer: String,
+    /// Any of these flags opens the question.
+    pub open_any: Vec<String>,
+    /// Any of these flags answers it.
+    pub close_any: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Ending {
     #[allow(dead_code)]
@@ -226,6 +237,9 @@ pub struct Story {
     pub targets: HashMap<String, Target>,
     #[serde(default)]
     pub endings: Vec<Ending>,
+    /// The keeper's notebook: questions that open and close on story flags.
+    #[serde(default)]
+    pub questions: Vec<Question>,
     #[allow(dead_code)]
     pub fallback_line: String,
 }

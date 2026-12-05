@@ -28,6 +28,8 @@ pub struct View<'a> {
     pub lost: u32,
     /// Seconds left of the cat's purr (she was just petted).
     pub purr: f32,
+    /// Open questions in the notebook: a mark on its cover.
+    pub questions: usize,
     pub console: &'a PixelCanvas,
 }
 
@@ -350,6 +352,8 @@ pub fn draw(c: &mut PixelCanvas, v: &View, lean: f32) {
     mug(c, v);
     keyboard(c, v);
     ledger(c, v);
+    notebook(c, v);
+    hints(c, v);
     monitor(c, v, lean);
     if lean > 0.0 {
         let e = lean * lean * (3.0 - 2.0 * lean);
@@ -377,6 +381,40 @@ pub fn draw(c: &mut PixelCanvas, v: &View, lean: f32) {
             h,
         );
     }
+}
+
+/// The keeper's notebook, on the desk by the mug. A mark on the cover when
+/// a question is open.
+const NOTEBOOK: Rect = Rect::new(8, 160, 34, 26);
+
+fn notebook(c: &mut PixelCanvas, v: &View) {
+    let r = NOTEBOOK;
+    c.fill_rect(r.x, r.y, r.w, r.h, BLACK);
+    c.rect(r.x, r.y, r.w, r.h, MID);
+    c.vline(r.x + 4, r.y + 1, r.bottom() - 2, DIM);
+    for k in 0..3 {
+        c.hline(r.x + 8, r.right() - 4, r.y + 8 + k * 5, DIM);
+    }
+    if v.questions > 0 {
+        let on = (v.time * 1.5) as i32 % 2 == 0;
+        c.text(r.right() - 9, r.y + 3, "?", if on { BRIGHT } else { MID });
+    }
+}
+
+/// Quiet key reminders along the front edge of the desk.
+fn hints(c: &mut PixelCanvas, _v: &View) {
+    let mut x = 234;
+    for (k, what) in [("N", "NOTES"), ("C", "CAT")] {
+        let w = PixelCanvas::text_width(k);
+        c.fill_rect(x - 2, 191, w + PixelCanvas::text_width(what) + 9, 9, BLACK);
+        c.text(x, 192, k, MID);
+        c.text(x + w + 4, 192, what, DIM);
+        x += w + PixelCanvas::text_width(what) + 14;
+    }
+}
+
+pub fn notebook_hit(p: Vec2) -> bool {
+    NOTEBOOK.contains(p)
 }
 
 /// The cat and her relay box.
@@ -409,6 +447,7 @@ mod tests {
             home: 7,
             lost: 2,
             purr: 0.0,
+            questions: 0,
             console: &console,
         };
         draw(&mut c, &v, 0.0);
@@ -451,6 +490,7 @@ mod tests {
             home: 0,
             lost: 0,
             purr: 1.0,
+            questions: 2,
             console: &console,
         };
         draw(&mut c, &v, 1.0);

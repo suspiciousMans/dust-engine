@@ -15,7 +15,7 @@ pub const SECTIONS: [(&str, [(&str, &str); 5]); 5] = [
             ("ESC", "LEAN OUT, PAUSE"),
             ("F1-F4", "JUMP TO A TAB"),
             ("C", "PET THE CAT"),
-            ("", ""),
+            ("N", "NOTEBOOK"),
         ],
     ),
     (

@@ -217,7 +217,11 @@ impl Game {
                         }
                         sfx.push(Sfx::Confirm);
                     }
-                } else if shift.view == View::Desk && shift.lean <= 0.0 && input.pressed(Key::Esc) {
+                } else if shift.view == View::Desk
+                    && shift.lean <= 0.0
+                    && !shift.notebook
+                    && input.pressed(Key::Esc)
+                {
                     self.pause = Some(0);
                     sfx.push(Sfx::Select);
                 } else {

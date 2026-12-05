@@ -13,6 +13,7 @@ mod input;
 mod kit;
 mod nav;
 mod nav_view;
+mod notebook;
 mod ox;
 mod palette;
 mod report;
@@ -152,13 +153,15 @@ fn map_key(k: Keycode) -> Option<Key> {
         Keycode::Minus | Keycode::KpMinus => Key::Minus,
         Keycode::P => Key::P,
         Keycode::C => Key::C,
+        Keycode::N => Key::N,
         Keycode::LShift | Keycode::RShift => Key::Shift,
         _ => return None,
     })
 }
 
-const ALL_KEYS: [Keycode; 38] = [
+const ALL_KEYS: [Keycode; 39] = [
     Keycode::C,
+    Keycode::N,
     Keycode::Up,
     Keycode::Down,
     Keycode::Left,

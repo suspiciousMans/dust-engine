@@ -126,6 +126,17 @@ fn gallery_every_screen_lays_out_cleanly() {
         let mut out = rec();
         s.render(&mut out, &story);
         a.check(&format!("n{}_desk", n + 1), &out);
+        // The notebook, with everything the story knows so far.
+        let mut flags = s.flags.clone();
+        for q in &story.questions {
+            if n >= 3 {
+                flags.extend(q.close_any.iter().cloned());
+            }
+            flags.extend(q.open_any.iter().cloned());
+        }
+        let mut out = rec();
+        crate::notebook::draw(&mut out, &story, &flags, if n >= 3 { 2 } else { 0 }, 1.0);
+        a.check(&format!("n{}_notebook", n + 1), &out);
         s.view = View::Console;
         s.lean = 1.0;
         let marks = [0.3, 0.7, 0.99];
