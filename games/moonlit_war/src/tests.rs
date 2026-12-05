@@ -1274,3 +1274,153 @@ fn the_long_night_survives_save_and_load() {
     t.apply_save(&save);
     assert_eq!(t.sieges_won, 0b110);
 }
+
+// ---- the party votes ----
+
+fn to_choose(s: &mut Sim) {
+    let idx = s.story.scenes.iter().position(|sc| sc.choices.len() >= 2).expect("a scene with choices");
+    s.start_scene(idx);
+    for _ in 0..40 {
+        if s.dialogue.as_ref().map_or(true, |d| d.stage == crate::dialogue::Stage::Choose) {
+            break;
+        }
+        s.step(&confirm(), DT);
+        s.events.clear();
+    }
+    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Choose);
+}
+
+fn vote(s: &mut Sim, slot: usize, down: i32, lock: bool) {
+    let mut inp = SimInput::default();
+    let pi = crate::sim::PadInput { nav: down, confirm: lock, ..Default::default() };
+    if slot == 0 {
+        inp.nav = pi.nav;
+        inp.confirm = pi.confirm;
+    } else {
+        inp.others[slot - 1] = pi;
+    }
+    s.step(&inp, DT);
+    s.events.clear();
+}
+
+#[test]
+fn the_party_votes_and_the_majority_wins() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wizard, Kind::Wren]);
+    to_choose(&mut s);
+    // P1 stays on the first choice; P2 and P3 pick the second.
+    vote(&mut s, 0, 0, true);
+    vote(&mut s, 1, 1, false);
+    vote(&mut s, 1, 0, true);
+    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose, "decided before everyone voted");
+    vote(&mut s, 2, 1, false);
+    vote(&mut s, 2, 0, true);
+    let d = s.dialogue.as_ref().unwrap();
+    assert!(d.stage != crate::dialogue::Stage::Choose, "all locked: it should be decided");
+    assert_eq!(d.cursor, 1, "two votes beat one");
+}
+
+#[test]
+fn a_tied_vote_goes_to_the_leader_and_nobody_decides_alone() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    to_choose(&mut s);
+    vote(&mut s, 1, 1, false);
+    vote(&mut s, 1, 0, true);
+    // P2 alone confirming does nothing.
+    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose);
+    // Changing their mind unlocks the vote.
+    vote(&mut s, 1, 1, false);
+    assert!(!s.dialogue.as_ref().unwrap().locked[1]);
+    vote(&mut s, 1, 0, true);
+    vote(&mut s, 0, 0, true);
+    let d = s.dialogue.as_ref().unwrap();
+    assert!(d.stage != crate::dialogue::Stage::Choose);
+}
+
+#[test]
+fn alone_a_single_press_still_chooses() {
+    let mut s = play_sim();
+    to_choose(&mut s);
+    s.step(&SimInput { nav: 1, ..Default::default() }, DT);
+    s.step(&confirm(), DT);
+    assert!(s.dialogue.as_ref().map_or(true, |d| d.stage != crate::dialogue::Stage::Choose));
+}
+
+// ---- the stone song ----
+
+fn step_to(s: &mut Sim, k: usize) {
+    let p = s.plate_pos(k);
+    s.player.pos = p;
+    s.player.vy = 0.0;
+    s.place_party(0.0);
+    run(s, SimInput::default(), 0.2);
+}
+
+#[test]
+fn every_song_plate_can_be_stood_on_in_every_region() {
+    for r in 0..5 {
+        let mut s = play_sim();
+        enter(&mut s, r);
+        for k in 0..4 {
+            let p = s.plate_pos(k);
+            assert!(!s.world.blocked_with(p.x, p.z, p.y + 0.5, s.unlocked), "region {r}: plate {k} is blocked at {p:?}");
+        }
+        let f = s.fire_pos();
+        s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+        assert!(s.song_ready(s.player.pos), "region {r}: cannot wake the stones from the fire");
+    }
+}
+
+#[test]
+fn walking_the_phrase_back_completes_the_song_once() {
+    let f = play_sim().fire_pos();
+    let mut s = play_sim();
+    s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+    s.place_party(0.0);
+    s.step(&SimInput { ability: true, ..Default::default() }, DT);
+    for _ in 0..(40.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        s.events.clear();
+        if matches!(s.song.as_ref().map(|g| g.stage), Some(crate::sim::SongStage::Repeat(_))) {
+            break;
+        }
+    }
+    let seq = s.song.as_ref().unwrap().seq.clone();
+    // A wrong plate first.
+    step_to(&mut s, wrong_for(&seq));
+    assert!(matches!(s.song.as_ref().unwrap().stage, crate::sim::SongStage::Listen(_)), "a wrong plate should send it back");
+    for _ in 0..(40.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        s.events.clear();
+        if matches!(s.song.as_ref().map(|g| g.stage), Some(crate::sim::SongStage::Repeat(_))) {
+            break;
+        }
+    }
+    // Plates are walked in order, stepping off between visits.
+    let mut last = None;
+    for &k in &seq {
+        if last == Some(k) {
+            s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+            s.place_party(0.0);
+            run(&mut s, SimInput::default(), 0.2);
+        }
+        step_to(&mut s, k as usize);
+        last = Some(k);
+    }
+    assert!(s.song.is_none() && s.song_done(), "the song should be whole");
+    // It never needs singing twice.
+    assert!(!s.song_ready(Vec3::new(f.x, f.y, f.z + 4.0)));
+}
+
+fn wrong_for(seq: &[u8]) -> usize {
+    (0..4).find(|&k| k != seq[0] as usize).unwrap()
+}
+
+#[test]
+fn a_sung_song_is_saved() {
+    let mut s = play_sim();
+    s.songs_done = 0b10101;
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert_eq!(t.songs_done, 0b10101);
+}

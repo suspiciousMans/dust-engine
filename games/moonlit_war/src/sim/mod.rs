@@ -8,9 +8,11 @@ use dust_engine::glam::{Quat, Vec2, Vec3};
 
 mod coop;
 mod siege;
+mod song;
 mod vault;
 pub use vault::PLATE_HOLD;
 pub use siege::{Shade, Siege, HOLD_RADIUS};
+pub use song::{Song, SongStage, PLATE_OFFSETS};
 pub use coop::{ability_owner, Body, PadInput, LEASH};
 
 use crate::party::{Companion, Kind, Skill};
@@ -80,6 +82,14 @@ pub enum Event {
     Joined,
     /// Both rune plates held: the region's vault opens.
     VaultOpened,
+    /// The stones begin to sing.
+    SongStart,
+    /// A stone sounds (which plate).
+    SongNote(u8),
+    /// Wrong plate.
+    SongMiss,
+    /// The whole phrase was walked back.
+    SongSung,
     /// The dark comes for the fire.
     SiegeStart,
     /// The fire held until dawn.
@@ -161,6 +171,9 @@ pub struct Sim {
     pub siege_fails: u32,
     /// Off in tests and for anyone who would rather just sleep.
     pub siege_on: bool,
+    /// The stone song at the camp: the phrase being played, and which regions' songs have been sung (bit per region).
+    pub song: Option<Song>,
+    pub songs_done: u32,
     pub still_cooldown: f32,
     pub stalk_cooldown: f32,
     /// Who plays whom: slot 0 steers the leader's body, the rest steer companions.
@@ -239,6 +252,8 @@ impl Sim {
             sieges_won: 0,
             siege_fails: 0,
             siege_on: true,
+            song: None,
+            songs_done: 0,
             still_cooldown: 12.0,
             stalk_cooldown: 0.0,
             roster: vec![Kind::Walker],
@@ -298,6 +313,8 @@ impl Sim {
         self.downed = [None; 4];
         self.sieges_won = 0;
         self.siege_fails = 0;
+        self.song = None;
+        self.songs_done = 0;
         self.still_cooldown = 12.0;
         self.echo = None;
         self.echo_cooldown = 0.0;
@@ -568,6 +585,7 @@ impl Sim {
         self.update_swaps(&input);
         self.update_skills(dt, &input);
         self.update_siege(dt);
+        self.update_song(dt, &input);
         self.update_watchers(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
@@ -890,6 +908,7 @@ impl Sim {
         self.world = World::new(region);
         self.region = region;
         self.sync_vaults();
+        self.song = None;
         self.gate_open = (0..ECHO_COUNT).all(|i| self.has_echo(i));
         self.phase = Phase::Play;
         self.phase_t = 0.0;
@@ -942,6 +961,7 @@ impl Sim {
         extra.insert("stills".to_string(), self.stills_seen as f32);
         extra.insert("vaults".to_string(), self.vaults_open as f32);
         extra.insert("sieges".to_string(), self.sieges_won as f32);
+        extra.insert("songs".to_string(), self.songs_done as f32);
         for i in 0..64 {
             if self.notes_seen & (1u64 << i) != 0 {
                 extra.insert(format!("note:{i}"), 1.0);
@@ -974,6 +994,7 @@ impl Sim {
         self.stills_seen = g("stills") as u32;
         self.vaults_open = g("vaults") as u32;
         self.sieges_won = g("sieges") as u32;
+        self.songs_done = g("songs") as u32;
         self.sync_vaults();
         self.notes_seen = 0;
         for i in 0..64 {

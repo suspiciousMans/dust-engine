@@ -334,6 +334,8 @@ impl Moonlit {
                     ability: inp.just_pressed(Keycode::Q),
                     special: inp.just_pressed(Keycode::F),
                     swap: inp.just_pressed(Keycode::Tab),
+                    nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S)) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W)) as i32,
+                    confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::E),
                 }
             }
             Src::Pad(id) => {
@@ -346,6 +348,8 @@ impl Moonlit {
                     ability: inp.pad_just_pressed(i, Pad::X),
                     special: inp.pad_just_pressed(i, Pad::RightShoulder),
                     swap: inp.pad_just_pressed(i, Pad::Y),
+                    nav: inp.pad_just_pressed(i, Pad::DPadDown) as i32 - inp.pad_just_pressed(i, Pad::DPadUp) as i32,
+                    confirm: inp.pad_just_pressed(i, Pad::A),
                 }
             }
         }
@@ -390,7 +394,7 @@ impl Moonlit {
             for (k, src) in self.sources.iter().skip(1).take(3).enumerate() {
                 others[k] = self.pad_slot(inp, *src);
             }
-            return SimInput { mv: p0.mv, run: p0.run, interact: p0.interact, ability: p0.ability, special: p0.special, swap: p0.swap, others, look, confirm, nav };
+            return SimInput { mv: p0.mv, run: p0.run, interact: p0.interact, ability: p0.ability, special: p0.special, swap: p0.swap, others, look, confirm: p0.confirm, nav: p0.nav };
         }
         let mut mv = Vec2::ZERO;
         if inp.is_key_down(Keycode::W) || inp.is_key_down(Keycode::Up) {
@@ -492,6 +496,9 @@ impl Moonlit {
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
                 Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare | Event::Brace | Event::Scamper | Event::Banished | Event::Downed | Event::Revived => {}
+                Event::SongStart => self.set_banner("", "The stones begin to sing", 3.0),
+                Event::SongSung => self.set_banner("", "The song is whole", 4.5),
+                Event::SongNote(_) | Event::SongMiss => {}
                 Event::SiegeStart => self.set_banner("", "The Long Night", 4.0),
                 Event::SiegeWon => self.set_banner("", "Dawn. The fire held.", 4.5),
                 Event::SiegeLost => self.set_banner("", "The fire gutters", 3.5),
@@ -580,9 +587,10 @@ impl Moonlit {
             markers: Vec::new(),
             extra_prompts: Vec::new(),
             siege: s.siege_view().map(|(p, b, _)| (p, b)),
+            song: s.song_view(),
             downs: Vec::new(),
             show_hud: s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none(),
-            dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done }),
+            dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done, votes: v.votes.iter().map(|&(i, pick, lock)| (format!("P{}", i + 1), self.sim.kind_of(i).color(), pick, lock)).collect() }),
         }
     }
 }
@@ -953,6 +961,9 @@ impl Moonlit {
                 let y = s.world.map.height_at(n.at.0, n.at.1);
                 let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
                 out.push(Prompt { at, key: interact, label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
+            } else if s.song_ready(pos) && s.song.is_none() && slot == 0 {
+                let at = self.project(cam, s.plate_pos(0) + Vec3::new(0.0, 3.0, 0.0), size, scale);
+                out.push(Prompt { at, key: ability, label: "Wake the stones".into() });
             } else if s.near_fire_at(pos) && s.rest.is_none() && s.siege.is_none() {
                 let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
                 out.push(Prompt { at, key: interact, label: "Rest by the fire".into() });

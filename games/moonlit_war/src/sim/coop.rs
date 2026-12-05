@@ -18,12 +18,15 @@ pub struct PadInput {
     pub ability: bool,
     pub special: bool,
     pub swap: bool,
+    /// Conversation: move this player's choice up or down, and lock it in.
+    pub nav: i32,
+    pub confirm: bool,
 }
 
 impl SimInput {
     pub fn slot(&self, s: usize) -> PadInput {
         if s == 0 {
-            PadInput { mv: self.mv, run: self.run, interact: self.interact, ability: self.ability, special: self.special, swap: self.swap }
+            PadInput { mv: self.mv, run: self.run, interact: self.interact, ability: self.ability, special: self.special, swap: self.swap, nav: self.nav, confirm: self.confirm }
         } else {
             self.others.get(s - 1).copied().unwrap_or_default()
         }
