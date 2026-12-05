@@ -4,11 +4,13 @@
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec3 aColor;   // baked per-vertex albedo (sculpted models)
 
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProj;
 uniform vec4 uColor;
+uniform float uVc;             // 1 = multiply the colour by the vertex colour
 uniform int uTerrain;          // 1 = colour from height/slope
 uniform vec3 uMoonDir;         // toward the moon
 uniform vec3 uMoonColor;
@@ -40,7 +42,7 @@ void main() {
     gl_Position = clip;
 
     vec3 n = normalize(mat3(uModel) * aNormal);
-    vec3 base = uColor.rgb;
+    vec3 base = uColor.rgb * mix(vec3(1.0), aColor, uVc);
     if (uTerrain == 1) {
         float h = world.y;
         float slope = 1.0 - clamp(n.y, 0.0, 1.0);

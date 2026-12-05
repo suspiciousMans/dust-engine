@@ -271,6 +271,25 @@ impl Tour {
             Shot { name: "43_giant_palm", settle: 24, setup: |g| {
                 place_r(g, 4, (0.0, -92.0), 0.0, 0.2, 12.0, 3);
             } },
+            Shot { name: "50_cast_front", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-6.0, 2.6, 10.0], [-5.0, 1.6, 26.0]);
+            } },
+            Shot { name: "51_player_close", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-3.5, 2.0, 18.0], [-6.0, 1.3, 22.0]);
+            } },
+            Shot { name: "52_party_close", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-1.0, 3.0, 19.0], [-6.0, 1.4, 27.0]);
+            } },
+            Shot { name: "53_camp_props", settle: 24, setup: |g| {
+                place(g, (0.0, 14.0), 0.0, 0.18, 14.0, 0);
+                free(g, [-4.0, 4.0, 20.0], [-2.0, 1.5, 4.0]);
+            } },
+            Shot { name: "54_forest", settle: 24, setup: |g| {
+                place(g, (60.0, 60.0), 0.6, 0.12, 12.0, 0);
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

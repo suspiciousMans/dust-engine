@@ -84,6 +84,7 @@ struct MeshLocs {
     color: Option<glow::UniformLocation>,
     emissive: Option<glow::UniformLocation>,
     terrain: Option<glow::UniformLocation>,
+    vc: Option<glow::UniformLocation>,
     moon_dir: Option<glow::UniformLocation>,
     moon_color: Option<glow::UniformLocation>,
     ambient: Option<glow::UniformLocation>,
@@ -103,6 +104,8 @@ pub struct Gfx {
     sky: glow::Program,
     sky_vao: glow::VertexArray,
     pub prims: Prims,
+    /// Sculpted models, indexed by `Model::index`.
+    pub models: Vec<GpuMesh>,
 }
 
 impl Gfx {
@@ -117,6 +120,7 @@ impl Gfx {
             color: u("uColor"),
             emissive: u("uEmissive"),
             terrain: u("uTerrain"),
+            vc: u("uVc"),
             moon_dir: u("uMoonDir"),
             moon_color: u("uMoonColor"),
             ambient: u("uAmbient"),
@@ -136,7 +140,8 @@ impl Gfx {
             cone: GpuMesh::upload(gl, &cone_mesh(10))?,
         };
         let sky_vao = unsafe { gl.create_vertex_array().map_err(anyhow::Error::msg)? };
-        Ok(Self { mesh, locs, sky, sky_vao, prims })
+        let models = crate::models::Model::ALL.iter().map(|m| GpuMesh::upload(gl, &m.mesh())).collect::<Result<Vec<_>>>()?;
+        Ok(Self { mesh, locs, sky, sky_vao, prims, models })
     }
 
     /// Draws the sky (call right after `begin_scene`).
@@ -213,6 +218,11 @@ impl Gfx {
                 gl.depth_mask(true);
             }
         }
+    }
+
+    /// How much of the baked vertex colour to use (1 = all, 0 = flat tint only).
+    pub fn set_vertex_colors(&self, gl: &glow::Context, k: f32) {
+        unsafe { gl.uniform_1_f32(self.locs.vc.as_ref(), k) };
     }
 
     pub fn draw(&self, gl: &glow::Context, mesh: &GpuMesh, model: &Mat4, color: [f32; 4], emissive: f32) {
