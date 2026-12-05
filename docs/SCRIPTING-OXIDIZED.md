@@ -4,6 +4,19 @@ Status: **implemented and the only scripting system** (plan: Stage 5 item 4). Th
 `testkit::SmokeTestHost`, the `legacy-pss` feature and `tools/script_editor` were removed (owner decision 2026-11-11).
 The engine was renamed from Jame to Dust (`v0.1.0-dust`); the repo directory is `dust-engine`.
 
+## 0. Cloud containers: install the compiler
+
+```sh
+bash scripts/setup-cloud.sh && export PATH="$HOME/.local/bin:$PATH"
+```
+
+Installs the apt build deps (Wayland/xkbcommon/GL/ALSA/udev/dbus/GTK + xvfb), clones
+`suspiciousMans/oxidized` to `~/oxidized` (override with `OXIDIZED_SRC`/`OXIDIZED_REPO`), builds it in release
+(~20 s) and installs `~/.local/bin/oxidized`, where the engine's discovery finds it. Idempotent; `SKIP_APT=1` skips apt.
+Verified in a fresh container: `cargo test -p dust_engine --lib script::ox` (18 pass, builds and loads real cdylibs) and
+`xvfb-run cargo run -p walkaround_demo -- --smoke-test scripts/smoke/basic_playthrough.ox` (script compiled, driven, passed).
+Run games headless with `ENGINE_NOVSYNC=1 xvfb-run -a -s "-screen 0 1280x720x24" ...` and `RUST_LOG=info` to see script logs.
+
 ## 1. What Oxidized is today (measured, not assumed)
 
 `/home/_l/oxidized` is a lexer → parser → AST → typecheck → **transpiler to Rust**; `rustc` does the rest.
