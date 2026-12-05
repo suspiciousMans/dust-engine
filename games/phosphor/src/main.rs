@@ -4,6 +4,7 @@ mod art;
 mod audio;
 mod chrome;
 mod comms;
+mod critters;
 mod desk;
 mod epilogue;
 #[cfg(test)]
