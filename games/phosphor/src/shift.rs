@@ -84,7 +84,6 @@ pub struct Shift {
     /// Plays itself (demo mode and tests).
     pub autopilot: bool,
     console: PixelCanvas,
-    seed: u64,
 }
 
 pub const LEAN_SECS: f32 = 0.55;
@@ -150,7 +149,6 @@ impl Shift {
             done: false,
             autopilot: false,
             console: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
-            seed,
         }
     }
 

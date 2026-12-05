@@ -18,6 +18,7 @@ pub enum Key {
     F2,
     F3,
     F4,
+    F5,
     N1,
     N2,
     N3,

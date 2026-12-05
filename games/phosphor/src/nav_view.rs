@@ -242,7 +242,36 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
     if nav.ships.is_empty() {
         c.text(inner.x, y, "NO CONTACTS", DIM);
     }
-    for (i, ship) in nav.ships.iter().enumerate() {
+    // Only what fits above the tally: ships still out there, else the latest few finished.
+    const ROWS: usize = 3;
+    let mut shown: Vec<usize> = nav
+        .ships
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.active())
+        .map(|(i, _)| i)
+        .collect();
+    let active = shown.len();
+    if let Some(sel) = nav.selected.filter(|s| {
+        shown.len() > ROWS && shown.iter().position(|i| i == s).is_some_and(|p| p >= ROWS)
+    }) {
+        shown.insert(ROWS - 1, sel);
+        shown.dedup();
+    }
+    shown.truncate(ROWS);
+    if shown.len() < ROWS {
+        let mut done: Vec<usize> = nav
+            .ships
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.active())
+            .map(|(i, _)| i)
+            .collect();
+        done.reverse();
+        shown.extend(done.into_iter().take(ROWS - shown.len()));
+    }
+    for i in shown.iter().copied() {
+        let ship = &nav.ships[i];
         let sel = nav.selected == Some(i);
         let status = match ship.state {
             ShipState::Holding if ship.waypoints.is_empty() => "NEEDS LANE",
@@ -271,6 +300,14 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
             },
         );
         y += 22;
+    }
+    if active > ROWS {
+        c.text_right(
+            inner.right(),
+            SIDE_PANEL.bottom() - 62,
+            &format!("+{} MORE", active - ROWS),
+            DIM,
+        );
     }
 
     let by = SIDE_PANEL.bottom() - 52;
