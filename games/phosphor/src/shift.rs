@@ -9,20 +9,28 @@ use glam::Vec2;
 
 use crate::audio::Sfx;
 use crate::chrome::{self, Badge, Log, Tab};
+use crate::comms::{CommsEvent, Inbox};
 use crate::desk;
 use crate::input::{Input, Key};
 use crate::kit;
 use crate::nav::{self, Nav, NavEvent, ShipState};
 use crate::nav_view;
-use crate::nights::{self, Event, NightPlan};
 use crate::palette::*;
 use crate::save::Save;
-use crate::story::{on_event, Story, StoryEvent};
+use crate::story::{on_event, Ev, Night, Story, StoryEvent};
+use crate::survey::{Survey, SurveyEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
     Desk,
     Console,
+}
+
+/// Where a ghost appears: just behind the freshest rock, else somewhere in the belt.
+pub fn ghost_spot(freshest: Option<Vec2>) -> Vec2 {
+    freshest
+        .map(|p| p + Vec2::new(-9.0, 3.0))
+        .unwrap_or(Vec2::new(110.0, 60.0))
 }
 
 /// What a finished night hands to the report screen.
@@ -35,11 +43,23 @@ pub struct NightResult {
     pub earned_other: u32,
     pub credits_end: u32,
     pub flags: BTreeSet<String>,
+    /// The inbox as it stands: thread key and which reply was sent.
+    pub inbox: Vec<(String, Option<usize>)>,
 }
 
 pub struct Shift {
     pub night: usize,
-    pub plan: NightPlan,
+    pub plan: Night,
+    pub inbox: Inbox,
+    pub survey: Survey,
+    /// Replies that will land later: (seconds from now, thread).
+    follow: Vec<(f32, String)>,
+    /// Seconds of dimmed beacon left, and the undimmed ranges.
+    pub dim: f32,
+    /// A scripted player for tests and demos: answers mail, samples the dish and
+    /// makes the final choice ("final_sing", "final_fire", "final_hold" or "" for none).
+    pub bot: Option<&'static str>,
+    base_ranges: (f32, f32),
     /// Seconds into the night.
     pub t: f32,
     pub nav: Nav,
@@ -69,8 +89,14 @@ pub const LEAN_SECS: f32 = 0.55;
 
 impl Shift {
     pub fn new(night: usize, seed: u64, save: &Save, story: &Story) -> Self {
-        let plan = nights::plan(night);
+        let plan = story.night(night).clone();
         let mut nav = Nav::new(seed.wrapping_add(night as u64 * 7919));
+        nav.echoes = story
+            .pilots
+            .iter()
+            .filter(|p| p.echo)
+            .map(|p| p.callsign.clone())
+            .collect();
         nav.tune.spawn_gap = plan.spawn_gap;
         nav.tune.max_ships = plan.max_ships;
         if save.upgrades.contains("capacitor") {
@@ -84,9 +110,21 @@ impl Shift {
         if let Some(line) = on_event(story, &StoryEvent::NightStart { night }) {
             log.push(line);
         }
+        let survey = Survey::new(&save.flags, story);
+        let mut inbox = Inbox::default();
+        inbox.restore(&save.inbox, story);
+        let base_ranges = (nav.tune.sweep_range, nav.tune.pulse_range);
+        let mut plan = plan;
+        plan.cues.sort_by(|a, b| a.at.total_cmp(&b.at));
         Self {
             night,
-            tension: plan.base_tension,
+            tension: plan.tension,
+            survey,
+            inbox,
+            follow: Vec::new(),
+            dim: 0.0,
+            bot: None,
+            base_ranges,
             plan,
             t: 0.0,
             nav,
@@ -124,14 +162,15 @@ impl Shift {
     }
 
     pub fn waiting(&self) -> u32 {
-        self.nav.ships.iter().filter(|s| s.state == ShipState::Holding && !s.locked).count() as u32
+        self.nav
+            .ships
+            .iter()
+            .filter(|s| s.state == ShipState::Holding && !s.locked)
+            .count() as u32
     }
 
     pub fn result(&self) -> NightResult {
-        let mut flags = self.flags.clone();
-        if self.night == nights::NIGHTS - 1 && !flags.contains("wren_home") && !flags.contains("wren_lost") {
-            flags.insert("wren_ignored".into());
-        }
+        let flags = self.flags.clone();
         NightResult {
             night: self.night,
             home: self.nav.stats.home,
@@ -140,6 +179,7 @@ impl Shift {
             earned_other: self.earned_other,
             credits_end: self.credits(),
             flags,
+            inbox: self.inbox.items.iter().rev().map(|i| (i.key.clone(), i.answered)).collect(),
         }
     }
 
@@ -177,11 +217,13 @@ impl Shift {
                 }
                 NavEvent::ShipHome { callsign, toll } => {
                     self.say(story, StoryEvent::ShipHome { callsign });
-                    self.log.push(format!("LOGGED HOME  {callsign}  +{toll} CR"));
+                    self.log
+                        .push(format!("LOGGED HOME  {callsign}  +{toll} CR"));
                     sfx.push(Sfx::Home);
-                    if callsign == "WREN-4" {
-                        self.flags.insert("wren_home".into());
-                        self.log.push(story.line("n3_home"));
+                    self.flags.insert(format!("home_{callsign}"));
+                    let extra = story.line(&format!("home_{callsign}"));
+                    if !extra.is_empty() {
+                        self.log.push(extra);
                     }
                 }
                 NavEvent::ShipLost { callsign } => {
@@ -189,9 +231,10 @@ impl Shift {
                     self.log.push(format!("CONTACT LOST  {callsign}"));
                     sfx.push(Sfx::Lost);
                     self.glitch = self.glitch.max(0.5);
-                    if callsign == "WREN-4" {
-                        self.flags.insert("wren_lost".into());
-                        self.log.push(story.line("n3_left"));
+                    self.flags.insert(format!("lost_{callsign}"));
+                    let extra = story.line(&format!("lost_{callsign}"));
+                    if !extra.is_empty() {
+                        self.log.push(extra);
                     }
                 }
                 NavEvent::Pulse => {
@@ -209,11 +252,59 @@ impl Shift {
             }
         }
 
+        // A dimmed beacon reaches less far, and eases back.
+        self.dim = (self.dim - dt).max(0.0);
+        let k = if self.dim > 0.0 { 0.6 } else { 1.0 };
+        self.nav.tune.sweep_range = self.base_ranges.0 * k;
+        self.nav.tune.pulse_range = self.base_ranges.1 * k;
+
         self.run_director(story, &mut sfx);
+
+        // Replies that were promised to arrive later.
+        let mut due = Vec::new();
+        self.follow.retain_mut(|(left, key)| {
+            *left -= dt;
+            if *left <= 0.0 {
+                due.push(key.clone());
+                false
+            } else {
+                true
+            }
+        });
+        for key in due {
+            self.deliver(&key, story, &mut sfx);
+        }
+
+        // COMMS: read and answer while the console shows it; deadlines run regardless.
+        let on_comms = self.view == View::Console && self.lean > 0.85 && self.tab == Tab::Comms;
+        let mut cev = self.inbox.tick(dt);
+        if on_comms {
+            cev.extend(self.inbox.update(dt, input, story, &self.flags));
+        }
+        for e in cev {
+            self.comms_event(e, story, &mut sfx);
+        }
+
+        // SURVEY: the dish only listens while you look at it.
+        self.run_bot(story);
+        let on_survey = (self.view == View::Console && self.lean > 0.85 && self.tab == Tab::Survey)
+            || self.bot.is_some();
+        for e in self.survey.update(dt, input, story, on_survey, 1.0) {
+            match e {
+                SurveyEvent::Tick(sig) => {
+                    sfx.push(if sig > 0.6 { Sfx::TickHot } else { Sfx::Tick })
+                }
+                SurveyEvent::Sampled(key) => self.sampled(&key, story, &mut sfx),
+            }
+        }
 
         // Tension: a night-long baseline, the dead hours, and what has gone wrong.
         let dead = ((self.frac() - 0.72) / 0.28).clamp(0.0, 1.0);
-        let target = (self.plan.base_tension + 0.45 * dead + 0.08 * self.nav.stats.lost as f32 + if self.glitch > 0.0 { 0.2 } else { 0.0 }).clamp(0.0, 1.0);
+        let target = (self.plan.tension
+            + 0.45 * dead
+            + 0.08 * self.nav.stats.lost as f32
+            + if self.glitch > 0.0 { 0.2 } else { 0.0 })
+        .clamp(0.0, 1.0);
         self.tension += (target - self.tension) * (dt * 0.6).min(1.0);
 
         if self.t >= self.plan.secs && self.nav.ships.iter().all(|s| !s.active()) {
@@ -227,35 +318,208 @@ impl Shift {
     }
 
     fn run_director(&mut self, story: &Story, sfx: &mut Vec<Sfx>) {
-        while self.next_event < self.plan.events.len() && self.plan.events[self.next_event].0 <= self.frac() {
-            let (_, ev) = self.plan.events[self.next_event].clone();
+        while self.next_event < self.plan.cues.len()
+            && self.plan.cues[self.next_event].at <= self.frac()
+        {
+            let cue = self.plan.cues[self.next_event].clone();
             self.next_event += 1;
-            match ev {
-                Event::Say(key) => {
-                    let line = story.line(key);
-                    if !line.is_empty() {
-                        self.log.push(line);
-                    }
+            if cue.allowed(&self.flags) {
+                self.fire(cue.ev, story, sfx);
+            }
+        }
+    }
+
+    fn fire(&mut self, ev: Ev, story: &Story, sfx: &mut Vec<Sfx>) {
+        match ev {
+            Ev::Say(key) => {
+                let line = story.line(&key);
+                if !line.is_empty() {
+                    self.log.push(line);
                 }
-                Event::Glitch(secs) => {
-                    self.glitch = self.glitch.max(secs);
-                    sfx.push(Sfx::Static);
-                }
-                Event::Ghost { life } => {
-                    let at = nights::ghost_spot(self.nav.freshest_rock());
-                    let label = if story.line("ghost_label").is_empty() { "UNK" } else { story.line("ghost_label") };
-                    self.nav.spawn_ghost(label, at, Vec2::new(-1.5, 0.4), life);
-                    sfx.push(Sfx::Warn);
-                }
-                Event::SkipBeat => self.skip_beat = true,
-                Event::Arrival { callsign, skill, nerve } => {
-                    if self.nav.spawn_named(callsign, skill, nerve).is_some() {
+            }
+            Ev::Glitch(secs) => {
+                self.glitch = self.glitch.max(secs);
+                sfx.push(Sfx::Static);
+            }
+            Ev::Ghost(life) => {
+                let at = ghost_spot(self.nav.freshest_rock());
+                let label = if story.line("ghost_label").is_empty() {
+                    "UNK"
+                } else {
+                    story.line("ghost_label")
+                };
+                self.nav.spawn_ghost(label, at, Vec2::new(-1.5, 0.4), life);
+                sfx.push(Sfx::Warn);
+            }
+            Ev::SkipBeat => self.skip_beat = true,
+            Ev::Arrival(callsign) => {
+                if let Some(p) = story.pilot(&callsign) {
+                    if self
+                        .nav
+                        .spawn_named(&p.callsign, p.skill, p.nerve)
+                        .is_some()
+                    {
                         sfx.push(Sfx::Blip);
                     }
                 }
-                Event::Heartbeat => sfx.push(Sfx::Heartbeat),
+            }
+            Ev::Heartbeat => sfx.push(Sfx::Heartbeat),
+            Ev::Message(key) => self.deliver(&key, story, sfx),
+            Ev::Target(key) => {
+                if story.targets.contains_key(&key) {
+                    self.flags.insert(format!("seen_{key}"));
+                    if self.survey.add(&key, story) {
+                        self.log.push(format!(
+                            "DISH: NEW SOURCE LOGGED. {}",
+                            story.targets[&key].label
+                        ));
+                        sfx.push(Sfx::Blip);
+                    }
+                }
+            }
+            Ev::Flag(f) => {
+                self.flags.insert(f);
+            }
+            Ev::Dim(secs) => {
+                self.dim = self.dim.max(secs);
+                sfx.push(Sfx::Warn);
+            }
+            Ev::Credits(n) => {
+                if n >= 0 {
+                    self.earned_other += n as u32;
+                    self.log.push(format!("AUTHORITY BONUS  +{n} CR"));
+                } else {
+                    self.earned_other = self.earned_other.saturating_sub((-n) as u32);
+                }
             }
         }
+    }
+
+    fn deliver(&mut self, key: &str, story: &Story, sfx: &mut Vec<Sfx>) {
+        if self.inbox.deliver(key, story) {
+            if let Some(t) = story.thread(key) {
+                self.log.push(format!(
+                    "{} {}: {}",
+                    if t.doc { "FILED" } else { "MESSAGE" },
+                    t.from,
+                    t.subject
+                ));
+            }
+            sfx.push(Sfx::Blip);
+        }
+    }
+
+    fn sampled(&mut self, key: &str, story: &Story, sfx: &mut Vec<Sfx>) {
+        let Some(t) = story.targets.get(key) else {
+            return;
+        };
+        let pay = if self.upgrades.contains("dish") {
+            t.reward * 125 / 100
+        } else {
+            t.reward
+        };
+        self.earned_other += pay;
+        self.flags.insert(format!("sampled_{key}"));
+        if let Some(f) = &t.flag {
+            self.flags.insert(f.clone());
+        }
+        if let Some(n) = t.note {
+            self.flags.insert(format!("note_{n}"));
+        }
+        self.log
+            .push(format!("SAMPLE TAKEN: {}  +{} CR", t.label, pay));
+        sfx.push(Sfx::Home);
+        if let Some(th) = &t.thread {
+            self.deliver(th, story, sfx);
+        }
+    }
+
+    fn comms_event(&mut self, ev: CommsEvent, story: &Story, sfx: &mut Vec<Sfx>) {
+        match ev {
+            CommsEvent::Opened(key) => {
+                self.flags.insert(format!("read_{key}"));
+            }
+            CommsEvent::Sent { key, reply } => {
+                sfx.push(Sfx::Confirm);
+                if let Some(r) = story.thread(&key).and_then(|t| t.replies.get(reply)) {
+                    self.flags.insert(format!("replied_{key}"));
+                    if let Some(f) = &r.flag {
+                        self.flags.insert(f.clone());
+                    }
+                    if !r.answer.is_empty() {
+                        self.log.push(r.answer.clone());
+                    }
+                    if let Some((next, after)) = &r.follow {
+                        self.follow.push((*after, next.clone()));
+                    }
+                }
+            }
+            CommsEvent::Lapsed(key) => {
+                self.flags.insert(format!("missed_{key}"));
+                sfx.push(Sfx::Lost);
+                self.glitch = self.glitch.max(0.4);
+            }
+        }
+    }
+
+    /// The scripted player's turn: answer what is waiting, tune the dish to the next source.
+    fn run_bot(&mut self, story: &Story) {
+        let Some(choice) = self.bot else { return };
+        let keys: Vec<String> = self
+            .inbox
+            .items
+            .iter()
+            .filter(|i| i.answered.is_none() && !i.lapsed)
+            .map(|i| i.key.clone())
+            .collect();
+        for key in keys {
+            let Some(t) = story.thread(&key) else {
+                continue;
+            };
+            if t.replies.is_empty() {
+                continue;
+            }
+            let idx = if key == "final_call" {
+                if choice.is_empty() {
+                    continue;
+                }
+                t.replies
+                    .iter()
+                    .position(|r| r.flag.as_deref() == Some(choice))
+                    .unwrap_or(0)
+            } else {
+                t.replies
+                    .iter()
+                    .position(|r| r.requires.iter().all(|f| self.flags.contains(f)))
+                    .unwrap_or(0)
+            };
+            if let Some(ev) = self.inbox.answer(&key, idx) {
+                let mut sink = Vec::new();
+                self.comms_event(ev, story, &mut sink);
+            }
+        }
+        if let Some(i) = self.survey.entries.iter().position(|e| !e.done) {
+            self.survey.sel = i;
+            if let Some(t) = story.targets.get(&self.survey.entries[i].key) {
+                self.survey.freq = t.freq;
+                self.survey.gain = t.gain;
+            }
+        }
+    }
+
+    /// Screenshot aid: park the dish a hair off the first open source.
+    pub fn demo_tune(&mut self, story: &Story) {
+        if let Some(i) = self.survey.entries.iter().position(|e| !e.done) {
+            self.survey.sel = i;
+            if let Some(t) = story.targets.get(&self.survey.entries[i].key) {
+                self.survey.freq = t.freq + 0.012;
+                self.survey.gain = t.gain - 0.04;
+            }
+        }
+    }
+
+    fn tab_locked(&self, tab: Tab) -> bool {
+        self.plan.locked.iter().any(|l| l == tab.label())
     }
 
     fn handle_view(&mut self, dt: f32, input: &Input, sfx: &mut Vec<Sfx>) {
@@ -263,9 +527,16 @@ impl Shift {
         match self.view {
             View::Desk => {
                 self.lean = (self.lean - step).max(0.0);
-                let fkey = [Key::F1, Key::F2, Key::F3, Key::F4].iter().position(|k| input.pressed(*k));
+                let fkey = [Key::F1, Key::F2, Key::F3, Key::F4]
+                    .iter()
+                    .position(|k| input.pressed(*k))
+                    .filter(|i| !self.tab_locked(Tab::ALL[*i]));
                 let click_monitor = input.click && input.mouse.is_some_and(desk::monitor_hit);
-                if input.pressed(Key::Enter) || input.pressed(Key::Space) || click_monitor || fkey.is_some() {
+                if input.pressed(Key::Enter)
+                    || input.pressed(Key::Space)
+                    || click_monitor
+                    || fkey.is_some()
+                {
                     if let Some(i) = fkey {
                         self.tab = Tab::ALL[i];
                     }
@@ -286,8 +557,12 @@ impl Shift {
     fn handle_console(&mut self, dt: f32, input: &Input, sfx: &mut Vec<Sfx>) {
         for (i, k) in [Key::F1, Key::F2, Key::F3, Key::F4].iter().enumerate() {
             if input.pressed(*k) && self.tab != Tab::ALL[i] {
-                self.tab = Tab::ALL[i];
-                sfx.push(Sfx::Select);
+                if self.tab_locked(Tab::ALL[i]) {
+                    sfx.push(Sfx::Deny);
+                } else {
+                    self.tab = Tab::ALL[i];
+                    sfx.push(Sfx::Select);
+                }
             }
         }
         if self.tab == Tab::Nav {
@@ -302,16 +577,24 @@ impl Shift {
                 self.cursor = nav_view::in_plot(m).then_some(p);
             }
         }
-        let mut d = Vec2::new(input.axis(Key::Left, Key::Right), input.axis(Key::Up, Key::Down));
+        let mut d = Vec2::new(
+            input.axis(Key::Left, Key::Right),
+            input.axis(Key::Up, Key::Down),
+        );
         if d != Vec2::ZERO {
             d = d.normalize() * if input.held(Key::Shift) { 130.0 } else { 70.0 } * dt;
             let cur = self.cursor.unwrap_or(Vec2::new(110.0, nav::PLOT_H / 2.0));
-            self.cursor = Some((cur + d).clamp(Vec2::ZERO, Vec2::new(nav::PLOT_W - 1.0, nav::PLOT_H - 1.0)));
+            self.cursor =
+                Some((cur + d).clamp(Vec2::ZERO, Vec2::new(nav::PLOT_W - 1.0, nav::PLOT_H - 1.0)));
         }
         let click = (input.click && self.cursor.is_some()) || input.pressed(Key::Enter);
         if click {
             if let Some(c) = self.cursor {
-                sfx.push(if self.nav.add_waypoint(c) { Sfx::Select } else { Sfx::Deny });
+                sfx.push(if self.nav.add_waypoint(c) {
+                    Sfx::Select
+                } else {
+                    Sfx::Deny
+                });
             }
         }
         if (input.rclick || input.pressed(Key::Back)) && self.nav.undo_waypoint() {
@@ -325,7 +608,12 @@ impl Shift {
             sfx.push(Sfx::Deny);
         }
         if input.pressed(Key::P) {
-            if self.upgrades.contains("autoplot") && self.nav.selected_ship().is_some_and(|s| s.active() && !s.locked && s.waypoints.is_empty()) {
+            if self.upgrades.contains("autoplot")
+                && self
+                    .nav
+                    .selected_ship()
+                    .is_some_and(|s| s.active() && !s.locked && s.waypoints.is_empty())
+            {
                 self.nav.auto_corridor(true);
                 sfx.push(Sfx::Confirm);
             } else {
@@ -347,20 +635,52 @@ impl Shift {
         }
     }
 
-    fn badges(&self) -> [Badge; 4] {
-        [Badge(self.waiting().min(9) as u8), Badge(0), Badge(0), Badge(0)]
+    fn badges(&self, story: &Story) -> [Badge; 4] {
+        let new_target = self.survey.open() > 0 && self.tab != Tab::Survey;
+        [
+            Badge(self.waiting().min(9) as u8),
+            Badge(new_target as u8),
+            Badge(0),
+            Badge(
+                (self.inbox.unread()
+                    + self
+                        .inbox
+                        .items
+                        .iter()
+                        .filter(|i| i.left.is_some() && i.answered.is_none() && !i.lapsed)
+                        .count()
+                        .min(1))
+                .min(9) as u8
+                    * (self.inbox.waiting(story) + self.inbox.unread() > 0) as u8,
+            ),
+        ]
     }
 
     /// Draws the console screen into its own canvas.
     fn draw_console(&mut self, story: &Story) {
         let mut c = std::mem::replace(&mut self.console, PixelCanvas::new(1, 1));
         c.clear(BLACK);
-        chrome::status_bar(&mut c, &story.station, self.night, self.clock_min(), self.credits());
-        chrome::tabs(&mut c, self.tab, self.badges(), self.time);
+        chrome::status_bar(
+            &mut c,
+            &story.station,
+            self.night,
+            self.clock_min(),
+            self.credits(),
+        );
+        let locked = Tab::ALL.map(|t| self.tab_locked(t));
+        chrome::tabs(&mut c, self.tab, self.badges(story), locked, self.time);
         match self.tab {
             Tab::Nav => {
                 nav_view::draw(&mut c, &self.nav, story, self.cursor, self.time);
                 kit::hint(&mut c, 252, 14, "SPC", "PULSE");
+            }
+            Tab::Survey => {
+                self.survey.draw(&mut c, story, self.time);
+                kit::hint(&mut c, 252, 14, "ARW", "TUNE");
+            }
+            Tab::Comms => {
+                self.inbox.draw(&mut c, story, &self.flags, self.time);
+                kit::hint(&mut c, 252, 14, "1-3", "REPLY");
             }
             other => chrome::offline(&mut c, other, self.time, self.seed as u32),
         }
@@ -416,9 +736,28 @@ mod tests {
 
     #[test]
     fn f_keys_lean_in_straight_to_a_tab() {
-        let (mut s, story) = fresh(0);
+        let (mut s, story) = fresh(3);
         s.update(0.016, &Input::with_pressed(&[Key::F3]), &story);
         assert_eq!((s.view, s.tab), (View::Console, Tab::Station));
+    }
+
+    #[test]
+    fn locked_tabs_refuse_and_unlock_on_later_nights() {
+        let (mut s, story) = fresh(0);
+        assert!(
+            s.tab_locked(Tab::Survey) && s.tab_locked(Tab::Station) && !s.tab_locked(Tab::Comms)
+        );
+        s.update(0.016, &Input::with_pressed(&[Key::F2]), &story);
+        assert_eq!(s.view, View::Desk, "a locked tab must not lean you in");
+        s.update(0.016, &Input::with_pressed(&[Key::F4]), &story);
+        assert_eq!((s.view, s.tab), (View::Console, Tab::Comms));
+        for _ in 0..40 {
+            s.update(0.02, &Input::default(), &story);
+        }
+        s.update(0.016, &Input::with_pressed(&[Key::F2]), &story);
+        assert_eq!(s.tab, Tab::Comms, "still locked once leaned in");
+        let (s4, _) = fresh(3);
+        assert!(!s4.tab_locked(Tab::Survey) && !s4.tab_locked(Tab::Station));
     }
 
     #[test]
@@ -443,7 +782,7 @@ mod tests {
 
     #[test]
     fn every_night_can_be_played_to_the_end_by_autopilot() {
-        for night in 0..nights::NIGHTS {
+        for night in 0..Story::builtin().night_count() {
             let story = Story::builtin();
             let mut s = Shift::new(night, 11, &Save::default(), &story);
             s.autopilot = true;
@@ -454,7 +793,12 @@ mod tests {
             }
             assert!(s.done, "night {night} never ended");
             let r = s.result();
-            assert!(r.home + r.lost >= 2, "night {night}: nobody came in ({} home, {} lost)", r.home, r.lost);
+            assert!(
+                r.home + r.lost >= 2,
+                "night {night}: nobody came in ({} home, {} lost)",
+                r.home,
+                r.lost
+            );
             assert!(r.credits_end >= r.tolls);
         }
     }
@@ -468,8 +812,13 @@ mod tests {
             s.update(0.05, &Input::default(), &story);
         }
         let r = s.result();
-        assert!(r.flags.contains("wren_home") || r.flags.contains("wren_lost") || r.flags.contains("wren_ignored"));
+        assert!(
+            r.flags.contains("home_WREN-4") || r.flags.contains("lost_WREN-4"),
+            "WREN-4 must end up home or lost: {:?}",
+            r.flags
+        );
         assert!(s.log.lines().iter().any(|l| l.contains("WREN-4")));
+        assert!(s.inbox.has("mara_call"));
     }
 
     #[test]
@@ -485,7 +834,7 @@ mod tests {
             was = s.glitch;
         }
         assert!(glitches >= 1);
-        assert_eq!(s.next_event, s.plan.events.len());
+        assert_eq!(s.next_event, s.plan.cues.len());
     }
 
     #[test]
@@ -496,7 +845,10 @@ mod tests {
             s.update(0.05, &Input::default(), &story);
         }
         assert!(s.nav.selected.is_some(), "no ship to plot for");
-        let at = Vec2::new(nav_view::PLOT_X as f32 + 60.0, nav_view::PLOT_Y as f32 + 40.0);
+        let at = Vec2::new(
+            nav_view::PLOT_X as f32 + 60.0,
+            nav_view::PLOT_Y as f32 + 40.0,
+        );
         let mut inp = Input::clicking(at);
         inp.mouse = Some(at);
         s.update(0.016, &inp, &story);
@@ -515,6 +867,10 @@ mod tests {
             s.update(0.02, &Input::default(), &story);
         }
         s.render(&mut out, &story);
-        assert_eq!(out.pixels(), s.console_canvas().pixels(), "fully leaned in shows exactly the console");
+        assert_eq!(
+            out.pixels(),
+            s.console_canvas().pixels(),
+            "fully leaned in shows exactly the console"
+        );
     }
 }

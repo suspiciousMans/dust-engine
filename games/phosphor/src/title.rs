@@ -50,7 +50,13 @@ pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time
         let p = center + Vec2::new(a.cos(), a.sin()) * r;
         let seen = (1.0 - ((sweep - a).rem_euclid(std::f32::consts::TAU) / 6.28)).powi(3);
         if seen > 0.25 {
-            c.rect(p.x as i32 - 1, p.y as i32 - 1, 3, 3, if seen > 0.7 { BRIGHT } else { MID });
+            c.rect(
+                p.x as i32 - 1,
+                p.y as i32 - 1,
+                3,
+                3,
+                if seen > 0.7 { BRIGHT } else { MID },
+            );
         }
     }
 
@@ -63,14 +69,24 @@ pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time
     c.text_scaled(x, 46, logo, BRIGHT, 4);
     c.hline(x, x + w, 82, MID);
     c.text_centered(160, 88, &format!("{} BEACON STATION", story.station), MID);
-    c.text_centered(160, 97, &format!("SIGNAL TECHNICIAN  /  {}", story.belt), DIM);
+    c.text_centered(
+        160,
+        97,
+        &format!("SIGNAL TECHNICIAN  /  {}", story.belt),
+        DIM,
+    );
 
     for (i, label) in items.iter().enumerate() {
         let r = row_rect(i);
         if i == sel {
             c.fill_rect(r.x, r.y, r.w, r.h, BRIGHT);
         }
-        c.text_centered(r.x + r.w / 2, r.y + 2, label, if i == sel { BLACK } else { MID });
+        c.text_centered(
+            r.x + r.w / 2,
+            r.y + 2,
+            label,
+            if i == sel { BLACK } else { MID },
+        );
     }
     let x = kit::hint(c, 8, 189, "UP/DN", "SELECT");
     kit::hint(c, x + 6, 189, "ENTER", "CONFIRM");

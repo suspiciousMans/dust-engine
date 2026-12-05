@@ -20,6 +20,12 @@ pub struct Pilot {
     pub greeting: String,
     pub thanks: String,
     pub lost: String,
+    /// Only ever arrives when a night's cue calls for it.
+    #[serde(default)]
+    pub scripted: bool,
+    /// An echo of someone lost in the Drift: pays no toll.
+    #[serde(default)]
+    pub echo: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -28,8 +34,78 @@ pub struct LogChoice {
     pub flag: String,
 }
 
+/// Something the director can do at a moment in the night.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub enum Ev {
+    /// Print the story line stored under this key.
+    Say(String),
+    /// The screen tears for this many seconds.
+    Glitch(f32),
+    /// An unidentified contact drifts in for this many seconds.
+    Ghost(f32),
+    /// The beacon's next beat is skipped.
+    SkipBeat,
+    /// Heartbeat thump (audio only).
+    Heartbeat,
+    /// A named pilot calls in and must be brought home.
+    Arrival(String),
+    /// A message thread lands in COMMS.
+    Message(String),
+    /// A survey target appears on SURVEY.
+    Target(String),
+    /// Set a story flag.
+    Flag(String),
+    /// The beacon sags for this many seconds: sweep and pulse reach 40% less.
+    Dim(f32),
+    /// Credits paid (or lost, if negative).
+    Credits(i32),
+}
+
+/// One beat of a night: at `at` (0..1 of the night) do `ev`, if the flags allow.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Cue {
+    pub at: f32,
+    pub ev: Ev,
+    /// Only fires if every one of these flags is set.
+    #[serde(default)]
+    pub if_all: Vec<String>,
+    /// Only fires if none of these flags is set.
+    #[serde(default)]
+    pub if_none: Vec<String>,
+}
+
+impl Cue {
+    pub fn allowed(&self, flags: &std::collections::BTreeSet<String>) -> bool {
+        flags_allow(flags, &self.if_all, &self.if_none)
+    }
+}
+
+pub fn flags_allow(
+    flags: &std::collections::BTreeSet<String>,
+    all: &[String],
+    none: &[String],
+) -> bool {
+    all.iter().all(|f| flags.contains(f)) && !none.iter().any(|f| flags.contains(f))
+}
+
+fn d_secs() -> f32 {
+    240.0
+}
+fn d_gap() -> (f32, f32) {
+    (22.0, 30.0)
+}
+fn d_until() -> f32 {
+    0.74
+}
+fn d_ships() -> usize {
+    3
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Night {
+    /// Short name shown on the report.
+    #[serde(default)]
+    pub title: String,
     pub handover: String,
     #[allow(dead_code)]
     pub dead_hour: String,
@@ -37,6 +113,95 @@ pub struct Night {
     pub log_prompt: String,
     #[serde(default)]
     pub log_choices: Vec<LogChoice>,
+    /// Real seconds the night lasts (22:00 to 06:00).
+    #[serde(default = "d_secs")]
+    pub secs: f32,
+    #[serde(default = "d_gap")]
+    pub spawn_gap: (f32, f32),
+    /// Fraction of the night after which no more ordinary ships arrive.
+    #[serde(default = "d_until")]
+    pub spawn_until: f32,
+    #[serde(default = "d_ships")]
+    pub max_ships: usize,
+    /// 0..1 background dread for this night.
+    #[serde(default)]
+    pub tension: f32,
+    /// Tabs the technician cannot use yet: "SURVEY", "STATION", "COMMS".
+    #[serde(default)]
+    pub locked: Vec<String>,
+    #[serde(default)]
+    pub cues: Vec<Cue>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Reply {
+    pub label: String,
+    /// Flag set when this reply is sent.
+    #[serde(default)]
+    pub flag: Option<String>,
+    /// What comes back, printed to the radio log.
+    #[serde(default)]
+    pub answer: String,
+    /// A thread that follows, and how many seconds later.
+    #[serde(default)]
+    pub follow: Option<(String, f32)>,
+    /// Greyed out unless these flags are set.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// Shown instead of the label while `requires` is unmet.
+    #[serde(default)]
+    pub locked_label: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Thread {
+    pub from: String,
+    pub subject: String,
+    pub body: Vec<String>,
+    #[serde(default)]
+    pub replies: Vec<Reply>,
+    /// A document rather than a message: nothing to answer.
+    #[serde(default)]
+    pub doc: bool,
+    /// Seconds to answer before it lapses (the flag `missed_<key>` is set).
+    #[serde(default)]
+    pub expires: Option<f32>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Target {
+    pub label: String,
+    /// Where the signal sits, 0..1 on each knob.
+    pub freq: f32,
+    pub gain: f32,
+    pub reward: u32,
+    /// Thread delivered when the target is sampled.
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub flag: Option<String>,
+    /// Which of the Choir's seven notes this is (1 to 7), if any.
+    #[serde(default)]
+    pub note: Option<u8>,
+    /// Marker text shown on the target list.
+    #[serde(default)]
+    pub hint: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Ending {
+    #[allow(dead_code)]
+    pub id: String,
+    pub title: String,
+    pub text: Vec<String>,
+    /// The first ending whose conditions match wins.
+    #[serde(default)]
+    pub if_all: Vec<String>,
+    #[serde(default)]
+    pub if_none: Vec<String>,
+    /// Extra paragraphs added when the flag is set (fates, small payoffs).
+    #[serde(default)]
+    pub extras: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -48,6 +213,12 @@ pub struct Story {
     pub pilots: Vec<Pilot>,
     #[serde(default)]
     pub lines: HashMap<String, String>,
+    #[serde(default)]
+    pub threads: HashMap<String, Thread>,
+    #[serde(default)]
+    pub targets: HashMap<String, Target>,
+    #[serde(default)]
+    pub endings: Vec<Ending>,
     #[allow(dead_code)]
     pub fallback_line: String,
 }
@@ -66,7 +237,10 @@ impl Story {
             Ok(text) => match ron::from_str::<Story>(&text) {
                 Ok(s) if !s.pilots.is_empty() => s,
                 Ok(_) => {
-                    log::error!("{}: needs at least one pilot; using built-in story", path.display());
+                    log::error!(
+                        "{}: needs at least one pilot; using built-in story",
+                        path.display()
+                    );
                     Self::builtin()
                 }
                 Err(e) => {
@@ -89,6 +263,37 @@ impl Story {
 
     pub fn pilot(&self, callsign: &str) -> Option<&Pilot> {
         self.pilots.iter().find(|p| p.callsign == callsign)
+    }
+
+    /// Pilots who turn up on ordinary nights.
+    pub fn regulars(&self) -> Vec<&Pilot> {
+        self.pilots.iter().filter(|p| !p.scripted).collect()
+    }
+
+    pub fn thread(&self, key: &str) -> Option<&Thread> {
+        self.threads.get(key)
+    }
+
+    pub fn night_count(&self) -> usize {
+        self.nights.len()
+    }
+
+    /// The ending these flags earn: the first whose conditions match.
+    pub fn ending_index(&self, flags: &std::collections::BTreeSet<String>) -> Option<usize> {
+        self.endings
+            .iter()
+            .position(|e| flags_allow(flags, &e.if_all, &e.if_none))
+    }
+
+    /// Survey targets that carry one of the Choir's notes, by note number.
+    pub fn note_targets(&self) -> Vec<(u8, &str)> {
+        let mut v: Vec<(u8, &str)> = self
+            .targets
+            .iter()
+            .filter_map(|(k, t)| t.note.map(|n| (n, k.as_str())))
+            .collect();
+        v.sort();
+        v
     }
 }
 
@@ -127,7 +332,10 @@ mod tests {
         let s = Story::builtin();
         assert!(s.pilots.len() >= 3);
         assert!(!s.nights.is_empty());
-        assert!(s.pilots.iter().all(|p| (0.0..=1.0).contains(&p.skill) && (0.0..=1.0).contains(&p.nerve)));
+        assert!(s
+            .pilots
+            .iter()
+            .all(|p| (0.0..=1.0).contains(&p.skill) && (0.0..=1.0).contains(&p.nerve)));
     }
 
     #[test]
