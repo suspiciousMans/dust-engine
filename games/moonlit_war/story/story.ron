@@ -1,0 +1,78 @@
+// MOONLIT WAR: STORY FILE
+// ---------------------------------------------------------------------------
+// Everything here is a PLACEHOLDER written so the game runs end to end.
+// Replace any "[STORY HOOK]" text with your own. The game reloads this file on
+// start; no Rust changes are needed. Add as many lines/echoes as you like.
+//
+// Where each field shows up in the game:
+//   intro_lines     - over the opening camera shot (first ~9 seconds)
+//   companions      - camp_lines: said at the fire, one per night (wraps)
+//                     echo_reactions: murmured when a ghost scene ends
+//   echoes          - ghost replays of the war; lines play one after another
+//   dreams          - the Dream: shown on the black screen when the party rests
+//   stranger_lines  - the stranger at camp that only you can see (night 1+)
+(
+    title: "MOONLIT WAR",
+    tagline: "[STORY HOOK] a one-line promise of the dream you all share",
+    intro_lines: [
+        "[STORY HOOK] You woke in a field under a moon that has not moved.",
+        "[STORY HOOK] Three strangers woke beside you. All of you dreamed the same war.",
+    ],
+    companions: [
+        (
+            id: "wizard",
+            name: "The Lantern Wizard",
+            camp_lines: [
+                "[STORY HOOK] A riddle about the light.",
+                "[STORY HOOK] A riddle about orders that were never withdrawn.",
+                "[STORY HOOK] A riddle about the one who gave them.",
+            ],
+            echo_reactions: ["[STORY HOOK] The wizard recognises something."],
+        ),
+        (
+            id: "brannoc",
+            name: "Brannoc",
+            camp_lines: [
+                "[STORY HOOK] Brannoc, about his too-large armour.",
+                "[STORY HOOK] Brannoc, about what the gauntlet remembers.",
+            ],
+            echo_reactions: ["[STORY HOOK] Brannoc steadies himself."],
+        ),
+        (
+            id: "wren",
+            name: "Wren",
+            camp_lines: [
+                "[STORY HOOK] Wren, about the map she already drew.",
+                "[STORY HOOK] Wren, about a page that changed overnight.",
+            ],
+            echo_reactions: ["[STORY HOOK] Wren sketches quickly."],
+        ),
+        (
+            id: "hollow",
+            name: "The Hollow",
+            camp_lines: [
+                "[STORY HOOK] The Hollow hums. It is not a language, but you understand.",
+            ],
+            echo_reactions: ["[STORY HOOK] The Hollow glows brighter."],
+        ),
+    ],
+    echoes: [
+        (
+            id: "riverblade_01",
+            title: "[STORY HOOK] Echo: the Riverblade",
+            lines: [
+                "[STORY HOOK] Soldiers march along the blade toward a kneeling giant.",
+                "[STORY HOOK] A voice gives an order that no one remembers refusing.",
+                "[STORY HOOK] The giant lowers its head. The river runs dry.",
+            ],
+        ),
+    ],
+    dreams: [
+        "[STORY HOOK] Dream, night one: a hallway of blades, a door shaped like a moon.",
+        "[STORY HOOK] Dream, night two: someone is counting the party, and gets it wrong.",
+        "[STORY HOOK] Dream, night three: the giant looks up.",
+    ],
+    stranger_lines: [
+        "[STORY HOOK] The stranger at the edge of the firelight says nothing. Nobody else looks.",
+    ],
+)
