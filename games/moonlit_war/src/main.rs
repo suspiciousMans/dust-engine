@@ -1,461 +1,401 @@
 //! MOONLIT WAR (working title): a third-person dark-fantasy walk through a
 //! valley where the night never ended. See `story/story.ron` for the writing.
 //!
-//! Engine features exercised here: heightmap terrain with chunk LOD, far
-//! landmark impostors, bloom, party follow, camera rails, the PS2 composite.
+//! Layout: `sim` is the whole game with no window attached (and is what the
+//! tests drive); `scene` draws it; `ui` is the interface; this file is the
+//! glue that turns SDL input into `SimInput`/`UiInput` and runs the screens.
 
+mod audio;
 mod gfx;
 mod party;
+mod scene;
+mod scripting;
+mod settings;
 mod shots;
+mod sim;
 mod story;
+#[cfg(test)]
+mod tests;
+mod ui;
 mod world;
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::Result;
 use dust_engine::app::{App, Context, Game};
-use dust_engine::camera_rail::{CameraRail, RailKey};
-use dust_engine::follow::{heading_of, FollowTuning, PartyTrail};
-use dust_engine::glam::{Mat4, Quat, Vec3};
-use dust_engine::glow::HasContext;
-use dust_engine::lod::select_level_hysteresis;
-use dust_engine::mesh::GpuMesh;
+use dust_engine::camera_rail::RailKey;
+use dust_engine::glam::{Mat4, Vec2, Vec3, Vec4};
+use dust_engine::sdl2::mouse::MouseButton;
 use dust_engine::renderer::{BloomSettings, PostParams, Renderer};
-use dust_engine::sdl2::event::Event;
+use dust_engine::sdl2::event::Event as SdlEvent;
 use dust_engine::sdl2::keyboard::Keycode;
-use dust_engine::ui::{egui, EguiState};
+use dust_engine::ui::EguiState;
 
-use gfx::{Frame, Gfx, POST_FRAG};
-use party::{Companion, Kind};
+use gfx::POST_FRAG;
+use scene::{Cam, Scene};
+use settings::Settings;
+use sim::{Event, Phase, Sim, SimInput, ENDING_LEN, INTRO_LEN, REST_LEN};
 use story::Story;
-use world::{figure_parts, part, Part, Shape, World, CAMP, SWORD};
+use ui::{Action, HudModel, MenuState, Metrics, Prompt, UiInput};
+use world::{HALF, SWORD};
 
-const RES_SCALE: f32 = 0.375;
-const FAR: f32 = 1200.0;
-const MOON_RADIUS: f32 = 0.15;
-const PLAYER_SPEED: f32 = 4.4;
-const ECHO_LEN: f32 = 24.0;
+const BLOOM: BloomSettings = BloomSettings { threshold: 0.72, knee: 0.2, intensity: 0.6, iterations: 2 };
 
-/// Direction of the giant moon in the sky.
-fn moon_sky_dir() -> Vec3 {
-    Vec3::new(0.22, 0.30, -0.93).normalize()
-}
-/// Direction used for lighting (higher than the sky moon so the ground reads).
-fn moon_light_dir() -> Vec3 {
-    Vec3::new(0.25, 0.72, -0.55).normalize()
-}
-
-struct Player {
-    pos: Vec3,
-    vy: f32,
-    yaw: f32,
-    moving: bool,
-}
-
-struct Echo {
-    t: f32,
-    active: bool,
-    cooldown: f32,
-    found: u32,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Title,
+    Playing,
+    Paused,
+    Settings { from_pause: bool },
+    Map,
+    End,
 }
 
 pub struct Moonlit {
-    gfx: Option<Gfx>,
+    scene: Option<Scene>,
     renderer: Option<Renderer>,
     egui: Option<EguiState>,
-    world: World,
-    story: Story,
-    chunk_meshes: HashMap<(usize, usize, usize), GpuMesh>,
-    chunk_lod: HashMap<(usize, usize), usize>,
-    player: Player,
-    cam_yaw: f32,
-    cam_pitch: f32,
-    cam_dist: f32,
-    trail: PartyTrail,
-    party: Vec<Companion>,
-    night: u32,
-    rest: Option<f32>,
-    time: f32,
-    rail: CameraRail,
-    rail_t: Option<f32>,
-    echo: Echo,
-    caption: Option<(String, f32)>,
-    motes: Vec<Vec3>,
-    shots: Option<shots::Tour>,
+    audio: audio::Audio,
+    scripts: scripting::Scripts,
+    pub sim: Sim,
+    pub screen: Screen,
+    pub settings: Settings,
+    menu: MenuState,
+    settings_menu: MenuState,
+    /// Seconds on the current screen, for fades.
+    screen_t: f32,
+    banner: Option<(String, String, f32, f32)>,
+    relief: Vec<f32>,
+    pub shots: Option<shots::Tour>,
     fixed_dt: Option<f32>,
-    idle_for: f32,
-    /// Cinematic camera pose (eye, target) that overrides the follow camera.
-    cam_override: Option<(Vec3, Vec3)>,
-    bloom: bool,
+    pub cam_override: Option<Cam>,
+    wall: f32,
+    can_continue: bool,
+    quit: bool,
+    fonts_ready: bool,
+    last_mouse: (i32, i32),
     root: PathBuf,
+}
+
+fn save_path() -> PathBuf {
+    settings::data_dir().join("save.ron")
+}
+
+fn settings_path() -> PathBuf {
+    settings::data_dir().join("settings.ron")
 }
 
 impl Moonlit {
     fn new() -> Self {
         let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
-        let world = World::new();
-        let spawn_xz = (-6.0, 22.0);
-        let y = world.support(spawn_xz.0, spawn_xz.1, 50.0);
-        let spawn = Vec3::new(spawn_xz.0, y, spawn_xz.1);
-        let mut m = Self {
-            gfx: None,
+        let sim = Sim::new(Story::load(&root));
+        let settings = Settings::load(&settings_path());
+        let relief = build_relief(&sim);
+        Self {
+            scene: None,
             renderer: None,
             egui: None,
-            story: Story::load(&root),
-            chunk_meshes: HashMap::new(),
-            chunk_lod: HashMap::new(),
-            player: Player { pos: spawn, vy: 0.0, yaw: 0.0, moving: false },
-            cam_yaw: 0.0,
-            cam_pitch: 0.3,
-            cam_dist: 12.0,
-            trail: PartyTrail::new(spawn, 0.4, 60.0),
-            party: Vec::new(),
-            night: 0,
-            rest: None,
-            time: 0.0,
-            rail: CameraRail::new(vec![RailKey { eye: Vec3::ZERO, target: Vec3::ZERO }], 1.0),
-            rail_t: Some(0.0),
-            echo: Echo { t: 0.0, active: false, cooldown: 0.0, found: 0 },
-            caption: None,
-            motes: Vec::new(),
+            audio: audio::Audio::new(),
+            scripts: scripting::Scripts::start(scripting::scripts_dir(&root), settings::data_dir().join("ox_cache")),
+            sim,
+            screen: Screen::Title,
+            settings,
+            menu: MenuState::default(),
+            settings_menu: MenuState::default(),
+            screen_t: 0.0,
+            banner: None,
+            relief,
             shots: shots::Tour::from_env(),
             fixed_dt: None,
-            idle_for: 0.0,
             cam_override: None,
-            bloom: std::env::var_os("MOONLIT_NOBLOOM").is_none(),
+            wall: 0.0,
+            can_continue: save_path().exists(),
+            quit: false,
+            fonts_ready: false,
+            last_mouse: (0, 0),
             root,
-            world,
-        };
-        m.place_party_behind(0.0);
-        m.build_rail();
-        for i in 0..90 {
-            let f = i as f32;
-            m.motes.push(Vec3::new(((f * 12.9898).sin() * 43758.5).fract() * 90.0 - 45.0, ((f * 78.233).sin() * 12345.6).fract().abs() * 5.0 + 0.5, ((f * 39.346).sin() * 9876.5).fract() * 90.0 - 45.0));
         }
-        m
     }
 
-    fn build_rail(&mut self) {
-        let p = self.player.pos;
-        // The last key is exactly the follow camera, so the hand-off is seamless.
-        let tp_target = p + Vec3::new(0.0, 1.7, 0.0);
-        let tp_eye = tp_target + Vec3::new(0.0, self.cam_pitch.sin(), self.cam_pitch.cos()) * self.cam_dist;
-        self.rail = CameraRail::new(
-            vec![
-                RailKey { eye: p + Vec3::new(-34.0, 24.0, 70.0), target: p + Vec3::new(18.0, 16.0, -80.0) },
-                RailKey { eye: p + Vec3::new(-18.0, 10.0, 46.0), target: p + Vec3::new(14.0, 11.0, -70.0) },
-                RailKey { eye: p + Vec3::new(-6.0, 7.0, 28.0), target: p + Vec3::new(6.0, 7.0, -50.0) },
-                RailKey { eye: tp_eye, target: tp_target },
-            ],
-            10.0,
-        );
+    fn set_screen(&mut self, s: Screen) {
+        self.screen = s;
+        self.screen_t = 0.0;
+        self.menu = MenuState::default();
+        self.settings_menu = MenuState::default();
     }
 
-    /// Lines the party up behind the player along the heading, as if they had walked here.
-    fn place_party_behind(&mut self, heading: f32) {
-        let back = Quat::from_rotation_y(heading) * Vec3::Z;
-        let side = Quat::from_rotation_y(heading) * Vec3::X;
-        let p = self.player.pos;
-        self.trail.reset(p);
-        for i in 1..=24 {
-            self.trail.record(p + back * (i as f32 * 0.5));
-        }
-        // record() stores newest first, so rebuild with the oldest last.
-        self.trail.reset(p);
-        let mut pts: Vec<Vec3> = (1..=24).map(|i| p + back * (i as f32 * 0.5)).collect();
-        pts.reverse();
-        let mut t = PartyTrail::new(pts[0], 0.4, 60.0);
-        for q in pts.iter().skip(1) {
-            t.record(*q);
-        }
-        t.record(p);
-        self.trail = t;
-        self.player.yaw = heading;
-        let slots = self.formation_slots();
-        let kinds = [Kind::Wizard, Kind::Brannoc, Kind::Wren, Kind::Hollow];
-        let gaps = [3.2, 3.6, 5.6, 6.4];
-        let lateral = [-3.0, 3.2, -4.6, 5.0];
-        self.party = kinds
-            .iter()
-            .enumerate()
-            .map(|(i, &k)| {
-                let pos = slots[i];
-                let _ = side;
-                let mut c = Companion::new(k, pos, gaps[i], lateral[i]);
-                c.pos.y = self.world.support(c.pos.x, c.pos.z, p.y + 1.0);
-                c.yaw = heading;
-                c
-            })
-            .collect();
+    fn begin_game(&mut self) {
+        self.sim.restart();
+        self.banner = None;
+        self.set_screen(Screen::Playing);
     }
 
-    /// Resting positions around the leader: two flanking, two further back.
-    fn formation_slots(&self) -> [Vec3; 4] {
-        let rot = Quat::from_rotation_y(self.player.yaw);
-        let p = self.player.pos;
-        let offs = [Vec3::new(-3.4, 0.0, 2.2), Vec3::new(3.4, 0.0, 2.2), Vec3::new(-5.0, 0.0, 5.0), Vec3::new(5.0, 0.0, 5.0)];
-        offs.map(|o| p + rot * o)
+    fn continue_game(&mut self) {
+        match dust_engine::save::load_from_file(&save_path()) {
+            Ok(s) => {
+                self.sim.restart();
+                self.sim.apply_save(&s);
+                self.banner = None;
+                self.set_screen(Screen::Playing);
+            }
+            Err(e) => {
+                log::warn!("could not load save: {e}");
+                self.begin_game();
+            }
+        }
     }
 
-    fn cam_forward(&self) -> Vec3 {
-        Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos())
+    fn save_game(&mut self) {
+        let path = save_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match dust_engine::save::save_to_file(&self.sim.to_save(), &path) {
+            Ok(()) => {
+                self.can_continue = true;
+                self.set_banner("", "Saved", 2.0);
+            }
+            Err(e) => log::error!("save failed: {e}"),
+        }
     }
 
-    fn camera_pose(&self) -> (Vec3, Vec3) {
-        if let Some(pose) = self.cam_override {
-            return pose;
-        }
-        if let Some(t) = self.rail_t {
-            let pose = self.rail.sample(t);
-            return (pose.eye, pose.target);
-        }
-        let target = self.player.pos + Vec3::new(0.0, 1.7, 0.0);
-        let dir = Vec3::new(
-            self.cam_yaw.sin() * self.cam_pitch.cos(),
-            self.cam_pitch.sin(),
-            self.cam_yaw.cos() * self.cam_pitch.cos(),
-        );
-        let mut eye = target + dir * self.cam_dist;
-        let ground = self.world.map.height_at(eye.x, eye.z) + 0.9;
+    fn set_banner(&mut self, kicker: &str, title: &str, secs: f32) {
+        self.banner = Some((kicker.to_uppercase(), title.to_string(), secs, secs));
+    }
+
+    fn cam_forward_pose(&self) -> Cam {
+        let s = &self.sim;
+        let target = s.player.pos + Vec3::new(0.0, 1.7, 0.0);
+        let dir = Vec3::new(s.cam_yaw.sin() * s.cam_pitch.cos(), s.cam_pitch.sin(), s.cam_yaw.cos() * s.cam_pitch.cos());
+        let mut eye = target + dir * s.cam_dist;
+        let ground = s.world.map.height_at(eye.x, eye.z) + 0.9;
         if eye.y < ground {
             eye.y = ground;
         }
-        (eye, target)
+        Cam { eye, target, fov: self.settings.fov }
     }
 
-    fn fire_flicker(&self) -> f32 {
-        let t = self.time;
-        0.82 + 0.12 * (t * 11.0).sin() + 0.08 * (t * 23.0 + 1.3).sin() + 0.05 * (t * 41.0).sin()
-    }
-
-    fn near_fire(&self) -> bool {
-        self.player.pos.distance(Vec3::new(CAMP.x, self.player.pos.y, CAMP.z + 5.0)) < 10.0
-    }
-
-    fn start_rest(&mut self) {
-        if self.rest.is_none() {
-            self.rest = Some(0.0);
+    fn camera(&self) -> Cam {
+        if let Some(c) = self.cam_override {
+            return c;
+        }
+        let s = &self.sim;
+        match (self.screen, s.phase) {
+            (Screen::Title, _) => {
+                let t = self.wall;
+                let p = s.player.pos;
+                Cam {
+                    eye: p + Vec3::new(-18.0 + (t * 0.05).sin() * 6.0, 9.0 + (t * 0.07).sin() * 1.5, 46.0),
+                    target: p + Vec3::new(14.0 + (t * 0.04).cos() * 4.0, 11.0, -70.0),
+                    fov: 58.0,
+                }
+            }
+            (_, Phase::Intro) => {
+                let r = s.rail.sample(s.phase_t);
+                Cam { eye: r.eye, target: r.target, fov: 62.0 }
+            }
+            (_, Phase::Ending) | (Screen::End, _) => {
+                let t = s.phase_t.min(ENDING_LEN);
+                let p = s.player.pos;
+                let k = t / ENDING_LEN;
+                let gy = s.world.map.height_at(SWORD.x + 196.0, SWORD.z).max(9.0);
+                Cam {
+                    eye: p + Vec3::new(-16.0 + 6.0 * k, 4.0 + 9.0 * k, 18.0 - 3.0 * k),
+                    target: Vec3::new(SWORD.x + 196.0, gy + 18.0 + 30.0 * k, SWORD.z),
+                    fov: 60.0 + 6.0 * k,
+                }
+            }
+            _ => self.cam_forward_pose(),
         }
     }
 
-    fn say(&mut self, text: impl Into<String>, secs: f32) {
-        self.caption = Some((text.into(), secs));
-    }
-
-    fn update_player(&mut self, ctx: &Context, dt: f32) {
+    fn sim_input(&self, ctx: &Context) -> SimInput {
         let inp = &ctx.input;
-        let mut mv = Vec3::ZERO;
-        let f = self.cam_forward();
-        let r = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin());
+        let mut mv = Vec2::ZERO;
         if inp.is_key_down(Keycode::W) || inp.is_key_down(Keycode::Up) {
-            mv += f;
+            mv.y += 1.0;
         }
         if inp.is_key_down(Keycode::S) || inp.is_key_down(Keycode::Down) {
-            mv -= f;
+            mv.y -= 1.0;
         }
         if inp.is_key_down(Keycode::D) {
-            mv += r;
+            mv.x += 1.0;
         }
         if inp.is_key_down(Keycode::A) {
-            mv -= r;
+            mv.x -= 1.0;
         }
         let (sx, sy) = inp.left_stick();
-        mv += r * sx - f * sy;
-        self.player.moving = mv.length_squared() > 1e-4 && self.rest.is_none();
-        if self.player.moving {
-            let dir = mv.normalize();
-            let speed = if inp.is_key_down(Keycode::LShift) { PLAYER_SPEED * 1.7 } else { PLAYER_SPEED };
-            let step = dir * speed * dt;
-            let p = self.player.pos;
-            for cand in [p + step, p + Vec3::new(step.x, 0.0, 0.0), p + Vec3::new(0.0, 0.0, step.z)] {
-                if !self.world.blocked(cand.x, cand.z, p.y) {
-                    self.player.pos.x = cand.x;
-                    self.player.pos.z = cand.z;
-                    break;
-                }
-            }
-            if let Some(h) = heading_of(dir) {
-                let mut d = h - self.player.yaw;
-                while d > std::f32::consts::PI {
-                    d -= std::f32::consts::TAU;
-                }
-                while d < -std::f32::consts::PI {
-                    d += std::f32::consts::TAU;
-                }
-                self.player.yaw += d * (dt * 10.0).min(1.0);
-            }
+        mv += Vec2::new(sx, -sy);
+        let mv = if mv.length() > 1.0 { mv.normalize() } else { mv };
+        let (dx, dy) = inp.mouse_delta();
+        let sens = self.settings.sensitivity;
+        let mut look = Vec2::new(dx as f32 * 0.0035, dy as f32 * 0.003) * sens;
+        if self.settings.invert_y {
+            look.y = -look.y;
         }
-        // Gravity against terrain and platforms.
-        let ground = self.world.support(self.player.pos.x, self.player.pos.z, self.player.pos.y);
-        if self.player.pos.y > ground + 0.02 {
-            self.player.vy -= 24.0 * dt;
-            self.player.pos.y = (self.player.pos.y + self.player.vy * dt).max(ground);
-        } else {
-            self.player.vy = 0.0;
-            self.player.pos.y = ground;
+        let dt = 1.0 / 60.0;
+        if inp.is_key_down(Keycode::Left) {
+            look.x -= 1.8 * dt * sens;
         }
-        let p = self.player.pos;
-        self.trail.record(p);
+        if inp.is_key_down(Keycode::Right) {
+            look.x += 1.8 * dt * sens;
+        }
+        SimInput {
+            mv,
+            run: inp.is_key_down(Keycode::LShift) || inp.is_key_down(Keycode::RShift),
+            interact: inp.just_pressed(Keycode::E),
+            ability: inp.just_pressed(Keycode::Q),
+            look,
+        }
     }
 
-    fn update_echo(&mut self, dt: f32) {
-        let trig = self.world.echo_trigger;
-        let d = Vec3::new(self.player.pos.x - trig.x, 0.0, self.player.pos.z - trig.z).length();
-        self.echo.cooldown = (self.echo.cooldown - dt).max(0.0);
-        if !self.echo.active && d < 12.0 && self.echo.cooldown <= 0.0 {
-            self.echo.active = true;
-            self.echo.t = 0.0;
+    fn ui_input(&self, ctx: &Context, scale: f32) -> UiInput {
+        let inp = &ctx.input;
+        let (mx, my) = inp.mouse_pos();
+        let (ww, wh) = ctx.platform.window.size();
+        let (dw, dh) = ctx.drawable_size();
+        let rx = dw as f32 / ww.max(1) as f32;
+        let ry = dh as f32 / wh.max(1) as f32;
+        UiInput {
+            mouse: Vec2::new(mx as f32 * rx / scale, my as f32 * ry / scale),
+            click: inp.button_just_pressed(MouseButton::Left),
+            up: inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W),
+            down: inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S),
+            left: inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A),
+            right: inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D),
+            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter),
+            back: inp.just_pressed(Keycode::Escape) || inp.just_pressed(Keycode::Backspace),
+            mouse_pos_changed: (mx, my) != self.last_mouse,
         }
-        if self.echo.active {
-            self.echo.t += dt;
-            let lines = &self.story.echoes[0].lines;
-            let idx = ((self.echo.t / ECHO_LEN) * lines.len() as f32) as usize;
-            if let Some(l) = lines.get(idx.min(lines.len().saturating_sub(1))) {
-                self.caption = Some((l.clone(), 0.5));
-            }
-            if self.echo.t >= ECHO_LEN {
-                self.echo.active = false;
-                self.echo.cooldown = 30.0;
-                self.echo.found += 1;
-                if let Some((name, line)) = self.story.companions.first().and_then(|c| c.echo_reactions.first().map(|l| (c.name.clone(), l.clone()))) {
-                    self.say(format!("{name}: {line}"), 6.0);
+    }
+
+    fn handle_sim_events(&mut self) {
+        let events: Vec<Event> = self.sim.events.drain(..).collect();
+        for e in events {
+            self.audio.on_event(e);
+            match e {
+                Event::EchoStart(i) => {
+                    let title = self.sim.story.echoes.get(i).map(|e| e.title.clone()).unwrap_or_default();
+                    self.set_banner(&format!("Echo {}", ui::roman(i as u32 + 1)), &title, 5.0);
                 }
+                Event::EchoEnd(_) => self.set_banner("", "Echo heard", 3.0),
+                Event::NightPassed(n) => self.set_banner("", &format!("Night {}", ui::roman(n)), 4.0),
+                Event::PathLit => self.set_banner("", "The path is lit", 3.5),
+                Event::EndingStart | Event::Footstep => {}
             }
         }
     }
 
-    fn update_rest(&mut self, dt: f32) {
-        if let Some(t) = self.rest {
-            let nt = t + dt;
-            if t < 2.0 && nt >= 2.0 {
-                self.night += 1;
-                let d = self.story.dreams.get((self.night as usize - 1) % self.story.dreams.len().max(1)).cloned().unwrap_or_default();
-                self.say(d, 4.5);
-            }
-            self.rest = if nt > 5.0 { None } else { Some(nt) };
+    fn apply_settings(&mut self, gl: &dust_engine::glow::Context) {
+        self.settings.clamp();
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_resolution_scale(self.settings.res_scale());
+            r.set_bloom(gl, self.settings.bloom.then_some(BLOOM));
+        }
+        self.audio.set_volume(self.settings.volume);
+        if let Err(e) = self.settings.save(&settings_path()) {
+            log::warn!("could not save settings: {e}");
         }
     }
 
-    /// Streams terrain chunk meshes in for the LOD each chunk currently wants.
-    fn ensure_terrain(&mut self, gl: &dust_engine::glow::Context, eye: Vec3) {
-        let c = &self.world.chunks;
-        let mut want = Vec::new();
-        for cz in 0..c.chunks_z {
-            for cx in 0..c.chunks_x {
-                let center = c.chunk_center(&self.world.map, cx, cz);
-                let dist = ((center.x - eye.x).powi(2) + (center.y - eye.z).powi(2)).sqrt();
-                if dist > FAR {
-                    continue;
-                }
-                let current = self.chunk_lod.get(&(cx, cz)).copied().unwrap_or(0);
-                let lod = if self.chunk_lod.contains_key(&(cx, cz)) {
-                    select_level_hysteresis(dist, &c.lod_distances, current, 12.0)
-                } else {
-                    c.lod_for(&self.world.map, cx, cz, eye)
-                };
-                want.push(((cx, cz), lod));
-            }
+    /// Projects a world point to egui points, if in front of the camera.
+    fn project(&self, cam: &Cam, p: Vec3, size: (u32, u32), scale: f32) -> Option<Vec2> {
+        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        let vp = Mat4::perspective_rh_gl(cam.fov.to_radians(), aspect, 0.3, scene::FAR) * Mat4::look_at_rh(cam.eye, cam.target, Vec3::Y);
+        let c = vp * Vec4::new(p.x, p.y, p.z, 1.0);
+        if c.w <= 0.1 {
+            return None;
         }
-        for ((cx, cz), lod) in want {
-            self.chunk_lod.insert((cx, cz), lod);
-            self.chunk_meshes.entry((cx, cz, lod)).or_insert_with(|| {
-                let data = self.world.chunks.build_chunk(&self.world.map, cx, cz, lod);
-                GpuMesh::upload(gl, &data).expect("terrain chunk upload")
-            });
-        }
+        let n = c.truncate() / c.w;
+        Some(Vec2::new((n.x * 0.5 + 0.5) * size.0 as f32 / scale, (0.5 - n.y * 0.5) * size.1 as f32 / scale))
     }
 
-
-    fn lights(&self) -> Vec<(Vec3, f32, [f32; 3])> {
-        let fl = self.fire_flicker();
-        let mut l = vec![(Vec3::new(CAMP.x, self.world.map.height_at(CAMP.x, CAMP.z + 5.0) + 1.8, CAMP.z + 5.0), 30.0, [1.25 * fl, 0.62 * fl, 0.24 * fl])];
-        for c in &self.party {
-            if let Some(p) = c.light() {
-                l.push((p, 18.0, [0.95, 0.62, 0.3]));
-            }
+    fn hud_model(&self) -> HudModel {
+        let s = &self.sim;
+        let obj = s.objective();
+        let objective = s.story.objectives.get(obj.min(3)).cloned().unwrap_or_default();
+        let letter = match s.phase {
+            Phase::Intro => 1.0 - (s.phase_t / 1.2).clamp(0.0, 1.0) * 0.0,
+            Phase::Ending => (s.phase_t / 2.0).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        let fade = match s.phase {
+            Phase::Intro => (1.0 - s.phase_t / 1.6).clamp(0.0, 1.0).max(((s.phase_t - (INTRO_LEN - 1.2)) / 1.2).clamp(0.0, 1.0) * 0.0),
+            Phase::Ending => ((s.phase_t - (ENDING_LEN - 2.5)) / 2.5).clamp(0.0, 1.0),
+            _ => match s.rest {
+                Some(t) if t < 2.0 => (t / 2.0).clamp(0.0, 1.0),
+                Some(t) => ((REST_LEN - t) / 3.0).clamp(0.0, 1.0),
+                None => 0.0,
+            },
+        };
+        let banner = self.banner.as_ref().map(|(k, t, left, total)| {
+            let age = total - left;
+            (k.clone(), t.clone(), (age / 0.6).clamp(0.0, 1.0).min((left / 0.8).clamp(0.0, 1.0)))
+        });
+        let title_banner = (s.phase == Phase::Intro && s.phase_t > 1.2 && s.phase_t < 8.5).then(|| {
+            let a = ((s.phase_t - 1.2) / 1.5).clamp(0.0, 1.0).min(((8.5 - s.phase_t) / 1.5).clamp(0.0, 1.0));
+            (String::new(), s.story.title.clone(), a)
+        });
+        HudModel {
+            objective,
+            objective_no: obj + 1,
+            objective_total: 4,
+            echoes: [s.has_echo(0), s.has_echo(1), s.has_echo(2)],
+            night: s.night,
+            subtitle: s.subtitle(),
+            prompt: None,
+            letterbox: letter.max(if s.echo.is_some() { 0.6 } else { 0.0 }),
+            banner: banner.or(title_banner),
+            fade,
+            center_text: None,
+            controls_hint: if s.phase == Phase::Play { (1.0 - (s.phase_t - 18.0) / 3.0).clamp(0.0, 1.0) * (s.night == 0) as u8 as f32 } else { 0.0 },
+            show_hud: s.phase == Phase::Play && s.echo.is_none(),
         }
-        // Pilgrim lantern on the Riverblade steps.
-        l.push((SWORD + Vec3::new(104.0, 2.4, -13.0), 14.0, [0.9, 0.55, 0.25]));
-        if self.echo.active {
-            let a = echo_alpha(self.echo.t);
-            l.push((SWORD + Vec3::new(105.0, 14.0, 0.0), 70.0, [0.3 * a, 0.55 * a, 1.0 * a]));
-        }
-        l
-    }
-
-    fn fog_color(&self) -> [f32; 3] {
-        let n = (self.night as f32).min(6.0);
-        [0.032 + n * 0.006, 0.048, 0.092 - n * 0.006]
     }
 }
 
-fn draw_parts(gl: &dust_engine::glow::Context, g: &Gfx, base: &Mat4, parts: &[Part], alpha: f32, emissive_boost: f32) {
-        for p in parts {
-            let mesh = match p.shape {
-                Shape::Cube => &g.prims.cube,
-                Shape::Sphere => &g.prims.sphere,
-                Shape::Cylinder => &g.prims.cylinder,
-                Shape::Cone => &g.prims.cone,
-            };
-            let mut c = p.color;
-            c[3] *= alpha;
-            g.draw(gl, mesh, &(*base * p.local), c, p.emissive + emissive_boost);
+/// Coarse shaded relief of the whole valley for the map.
+fn build_relief(sim: &Sim) -> Vec<f32> {
+    let n = ui::MAP_N;
+    let cell = HALF * 2.0 / n as f32;
+    let mut v = vec![0.0; n * n];
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for z in 0..n {
+        for x in 0..n {
+            let h = sim.world.map.height_at(-HALF + (x as f32 + 0.5) * cell, -HALF + (z as f32 + 0.5) * cell);
+            v[z * n + x] = h;
+            lo = lo.min(h);
+            hi = hi.max(h);
         }
-}
-
-fn echo_alpha(t: f32) -> f32 {
-    let fin = (t / 2.5).clamp(0.0, 1.0);
-    let fout = ((ECHO_LEN - t) / 2.5).clamp(0.0, 1.0);
-    fin.min(fout)
+    }
+    for h in v.iter_mut() {
+        *h = (*h - lo) / (hi - lo).max(1e-3);
+    }
+    v
 }
 
 impl Game for Moonlit {
     fn init(&mut self, ctx: &mut Context) -> Result<()> {
         let gl = ctx.gl();
-        unsafe {
-            gl.enable(dust_engine::glow::DEPTH_TEST);
-        }
-        self.gfx = Some(Gfx::new(gl)?);
-        let mut r = Renderer::new(gl, ctx.drawable_size(), RES_SCALE, POST_FRAG)?;
-        if self.bloom {
-            r.set_bloom(gl, Some(BloomSettings { threshold: 0.72, knee: 0.2, intensity: 0.6, iterations: 2 }));
-        }
+        self.scene = Some(Scene::new(gl)?);
+        let mut r = Renderer::new(gl, ctx.drawable_size(), self.settings.res_scale(), POST_FRAG)?;
+        r.set_bloom(gl, self.settings.bloom.then_some(BLOOM));
         self.renderer = Some(r);
         self.egui = Some(EguiState::new(ctx.gl_arc())?);
+        self.audio.set_volume(self.settings.volume);
         if self.shots.is_some() {
             self.fixed_dt = Some(1.0 / 30.0);
-        } else {
-            ctx.platform.sdl.mouse().set_relative_mouse_mode(true);
         }
-        log::info!("story loaded: {} companions, {} echoes", self.story.companions.len(), self.story.echoes.len());
+        log::info!("story loaded: {} companions, {} echoes (assets {})", self.sim.story.companions.len(), self.sim.story.echoes.len(), self.root.display());
         Ok(())
     }
 
-    fn handle_event(&mut self, ctx: &mut Context, event: &Event) {
-        if let Event::KeyDown { keycode: Some(k), repeat: false, .. } = event {
-            if *k == Keycode::Escape {
-                ctx.should_quit = true;
-            }
-            if self.rail_t.is_some() && *k != Keycode::Escape {
-                self.rail_t = None;
-            }
-            if *k == Keycode::E && self.near_fire() {
-                self.start_rest();
-            }
-            if *k == Keycode::B {
-                self.bloom = !self.bloom;
-                let gl = ctx.platform.gl.clone();
-                if let Some(r) = self.renderer.as_mut() {
-                    r.set_bloom(&gl, self.bloom.then(|| BloomSettings { threshold: 0.72, knee: 0.2, intensity: 0.6, iterations: 2 }));
-                }
-            }
-        }
-    }
+    fn handle_event(&mut self, _ctx: &mut Context, _event: &SdlEvent) {}
 
     fn update(&mut self, ctx: &mut Context, real_dt: f32) -> Result<()> {
         let dt = self.fixed_dt.unwrap_or(real_dt).min(0.1);
-        // Screenshot tour drives the whole game state.
+        self.wall += dt;
+        self.screen_t += dt;
         if let Some(mut tour) = self.shots.take() {
             tour.update(self, dt);
             if tour.finished() {
@@ -463,54 +403,49 @@ impl Game for Moonlit {
             }
             self.shots = Some(tour);
         }
-        self.time += dt;
-        if let Some(t) = self.rail_t.as_mut() {
-            *t += dt;
-            if self.rail.is_finished(*t) {
-                self.rail_t = None;
+        let mouse_free = !matches!(self.screen, Screen::Playing) || self.shots.is_some();
+        ctx.platform.sdl.mouse().set_relative_mouse_mode(!mouse_free);
+        ctx.platform.sdl.mouse().show_cursor(mouse_free && self.shots.is_none());
+
+        let inp = &ctx.input;
+        match self.screen {
+            Screen::Title => {
+                self.sim.time += dt;
+            }
+            Screen::Playing => {
+                if inp.just_pressed(Keycode::Escape) && self.shots.is_none() {
+                    self.set_screen(Screen::Paused);
+                } else if inp.just_pressed(Keycode::M) && self.sim.phase == Phase::Play {
+                    self.set_screen(Screen::Map);
+                } else {
+                    if self.sim.phase == Phase::Intro && self.sim.phase_t > 0.8 && (inp.keys_just_pressed().next().is_some() || inp.button_just_pressed(MouseButton::Left)) {
+                        self.sim.phase_t = INTRO_LEN;
+                    }
+                    let input = if self.shots.is_some() { SimInput::default() } else { self.sim_input(ctx) };
+                    self.sim.step(&input, dt);
+                    self.handle_sim_events();
+                    if self.sim.phase == Phase::Finished {
+                        self.set_screen(Screen::End);
+                    }
+                }
+            }
+            Screen::Paused | Screen::Settings { .. } | Screen::Map | Screen::End => {
+                // The world holds its breath; only the clock for animation moves.
+                if self.screen == Screen::End {
+                    self.sim.time += dt;
+                }
             }
         }
-        if self.rail_t.is_none() {
-            let (dx, dy) = ctx.input.mouse_delta();
-            self.cam_yaw -= dx as f32 * 0.0035;
-            self.cam_pitch = (self.cam_pitch + dy as f32 * 0.003).clamp(-0.25, 1.2);
-            if ctx.input.is_key_down(Keycode::Left) {
-                self.cam_yaw += 1.8 * dt;
-            }
-            if ctx.input.is_key_down(Keycode::Right) {
-                self.cam_yaw -= 1.8 * dt;
-            }
-            if self.shots.is_none() {
-                self.update_player(ctx, dt);
+        if let Some((_, _, left, _)) = self.banner.as_mut() {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.banner = None;
             }
         }
-        if self.shots.is_some() && self.rail_t.is_none() {
-            // The tour sets positions; still settle gravity and record the trail.
-            let g = self.world.support(self.player.pos.x, self.player.pos.z, self.player.pos.y + 0.5);
-            self.player.pos.y = g;
-        }
-        let tune = FollowTuning::default();
-        // When the leader stands still the party fans out beside and behind them.
-        self.idle_for = if self.player.moving { 0.0 } else { self.idle_for + dt };
-        let slots = self.formation_slots();
-        for (i, c) in self.party.iter_mut().enumerate() {
-            let f = (self.idle_for > 0.6).then(|| slots[i]);
-            c.update(&self.world, &self.trail, dt, &tune, f);
-        }
-        self.update_echo(dt);
-        self.update_rest(dt);
-        if let Some((_, t)) = self.caption.as_mut() {
-            *t -= dt;
-            if *t <= 0.0 {
-                self.caption = None;
-            }
-        }
-        // Dust motes drift around the player.
-        let t = self.time;
-        for (i, m) in self.motes.iter_mut().enumerate() {
-            let f = i as f32;
-            m.y += (t * 0.6 + f).sin() * 0.004;
-            m.x += (t * 0.3 + f * 1.7).cos() * 0.004;
+        let night_drive = self.sim.echo.is_some() as u8 as f32;
+        self.audio.update(dt, self.screen, &self.sim, night_drive);
+        if self.quit {
+            ctx.should_quit = true;
         }
         Ok(())
     }
@@ -519,178 +454,121 @@ impl Game for Moonlit {
         let size = ctx.drawable_size();
         let gl = ctx.platform.gl.clone();
         let gl = &*gl;
-        let (eye, target) = self.camera_pose();
+        let scale = (size.1 as f32 / 720.0).max(0.7);
+        let cam = self.camera();
         let aspect = size.0 as f32 / size.1.max(1) as f32;
-        let fov = if self.rail_t.is_some() { 62f32 } else { 58f32 };
-        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-        let proj = Mat4::perspective_rh_gl(fov.to_radians(), aspect, 0.3, FAR);
-        let internal = ((size.0 as f32 * RES_SCALE).round(), (size.1 as f32 * RES_SCALE).round());
-        let frame = Frame {
-            view,
-            proj,
-            eye,
-            time: self.time,
-            moon_dir: moon_sky_dir(),
-            light_dir: moon_light_dir(),
-            fog_color: self.fog_color(),
-            fog_start: 18.0,
-            fog_end: 430.0,
-            snap: [internal.0, internal.1],
-            lights: self.lights(),
-        };
+        let res = self.settings.res_scale();
+        let internal = ((size.0 as f32 * res).round(), (size.1 as f32 * res).round());
 
-        self.ensure_terrain(gl, eye);
+        let (flicker, fog) = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night);
+        {
+            let sc = self.scene.as_mut().unwrap();
+            sc.flicker = flicker;
+            sc.fog = fog;
+        }
         let mut renderer = self.renderer.take().unwrap();
         renderer.resize_if_needed(gl, size)?;
-        renderer.set_time(self.time);
+        renderer.set_time(self.sim.time);
         renderer.begin_scene(gl);
-        unsafe {
-            gl.clear_color(0.02, 0.03, 0.06, 1.0);
-            gl.clear(dust_engine::glow::COLOR_BUFFER_BIT | dust_engine::glow::DEPTH_BUFFER_BIT);
-        }
-        let g = self.gfx.as_ref().unwrap();
-        g.draw_sky(gl, &frame, MOON_RADIUS, [0.12, 0.2, 0.34], [0.012, 0.02, 0.05]);
-        g.begin_meshes(gl, &frame);
+        let anim = self.sim.time;
+        self.scene.as_mut().unwrap().render(gl, &self.sim, &cam, internal, aspect, anim);
 
-        // Terrain chunks (only those within sight).
-        g.set_terrain(gl, true);
-        g.set_fog_cap(gl, 1.0);
-        let ident = Mat4::IDENTITY;
-        let fwd = (target - eye).normalize();
-        for (&(cx, cz), &lod) in &self.chunk_lod {
-            let c = self.world.chunks.chunk_center(&self.world.map, cx, cz);
-            let to = Vec3::new(c.x - eye.x, 0.0, c.y - eye.z);
-            // Cheap cull: chunks well behind the camera.
-            let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
-            if to.length() > 70.0 && to.normalize().dot(flat_fwd) < -0.35 {
-                continue;
-            }
-            if let Some(m) = self.chunk_meshes.get(&(cx, cz, lod)) {
-                g.draw(gl, m, &ident, [1.0, 1.0, 1.0, 1.0], 0.0);
-            }
-        }
-        g.set_terrain(gl, false);
-
-        // Static dressing.
-        for prop in &self.world.props {
-            if prop.pos.distance(eye) > prop.cull + 60.0 {
-                continue;
-            }
-            let base = Mat4::from_translation(prop.pos);
-            draw_parts(gl, g, &base, &prop.parts, 1.0, 0.0);
-        }
-
-        // Far landmarks: always visible, pulled inside the far plane.
-        let drift = Quat::from_rotation_y(self.night as f32 * 0.02);
-        for fl in &self.world.far {
-            let mut lm = fl.landmark;
-            lm.position = drift * lm.position;
-            let d = lm.resolve(eye, FAR);
-            let base = Mat4::from_translation(d.position) * Mat4::from_scale(Vec3::splat(d.scale));
-            for p in &fl.parts {
-                g.set_fog_cap(gl, if p.emissive > 0.5 { 0.62 } else { d.fog_cap + 0.07 });
-                draw_parts(gl, g, &base, std::slice::from_ref(p), 1.0, 0.0);
-            }
-        }
-        g.set_fog_cap(gl, 1.0);
-
-        // Campfire.
-        let fl = self.fire_flicker();
-        let fire_pos = Vec3::new(CAMP.x, self.world.map.height_at(CAMP.x, CAMP.z + 5.0), CAMP.z + 5.0);
-        let flame = [
-            part(Shape::Cone, Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, Vec3::new(1.5 * fl, 2.2 * fl, 1.5 * fl), [1.0, 0.45, 0.12], 1.6),
-            part(Shape::Cone, Vec3::new(0.15, 0.7, 0.1), Quat::from_rotation_y(self.time), Vec3::new(0.9, 1.5 * (2.0 - fl), 0.9), [1.0, 0.8, 0.35], 2.4),
-            part(Shape::Cylinder, Vec3::new(0.0, 0.2, 0.0), Quat::from_rotation_z(1.2), Vec3::new(0.35, 2.0, 0.35), [0.12, 0.07, 0.05], 0.0),
-        ];
-        draw_parts(gl, g, &Mat4::from_translation(fire_pos), &flame, 1.0, 0.0);
-
-        // The player.
-        let mut pp = figure_parts([0.16, 0.30, 0.36], 1.85, true);
-        let bob = if self.player.moving { (self.time * 9.0).sin() * 0.06 } else { 0.0 };
-        pp.push(part(Shape::Cone, Vec3::new(0.0, 0.7, 0.18), Quat::IDENTITY, Vec3::new(0.95, 1.4, 0.35), [0.12, 0.22, 0.27], 0.3));
-        let pbase = Mat4::from_translation(self.player.pos + Vec3::new(0.0, bob, 0.0)) * Mat4::from_rotation_y(self.player.yaw);
-        draw_parts(gl, g, &pbase, &pp, 1.0, 0.0);
-
-        // Companions.
-        for c in &self.party {
-            let base = Mat4::from_translation(c.pos) * Mat4::from_rotation_y(c.yaw);
-            draw_parts(gl, g, &base, &c.parts(self.time), 1.0, 0.0);
-        }
-
-        // Staring figures that turn to watch you and never blink.
-        for (i, s) in self.world.staring.iter().enumerate() {
-            if s.from_night > self.night || s.pos.distance(eye) > 260.0 {
-                continue;
-            }
-            let to = self.player.pos - s.pos;
-            let yaw = heading_of(to).unwrap_or(s.yaw);
-            let morph = 1.0 + 0.05 * (self.time * 0.2 + i as f32 * 2.0).sin();
-            let base = Mat4::from_translation(s.pos) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(morph, 1.0, morph));
-            let parts = figure_parts([0.34, 0.34, 0.4], 3.2, true);
-            draw_parts(gl, g, &base, &parts, 1.0, 0.0);
-        }
-        // The stranger at camp that nobody else sees.
-        if self.night >= 1 {
-            let sp = Vec3::new(-10.5, self.world.map.height_at(-10.5, 12.0), 12.0);
-            let yaw = heading_of(self.player.pos - sp).unwrap_or(0.0);
-            let base = Mat4::from_translation(sp) * Mat4::from_rotation_y(yaw);
-            let mut parts = figure_parts([0.02, 0.02, 0.03], 3.6, false);
-            parts[1].color = [0.02, 0.02, 0.03, 1.0];
-            for sx in [-1.0f32, 1.0] {
-                parts.push(part(Shape::Sphere, Vec3::new(sx * 0.16, 3.2, -0.33), Quat::IDENTITY, Vec3::splat(0.1), [0.9, 0.95, 1.0], 3.0));
-            }
-            draw_parts(gl, g, &base, &parts, 1.0, 0.0);
-        }
-
-        // Dust motes / fireflies.
-        for (i, m) in self.motes.iter().enumerate() {
-            let p = self.player.pos + *m;
-            let c = if i % 3 == 0 { [1.0, 0.8, 0.4] } else { [0.5, 0.75, 1.0] };
-            g.draw(gl, &g.prims.cube, &(Mat4::from_translation(Vec3::new(p.x, p.y + self.world.map.height_at(p.x, p.z) - self.player.pos.y + 1.0, p.z)) * Mat4::from_scale(Vec3::splat(0.07))), [c[0], c[1], c[2], 1.0], 2.2);
-        }
-
-        // Echo: the war replayed as ghosts.
-        if self.echo.active {
-            g.set_blend(gl, true);
-            let a = echo_alpha(self.echo.t) * 0.55;
-            let a0 = SWORD;
-            let u = (self.echo.t / ECHO_LEN).clamp(0.0, 1.0);
-            for i in 0..14 {
-                let lane = if i % 2 == 0 { -2.4 } else { 2.4 };
-                let x = 170.0 - 120.0 * ((u * 1.1) - i as f32 * 0.03).clamp(0.0, 1.0);
-                let base = Mat4::from_translation(a0 + Vec3::new(x, 5.0 + (self.time * 6.0 + i as f32).sin().abs() * 0.12, lane + (i / 2) as f32 * 0.0)) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2 * 1.0 + 0.0);
-                let mut parts = figure_parts([0.55, 0.75, 1.0], 2.0, true);
-                parts.push(part(Shape::Cylinder, Vec3::new(0.5, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8));
-                draw_parts(gl, g, &base, &parts, a, 0.9);
-            }
-            // The kneeling giant.
-            let gb = Mat4::from_translation(a0 + Vec3::new(150.0, 5.0, 0.0)) * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-            let giant = figure_parts([0.45, 0.65, 0.95], 46.0, true);
-            draw_parts(gl, g, &gb, &giant, a * 0.6, 0.6);
-            g.set_blend(gl, false);
-        }
-
-        // Compose to the window.
-        let tint = match self.rest {
-            Some(t) if t < 2.0 => (t / 2.0).clamp(0.0, 1.0),
-            Some(t) => ((5.0 - t) / 3.0).clamp(0.0, 1.0),
-            None => 0.0,
-        };
-        let intro_fade = if self.rail_t.is_some() { (1.0 - self.rail_t.unwrap() / 1.5).clamp(0.0, 1.0) } else { 0.0 };
-        let post = PostParams {
-            color_levels: 30.0,
-            dither_strength: 1.0,
-            tint_color: [0.0, 0.0, 0.0],
-            tint_strength: tint.max(intro_fade),
-        };
+        let hud = self.hud_model();
+        // Post tint doubles as the fade to black.
+        let post = PostParams { color_levels: 30.0, dither_strength: 1.0, tint_color: [0.0, 0.0, 0.0], tint_strength: if self.screen == Screen::Playing { hud.fade } else { 0.0 } };
         renderer.present(gl, size, &post);
         self.renderer = Some(renderer);
 
-        // HUD text.
-        let hud = self.hud_state(ctx.time.elapsed);
+        // Interface.
+        let ui_in = self.ui_input(ctx, scale);
+        self.last_mouse = ctx.input.mouse_pos();
+        let mut hud = hud;
+        if self.screen == Screen::Playing && self.sim.phase == Phase::Play {
+            hud.prompt = self.prompt(&cam, size, scale);
+        }
+        let mut action = Action::None;
+        let screen = self.screen;
+        let screen_t = self.screen_t;
+        let wall = self.wall;
+        let mut settings = self.settings.clone();
+        let mut menu = std::mem::take(&mut self.menu);
+        let mut smenu = std::mem::take(&mut self.settings_menu);
+        let can_continue = self.can_continue;
+        let relief = std::mem::take(&mut self.relief);
+        let s = &self.sim;
+        let title = s.story.title.clone();
+        let tagline = s.story.tagline.clone();
+        let ending_lines = s.story.ending_lines.clone();
+        let fire = Vec2::new(s.fire_pos().x, s.fire_pos().z);
+        let shots_mode = self.shots.is_some();
         let es = self.egui.as_mut().unwrap();
-        let out = es.run(size, |c| draw_hud(c, &hud));
+        es.ui_scale = scale;
+        let install = !self.fonts_ready;
+        self.fonts_ready = true;
+        let out = es.run(size, |c| {
+            if install {
+                // Fonts apply from the next frame; draw nothing until then.
+                ui::install_fonts(c);
+                return;
+            }
+            use dust_engine::ui::egui::{LayerId, Order};
+            let p = c.layer_painter(LayerId::new(Order::Foreground, dust_engine::ui::egui::Id::new("moonlit")));
+            let m = Metrics::new(c.screen_rect());
+            match screen {
+                Screen::Title => {
+                    action = ui::draw_title(&p, &m, &mut menu, &title, &tagline, can_continue, &ui_in, (screen_t / 1.6).clamp(0.0, 1.0));
+                    let _ = wall;
+                }
+                Screen::Playing => ui::draw_hud(&p, &m, &hud),
+                Screen::Paused => {
+                    ui::draw_hud(&p, &m, &hud);
+                    action = ui::draw_pause(&p, &m, &mut menu, s.night, s.found.count_ones(), &ui_in);
+                }
+                Screen::Settings { from_pause } => {
+                    action = ui::draw_settings(&p, &m, &mut smenu, &mut settings, &ui_in, from_pause);
+                }
+                Screen::Map => {
+                    let mm = ui::MapModel {
+                        relief: &relief,
+                        explored: &s.explored,
+                        player: Vec2::new(s.player.pos.x, s.player.pos.z),
+                        player_yaw: s.player.yaw,
+                        fire,
+                        sword: (Vec2::new(SWORD.x, SWORD.z) + Vec2::new(-32.0, 0.0), Vec2::new(SWORD.x, SWORD.z) + Vec2::new(168.0, 0.0)),
+                        echoes: s.world.echoes.iter().enumerate().map(|(i, e)| (Vec2::new(e.pos.x, e.pos.z), s.has_echo(i))).collect(),
+                        river: (0..40).map(|i| {
+                            let z = -HALF + i as f32 * (HALF * 2.0 / 39.0);
+                            Vec2::new(world::river_x(z), z)
+                        }).collect(),
+                    };
+                    ui::draw_map(&p, &m, &mm, s.night);
+                    if ui_in.back || ui_in.confirm {
+                        action = Action::Back;
+                    }
+                }
+                Screen::End => {
+                    let ready = ui::draw_end(&p, &m, &ending_lines, s.found.count_ones(), s.night, s.walked, screen_t);
+                    if ready && ui_in.confirm {
+                        action = Action::ToTitle;
+                    }
+                }
+            }
+        });
         es.paint(size, out);
+        self.menu = menu;
+        self.settings_menu = smenu;
+        self.relief = relief;
+        let _ = shots_mode;
+
+        if settings != self.settings {
+            self.settings = settings;
+            self.apply_settings(gl);
+        }
+        self.handle_action(action, ctx);
+        // Escape / M close the map and settings from the keyboard.
+        if self.screen == Screen::Map && ctx.input.just_pressed(Keycode::M) {
+            self.set_screen(Screen::Playing);
+        }
 
         if let Some(mut tour) = self.shots.take() {
             tour.after_render(gl, size);
@@ -700,72 +578,48 @@ impl Game for Moonlit {
     }
 }
 
-struct Hud {
-    title: Option<(String, String, f32)>,
-    caption: Option<String>,
-    hint: Option<String>,
-    echoes: u32,
-    night: u32,
-    intro_line: Option<String>,
-    fade: f32,
-}
-
 impl Moonlit {
-    fn hud_state(&self, _wall: f32) -> Hud {
-        let intro = self.rail_t;
-        let title = intro.filter(|&t| t > 1.0 && t < 8.0).map(|t| {
-            let a = ((t - 1.0) / 1.5).clamp(0.0, 1.0).min(((8.0 - t) / 1.5).clamp(0.0, 1.0));
-            (self.story.title.clone(), self.story.tagline.clone(), a)
-        });
-        let intro_line = intro.and_then(|t| {
-            let lines = &self.story.intro_lines;
-            let idx = ((t / 10.0) * lines.len() as f32) as usize;
-            (t > 3.0).then(|| lines.get(idx.min(lines.len().saturating_sub(1))).cloned()).flatten()
-        });
-        let hint = if self.rail_t.is_some() {
-            Some("any key to skip".to_string())
-        } else if self.near_fire() && self.rest.is_none() {
-            Some("E: rest by the fire".to_string())
-        } else {
-            None
-        };
-        Hud {
-            title,
-            caption: self.caption.as_ref().map(|(s, _)| s.clone()),
-            hint,
-            echoes: self.echo.found,
-            night: self.night,
-            intro_line,
-            fade: 0.0,
+    fn prompt(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Option<Prompt> {
+        let s = &self.sim;
+        if s.echo.is_some() {
+            return None;
+        }
+        if s.can_light_path() {
+            let at = self.project(cam, s.player.pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
+            return Some(Prompt { at, key: "Q", label: "Light the path".into() });
+        }
+        if s.near_fire() && s.rest.is_none() {
+            let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
+            return Some(Prompt { at, key: "E", label: "Rest by the fire".into() });
+        }
+        None
+    }
+
+    fn handle_action(&mut self, action: Action, ctx: &mut Context) {
+        match action {
+            Action::None | Action::Changed => {}
+            Action::Continue => self.continue_game(),
+            Action::NewGame => self.begin_game(),
+            Action::Resume => self.set_screen(Screen::Playing),
+            Action::OpenSettings => {
+                let from_pause = self.screen == Screen::Paused;
+                self.set_screen(Screen::Settings { from_pause });
+            }
+            Action::OpenMap => self.set_screen(Screen::Map),
+            Action::Save => self.save_game(),
+            Action::ToTitle => {
+                self.sim.restart();
+                self.sim.phase = Phase::Intro;
+                self.set_screen(Screen::Title);
+            }
+            Action::Back => match self.screen {
+                Screen::Settings { from_pause: true } | Screen::Map => self.set_screen(Screen::Paused),
+                Screen::Settings { from_pause: false } => self.set_screen(Screen::Title),
+                _ => self.set_screen(Screen::Playing),
+            },
+            Action::Quit => ctx.should_quit = true,
         }
     }
-}
-
-fn draw_hud(ctx: &egui::Context, h: &Hud) {
-    let p = ctx.layer_painter(egui::LayerId::background());
-    let r = ctx.screen_rect();
-    let font = |s: f32| egui::FontId::proportional(s);
-    let shadowed = |pos: egui::Pos2, al: egui::Align2, t: &str, s: f32, col: egui::Color32| {
-        p.text(pos + egui::vec2(2.0, 2.0), al, t, font(s), egui::Color32::from_black_alpha(200));
-        p.text(pos, al, t, font(s), col);
-    };
-    if let Some((title, tag, a)) = &h.title {
-        let al = (a * 255.0) as u8;
-        shadowed(r.center() - egui::vec2(0.0, 40.0), egui::Align2::CENTER_CENTER, title, 64.0, egui::Color32::from_rgba_unmultiplied(220, 230, 255, al));
-        shadowed(r.center() + egui::vec2(0.0, 20.0), egui::Align2::CENTER_CENTER, tag, 18.0, egui::Color32::from_rgba_unmultiplied(170, 190, 230, al));
-    }
-    if let Some(l) = &h.intro_line {
-        shadowed(egui::pos2(r.center().x, r.bottom() - 70.0), egui::Align2::CENTER_BOTTOM, l, 20.0, egui::Color32::from_rgb(200, 215, 240));
-    }
-    if let Some(c) = &h.caption {
-        shadowed(egui::pos2(r.center().x, r.bottom() - 48.0), egui::Align2::CENTER_BOTTOM, c, 22.0, egui::Color32::from_rgb(235, 235, 245));
-    }
-    if let Some(t) = &h.hint {
-        shadowed(egui::pos2(r.center().x, r.bottom() - 18.0), egui::Align2::CENTER_BOTTOM, t, 16.0, egui::Color32::from_rgb(255, 210, 150));
-    }
-    let s = format!("Night {}   Echoes {}/5", h.night + 1, h.echoes);
-    shadowed(egui::pos2(r.left() + 18.0, r.top() + 14.0), egui::Align2::LEFT_TOP, &s, 15.0, egui::Color32::from_rgb(170, 190, 225));
-    let _ = h.fade;
 }
 
 fn main() -> Result<()> {
@@ -773,3 +627,6 @@ fn main() -> Result<()> {
     let (w, h) = (1280, 720);
     App::run("Moonlit War", w, h, Moonlit::new())
 }
+
+#[allow(dead_code)]
+fn _unused(_: RailKey) {}

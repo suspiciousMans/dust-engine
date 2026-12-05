@@ -70,6 +70,16 @@ pub struct FarLandmark {
     pub name: &'static str,
 }
 
+/// A place where the war can be heard again.
+#[derive(Clone, Copy, Debug)]
+pub struct EchoSite {
+    pub pos: Vec3,
+    pub radius: f32,
+}
+
+/// Ghost slabs of the Lantern Wizard's path up to the raised blade tip.
+pub const LANTERN_SLABS: usize = 5;
+
 pub struct World {
     pub map: Heightmap,
     pub chunks: TerrainChunks,
@@ -78,7 +88,11 @@ pub struct World {
     pub props: Vec<Prop>,
     pub staring: Vec<Staring>,
     pub far: Vec<FarLandmark>,
-    pub echo_trigger: Vec3,
+    pub echoes: Vec<EchoSite>,
+    /// Where the raised ledge starts; the Wizard can light a path here.
+    pub ledge: Vec3,
+    /// Platforms that only exist once the lantern path is lit.
+    pub lantern_platforms: Vec<Aabb>,
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -196,9 +210,16 @@ impl World {
             props: Vec::new(),
             staring: Vec::new(),
             far: Vec::new(),
-            echo_trigger: SWORD + Vec3::new(104.0, 0.0, -20.0),
+            echoes: vec![
+                EchoSite { pos: SWORD + Vec3::new(104.0, 0.0, -19.0), radius: 11.0 },
+                EchoSite { pos: SWORD + Vec3::new(60.0, 5.0, 0.0), radius: 9.0 },
+                EchoSite { pos: SWORD + Vec3::new(160.0, 9.0, 0.0), radius: 8.0 },
+            ],
+            ledge: SWORD + Vec3::new(128.0, 5.0, 0.0),
+            lantern_platforms: Vec::new(),
         };
         w.build_sword();
+        w.build_lantern_slabs();
         w.build_camp();
         w.scatter();
         w.build_staring();
@@ -208,8 +229,14 @@ impl World {
 
     /// Highest surface under (x, z) that a walker standing at `y` can step onto.
     pub fn support(&self, x: f32, z: f32, y: f32) -> f32 {
+        self.support_with(x, z, y, false)
+    }
+
+    /// Like `support`, with the lantern path slabs counted when `lit`.
+    pub fn support_with(&self, x: f32, z: f32, y: f32, lit: bool) -> f32 {
         let mut h = self.map.height_at(x, z);
-        for p in &self.platforms {
+        let extra: &[Aabb] = if lit { &self.lantern_platforms } else { &[] };
+        for p in self.platforms.iter().chain(extra.iter()) {
             if x >= p.min.x && x <= p.max.x && z >= p.min.z && z <= p.max.z && p.max.y <= y + STEP_UP && p.max.y > h {
                 h = p.max.y;
             }
@@ -219,10 +246,18 @@ impl World {
 
     /// True if a walker at height `y` cannot occupy (x, z).
     pub fn blocked(&self, x: f32, z: f32, y: f32) -> bool {
+        self.blocked_with(x, z, y, false)
+    }
+
+    pub fn blocked_with(&self, x: f32, z: f32, y: f32, lit: bool) -> bool {
+        if x.abs() > HALF - 6.0 || z.abs() > HALF - 6.0 {
+            return true;
+        }
         if self.map.height_at(x, z) > y + STEP_UP * 1.6 {
             return true;
         }
-        for p in &self.platforms {
+        let extra: &[Aabb] = if lit { &self.lantern_platforms } else { &[] };
+        for p in self.platforms.iter().chain(extra.iter()) {
             if x >= p.min.x && x <= p.max.x && z >= p.min.z && z <= p.max.z && p.max.y > y + STEP_UP && p.min.y < y + 1.8 {
                 return true;
             }
@@ -252,17 +287,18 @@ impl World {
         for i in 0..6 {
             parts.push(part(Shape::Cylinder, Vec3::new(9.0 + i as f32 * 4.4, 4.0, 0.0), rot_z(90.0), Vec3::new(6.9, 0.9, 6.9), dark, 0.0));
         }
-        // Blade in tapering segments.
-        let segs = [(41.0, 121.0, 16.0), (121.0, 151.0, 12.5), (151.0, 168.0, 8.0)];
-        for (x0, x1, wd) in segs {
+        // Blade in tapering segments. The last stretch is a raised shard: the
+        // blade snapped long ago and the tip tilted up (top y = 9).
+        let segs = [(41.0, 121.0, 16.0, 5.0), (121.0, 140.0, 12.5, 5.0), (140.0, 168.0, 8.0, 9.0)];
+        for (x0, x1, wd, top) in segs {
             let len = x1 - x0;
-            parts.push(part(Shape::Cube, Vec3::new((x0 + x1) * 0.5, 2.5, 0.0), id, Vec3::new(len, 5.0, wd), steel, 0.0));
+            parts.push(part(Shape::Cube, Vec3::new((x0 + x1) * 0.5, top * 0.5, 0.0), id, Vec3::new(len, top, wd), steel, 0.0));
             self.platforms.push(Aabb {
                 min: a + Vec3::new(x0, 0.0, -wd * 0.5),
-                max: a + Vec3::new(x1, 5.0, wd * 0.5),
+                max: a + Vec3::new(x1, top, wd * 0.5),
             });
         }
-        parts.push(part(Shape::Cone, Vec3::new(175.0, 2.5, 0.0), rot_z(-90.0), Vec3::new(8.0, 14.0, 8.0), steel, 0.0));
+        parts.push(part(Shape::Cone, Vec3::new(175.0, 4.5, 0.0), rot_z(-90.0), Vec3::new(8.0, 14.0, 8.0), steel, 0.0));
         // Fuller groove and a few rust stains along the top.
         parts.push(part(Shape::Cube, Vec3::new(85.0, 5.05, 0.0), id, Vec3::new(80.0, 0.2, 3.0), dark, 0.0));
         parts.push(part(Shape::Cube, Vec3::new(130.0, 5.05, 2.0), id, Vec3::new(18.0, 0.2, 5.0), [0.30, 0.17, 0.12], 0.0));
@@ -273,16 +309,20 @@ impl World {
         self.platforms.push(Aabb { min: a + Vec3::new(6.0, 0.0, -3.0), max: a + Vec3::new(34.0, 7.0, 3.0) });
         // Pilgrim steps up the blade's north side, past the river.
         let mut steps = Vec::new();
-        for k in 1..=4 {
-            let depth = 1.7 * (5 - k) as f32;
+        // Six risers of 5/6 each: every step is within STEP_UP, and the top
+        // one meets the blade's surface exactly.
+        const RISERS: usize = 6;
+        for k in 1..=RISERS {
+            let rise = 5.0 * k as f32 / RISERS as f32;
+            let depth = 1.7 * (RISERS + 1 - k) as f32;
             let (x0, x1) = (a.x + 106.0, a.x + 114.0);
             let (z0, z1) = (a.z - 8.0 - depth, a.z - 8.0);
-            self.platforms.push(Aabb { min: Vec3::new(x0, 0.0, z0), max: Vec3::new(x1, k as f32, z1) });
+            self.platforms.push(Aabb { min: Vec3::new(x0, 0.0, z0), max: Vec3::new(x1, rise, z1) });
             steps.push(part(
                 Shape::Cube,
-                Vec3::new((x0 + x1) * 0.5 - a.x, k as f32 * 0.5, (z0 + z1) * 0.5 - a.z),
+                Vec3::new((x0 + x1) * 0.5 - a.x, rise * 0.5, (z0 + z1) * 0.5 - a.z),
                 id,
-                Vec3::new(x1 - x0, k as f32, z1 - z0),
+                Vec3::new(x1 - x0, rise, z1 - z0),
                 [0.27, 0.29, 0.31],
                 0.0,
             ));
@@ -290,6 +330,24 @@ impl World {
         // Lanterns of the pilgrims on the steps: tiny warm points.
         steps.push(part(Shape::Sphere, Vec3::new(104.0, 1.6, -13.0), id, Vec3::splat(0.5), [1.0, 0.65, 0.3], 2.6));
         self.props.push(Prop { pos: a, parts: steps, cull: 260.0 });
+    }
+
+    fn build_lantern_slabs(&mut self) {
+        // Five slabs climbing from the blade (y 5) to the shard (y 9), 0.8 apart.
+        for k in 0..LANTERN_SLABS {
+            let x0 = SWORD.x + 128.0 + k as f32 * 2.4;
+            self.lantern_platforms.push(Aabb {
+                min: Vec3::new(x0, 0.0, SWORD.z - 3.0),
+                max: Vec3::new(x0 + 2.4, 5.8 + k as f32 * 0.8, SWORD.z + 3.0),
+            });
+        }
+    }
+
+    /// Top surface of lantern slab `k` and its center, for drawing.
+    pub fn lantern_slab(&self, k: usize) -> (Vec3, Vec3) {
+        let b = &self.lantern_platforms[k];
+        let c = (b.min + b.max) * 0.5;
+        (Vec3::new(c.x, b.max.y - 0.2, c.z), Vec3::new(b.max.x - b.min.x, 0.4, b.max.z - b.min.z))
     }
 
     fn build_camp(&mut self) {
