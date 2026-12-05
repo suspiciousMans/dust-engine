@@ -124,14 +124,95 @@ pub fn synth_echo(secs: f32) -> Vec<f32> {
     out
 }
 
+/// A footstep: a short low thump (soft ground) or a bright ring (steel).
+pub fn synth_step(metal: bool, variant: u32) -> Vec<f32> {
+    let n = len(if metal { 0.22 } else { 0.11 });
+    let mut rng = Rng(0xA5A5_0001 ^ variant.wrapping_mul(2654435761));
+    let mut noise: Vec<f32> = (0..n).map(|_| rng.next()).collect();
+    let mut y = 0.0;
+    let k = if metal { 0.5 } else { 0.07 + 0.02 * (variant % 3) as f32 };
+    for s in noise.iter_mut() {
+        y += (*s - y) * k;
+        *s = y;
+    }
+    let ring = 1100.0 + 140.0 * (variant % 4) as f32;
+    let mut out: Vec<f32> = noise
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let t = i as f32 / RATE as f32;
+            let env = (-t * if metal { 22.0 } else { 38.0 }).exp();
+            let body = if metal { (std::f32::consts::TAU * ring * t).sin() * 0.5 } else { (std::f32::consts::TAU * 70.0 * t).sin() * 0.6 };
+            (v * 1.8 + body) * env
+        })
+        .collect();
+    normalize(&mut out, if metal { 0.35 } else { 0.4 });
+    out
+}
+
+/// A rising chime for the lantern path.
+pub fn synth_chime() -> Vec<f32> {
+    let n = len(1.6);
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let env = (-t * 2.6).exp() * (t * 60.0).min(1.0);
+            let mut v = 0.0;
+            for (j, f) in [440.0f32, 660.0, 880.0, 1320.0].iter().enumerate() {
+                let on = ((t - j as f32 * 0.18) * 30.0).clamp(0.0, 1.0);
+                v += (std::f32::consts::TAU * f * t).sin() * on * (0.5 / (j as f32 + 1.0));
+            }
+            v * env
+        })
+        .collect();
+    normalize(&mut out, 0.4);
+    out
+}
+
+/// A soft glassy tick for menu/choice movement (`deep` = the confirm tone).
+pub fn synth_blip(deep: bool) -> Vec<f32> {
+    let n = len(0.35);
+    let f0 = if deep { 330.0f32 } else { 660.0 };
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let env = (-t * 16.0).exp() * (t * 400.0).min(1.0);
+            ((std::f32::consts::TAU * f0 * t).sin() + 0.35 * (std::f32::consts::TAU * f0 * 2.0 * t).sin()) * env
+        })
+        .collect();
+    normalize(&mut out, 0.22);
+    out
+}
+
+/// A low swell as an echo begins.
+pub fn synth_swell() -> Vec<f32> {
+    let n = len(3.0);
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let env = (t / 1.2).min(1.0) * (-(t - 1.2).max(0.0) * 1.1).exp();
+            ((std::f32::consts::TAU * 55.0 * t).sin() + 0.5 * (std::f32::consts::TAU * 82.5 * t).sin() + 0.2 * (std::f32::consts::TAU * 330.0 * t).sin()) * env
+        })
+        .collect();
+    normalize(&mut out, 0.5);
+    out
+}
+
 pub struct Audio {
     engine: Option<AudioContext>,
+    steps: Vec<Vec<f32>>,
+    metal: Vec<Vec<f32>>,
+    chime: Vec<f32>,
+    swell: Vec<f32>,
+    blip: Vec<f32>,
+    choice: Vec<f32>,
+    count: usize,
 }
 
 impl Audio {
     pub fn new() -> Self {
         if std::env::var_os("MOONLIT_SHOTS").is_some() || std::env::var_os("MOONLIT_MUTE").is_some() {
-            return Self { engine: None };
+            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0 };
         }
         let engine = match AudioContext::new() {
             Ok(mut e) => {
@@ -146,7 +227,11 @@ impl Audio {
                 None
             }
         };
-        Self { engine }
+        let steps = if engine.is_some() { (0..6).map(|v| synth_step(false, v)).collect() } else { Vec::new() };
+        let metal = if engine.is_some() { (0..4).map(|v| synth_step(true, v)).collect() } else { Vec::new() };
+        let (chime, swell) = if engine.is_some() { (synth_chime(), synth_swell()) } else { (Vec::new(), Vec::new()) };
+        let (blip, choice) = if engine.is_some() { (synth_blip(false), synth_blip(true)) } else { (Vec::new(), Vec::new()) };
+        Self { engine, steps, metal, chime, swell, blip, choice, count: 0 }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -156,7 +241,23 @@ impl Audio {
         }
     }
 
-    pub fn on_event(&mut self, _e: Event) {}
+    pub fn on_event(&mut self, e: Event) {
+        let Some(eng) = self.engine.as_ref() else { return };
+        self.count += 1;
+        match e {
+            Event::Footstep { metal } => {
+                let bank = if metal { &self.metal } else { &self.steps };
+                if let Some(s) = bank.get(self.count % bank.len().max(1)) {
+                    eng.play_samples(s, RATE);
+                }
+            }
+            Event::PathLit => eng.play_samples(&self.chime, RATE),
+            Event::Blip => eng.play_samples(&self.blip, RATE),
+            Event::Choice | Event::SceneStart => eng.play_samples(&self.choice, RATE),
+            Event::EchoStart(_) | Event::EndingStart => eng.play_samples(&self.swell, RATE),
+            _ => {}
+        }
+    }
 
     pub fn update(&mut self, _dt: f32, screen: Screen, sim: &Sim, echo: f32) {
         let Some(e) = self.engine.as_mut() else { return };
@@ -180,6 +281,21 @@ mod tests {
     fn clean(v: &[f32]) {
         assert!(v.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
         assert!(v.iter().any(|s| s.abs() > 0.05), "silent buffer");
+    }
+
+    #[test]
+    fn effects_are_valid() {
+        for m in [false, true] {
+            for v in 0..6 {
+                clean(&synth_step(m, v));
+            }
+        }
+        clean(&synth_chime());
+        clean(&synth_swell());
+        clean(&synth_blip(false));
+        clean(&synth_blip(true));
+        // Variants differ, so steps do not machine-gun.
+        assert_ne!(synth_step(false, 0), synth_step(false, 1));
     }
 
     #[test]

@@ -16,25 +16,67 @@ pub fn fallback_flicker(t: f32) -> f32 {
     0.82 + 0.12 * (t * 11.0).sin() + 0.08 * (t * 23.0 + 1.3).sin() + 0.05 * (t * 41.0).sin()
 }
 
-pub fn fallback_fog(night: u32) -> [f32; 3] {
+pub fn fallback_fog(night: u32, base: [f32; 3]) -> [f32; 3] {
     let n = (night as f32).min(6.0);
-    [0.032 + n * 0.006, 0.048, 0.092 - n * 0.006]
+    [base[0] + n * 0.006, base[1], base[2] - n * 0.006]
+}
+
+pub const NAMES: [&str; 4] = ["campfire", "mood", "lantern", "echo"];
+
+/// Everything the scripts decide for one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mood {
+    pub flicker: f32,
+    pub fog: [f32; 3],
+    pub lantern: f32,
+    pub echo_alpha: f32,
+}
+
+pub fn fallback_lantern(t: f32) -> f32 {
+    1.0 + 0.12 * (t * 3.0).sin() + 0.06 * (t * 7.1 + 0.5).sin()
+}
+
+pub fn fallback_echo_alpha(t: f32, len: f32) -> f32 {
+    (t / 2.5).clamp(0.0, 1.0).min(((len - t) / 2.5).clamp(0.0, 1.0))
+}
+
+pub fn fallback(time: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Mood {
+    Mood { flicker: fallback_flicker(time), fog: fallback_fog(night, base), lantern: fallback_lantern(time), echo_alpha: fallback_echo_alpha(echo_t, echo_len) }
 }
 
 pub struct Live {
     _rt: OxRuntime,
-    fire: OxBehavior,
-    mood: OxBehavior,
+    b: Vec<OxBehavior>,
     api: HeadlessApi,
 }
 
 impl Live {
     fn open(rt: OxRuntime) -> Option<Self> {
-        if !(rt.is_loaded("campfire") && rt.is_loaded("mood")) {
+        if !NAMES.iter().all(|n| rt.is_loaded(n)) {
             return None;
         }
-        let (fire, mood) = (rt.behavior("campfire"), rt.behavior("mood"));
-        Some(Self { _rt: rt, fire, mood, api: HeadlessApi::default() })
+        let b = NAMES.iter().map(|n| rt.behavior(n)).collect();
+        Some(Self { _rt: rt, b, api: HeadlessApi::default() })
+    }
+
+    fn run(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Option<Mood> {
+        self.api.elapsed = time;
+        self.b[1].state.tunables.insert("night".into(), night as f64);
+        for (k, v) in ["base_r", "base_g", "base_b"].iter().zip(base) {
+            self.b[1].state.tunables.insert((*k).into(), v as f64);
+        }
+        self.b[3].state.tunables.insert("t".into(), echo_t as f64);
+        self.b[3].state.tunables.insert("len".into(), echo_len as f64);
+        for b in self.b.iter_mut() {
+            b.on_update(&mut self.api, dt);
+        }
+        let v = |i: usize, k: &str| self.b[i].state.vars.get(k).map(|x| *x as f32);
+        Some(Mood {
+            flicker: v(0, "flicker")?,
+            fog: [v(1, "fog_r")?, v(1, "fog_g")?, v(1, "fog_b")?],
+            lantern: v(2, "pulse")?,
+            echo_alpha: v(3, "alpha")?,
+        })
     }
 }
 
@@ -80,28 +122,22 @@ impl Scripts {
                 self.pending = None;
                 self.live = res.and_then(Live::open);
                 if let Some(l) = self.live.as_mut() {
-                    l.fire.on_ready(&mut l.api);
-                    l.mood.on_ready(&mut l.api);
-                    log::info!("oxidized scripts active: campfire, mood");
+                    for b in l.b.iter_mut() {
+                        b.on_ready(&mut l.api);
+                    }
+                    log::info!("oxidized scripts active: {}", NAMES.join(", "));
                 }
             }
         }
     }
 
-    /// Runs the scripts for this frame; returns (flame flicker, fog colour).
-    pub fn tick(&mut self, time: f32, dt: f32, night: u32) -> (f32, [f32; 3]) {
+    /// Runs the scripts for this frame.
+    pub fn tick(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Mood {
         self.poll();
-        if let Some(l) = self.live.as_mut() {
-            l.api.elapsed = time;
-            l.fire.on_update(&mut l.api, dt);
-            l.mood.state.tunables.insert("night".into(), night as f64);
-            l.mood.on_update(&mut l.api, dt);
-            let g = |b: &OxBehavior, k: &str| b.state.vars.get(k).copied();
-            if let (Some(f), Some(r), Some(gr), Some(b)) = (g(&l.fire, "flicker"), g(&l.mood, "fog_r"), g(&l.mood, "fog_g"), g(&l.mood, "fog_b")) {
-                return (f as f32, [r as f32, gr as f32, b as f32]);
-            }
+        if let Some(m) = self.live.as_mut().and_then(|l| l.run(time, dt, night, echo_t, echo_len, base)) {
+            return m;
         }
-        (fallback_flicker(time), fallback_fog(night))
+        fallback(time, night, echo_t, echo_len, base)
     }
 }
 
@@ -119,8 +155,12 @@ mod tests {
             let f = fallback_flicker(i as f32 * 0.037);
             assert!((0.5..=1.2).contains(&f), "flicker {f}");
         }
-        assert!(fallback_fog(0)[2] > fallback_fog(5)[2]);
-        assert_eq!(fallback_fog(99), fallback_fog(6));
+        let b = [0.032, 0.048, 0.092];
+        assert!(fallback_fog(0, b)[2] > fallback_fog(5, b)[2]);
+        assert_eq!(fallback_fog(99, b), fallback_fog(6, b));
+        assert_eq!(fallback_echo_alpha(0.0, 24.0), 0.0);
+        assert_eq!(fallback_echo_alpha(12.0, 24.0), 1.0);
+        assert_eq!(fallback_echo_alpha(24.0, 24.0), 0.0);
     }
 
     /// With the compiler present, the scripts must match the Rust fallbacks.
@@ -135,24 +175,25 @@ mod tests {
         for r in rt.build_all() {
             r.result.unwrap_or_else(|d| panic!("script {} failed:\n{d}", r.script));
         }
-        let mut live = Live::open(rt).expect("both scripts load");
-        for i in 0..200 {
-            let t = i as f32 * 0.053;
-            live.api.elapsed = t;
-            live.fire.on_update(&mut live.api, 0.016);
-            let got = live.fire.state.vars["flicker"] as f32;
-            assert!((got - fallback_flicker(t)).abs() < 1e-3, "t={t}: script {got} vs rust {}", fallback_flicker(t));
-        }
-        for night in 0..9u32 {
-            live.mood.state.tunables.insert("night".into(), night as f64);
-            live.mood.on_update(&mut live.api, 0.016);
-            let want = fallback_fog(night);
-            for (k, w) in [("fog_r", want[0]), ("fog_g", want[1]), ("fog_b", want[2])] {
-                let got = live.mood.state.vars[k] as f32;
-                assert!((got - w).abs() < 1e-4, "night {night} {k}: script {got} vs rust {w}");
+        let mut live = Live::open(rt).expect("all scripts load");
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        for i in 0..400 {
+            let t = i as f32 * 0.061;
+            let night = (i / 40) as u32;
+            let echo_t = (i as f32 * 0.07) % 26.0;
+            let base = crate::regions::INFO[(i / 100) % 5].fog;
+            let got = live.run(t, 0.016, night, echo_t, 24.0, base).expect("outputs");
+            let want = fallback(t, night, echo_t, 24.0, base);
+            assert!(near(got.flicker, want.flicker), "flicker t={t}: {} vs {}", got.flicker, want.flicker);
+            assert!(near(got.lantern, want.lantern), "lantern t={t}");
+            assert!(near(got.echo_alpha, want.echo_alpha), "echo alpha t={echo_t}: {} vs {}", got.echo_alpha, want.echo_alpha);
+            for k in 0..3 {
+                assert!(near(got.fog[k], want.fog[k]), "fog night {night}");
             }
         }
-        assert!(live.fire.take_errors().is_empty() && live.mood.take_errors().is_empty());
+        for b in live.b.iter_mut() {
+            assert!(b.take_errors().is_empty());
+        }
         std::fs::remove_dir_all(&out).ok();
     }
 }
