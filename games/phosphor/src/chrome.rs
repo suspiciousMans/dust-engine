@@ -167,40 +167,6 @@ pub fn log_box(c: &mut PixelCanvas, log: &Log, time: f32) {
     }
 }
 
-/// A dead console tab: static and a blinking notice.
-pub fn offline(c: &mut PixelCanvas, tab: Tab, time: f32, seed: u32) {
-    let r = CONTENT;
-    kit::panel(c, r, tab.label(), false);
-    let mut s = seed
-        .wrapping_mul(2654435761)
-        .wrapping_add((time * 24.0) as u32 * 40503)
-        | 1;
-    for yy in 2..r.h - 2 {
-        for xx in 2..r.w - 2 {
-            s ^= s << 13;
-            s ^= s >> 17;
-            s ^= s << 5;
-            if s % 29 == 0 {
-                c.set(r.x + xx, r.y + yy, if s % 5 == 0 { MID } else { DIM });
-            }
-        }
-    }
-    let box_r = Rect::new(r.x + r.w / 2 - 56, r.y + r.h / 2 - 12, 112, 24);
-    c.fill_rect(box_r.x, box_r.y, box_r.w, box_r.h, BLACK);
-    c.rect(box_r.x, box_r.y, box_r.w, box_r.h, MID);
-    c.text_centered(
-        box_r.x + 56,
-        box_r.y + 5,
-        &format!("{} OFFLINE", tab.label()),
-        if (time * 1.5) as i32 % 2 == 0 {
-            BRIGHT
-        } else {
-            MID
-        },
-    );
-    c.text_centered(box_r.x + 56, box_r.y + 14, "NO SIGNAL", DIM);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

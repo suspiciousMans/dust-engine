@@ -21,6 +21,7 @@ pub enum Phase {
         sel: usize,
     },
     Boot(f32),
+    Help,
     Shift(Box<Shift>),
     Report(Box<Report>),
     End {
@@ -44,6 +45,8 @@ pub struct Game {
     pub bot: Option<&'static str>,
     /// Screenshot aid: hold the dish just off its target.
     pub tune_demo: bool,
+    /// Where `story/story.ron` is read from, for F5 reloads.
+    pub story_root: Option<PathBuf>,
 }
 
 /// What the renderer should do to the CRT this frame.
@@ -71,6 +74,7 @@ impl Game {
             autoplay: false,
             bot: None,
             tune_demo: false,
+            story_root: None,
         }
     }
 
@@ -111,7 +115,7 @@ impl Game {
                 tension: s.tension,
                 glitch: (s.glitch / 0.6).min(1.0),
             },
-            Phase::Title { .. } | Phase::Boot(_) => Fx::default(),
+            Phase::Title { .. } | Phase::Boot(_) | Phase::Help => Fx::default(),
             _ => Fx {
                 tension: 0.15,
                 glitch: 0.0,
@@ -122,6 +126,12 @@ impl Game {
     pub fn update(&mut self, dt: f32, input: &Input) -> Vec<Sfx> {
         self.time += dt;
         let mut sfx = Vec::new();
+        if input.pressed(Key::F5) {
+            if let Some(root) = &self.story_root {
+                self.story = Story::load(root);
+                log::info!("story reloaded");
+            }
+        }
         let story = &self.story;
         let mut next: Option<Phase> = None;
         match &mut self.phase {
@@ -156,8 +166,19 @@ impl Game {
                             self.save = Save::default();
                             next = Some(Phase::Boot(0.0));
                         }
+                        "CONTROLS" => next = Some(Phase::Help),
                         _ => self.quit = true,
                     }
+                }
+            }
+            Phase::Help => {
+                if input.pressed(Key::Enter)
+                    || input.pressed(Key::Esc)
+                    || input.pressed(Key::Space)
+                    || input.click
+                {
+                    sfx.push(Sfx::Confirm);
+                    next = Some(Phase::Title { sel: 0 });
                 }
             }
             Phase::Boot(t) => {
@@ -272,6 +293,7 @@ impl Game {
                     pause_menu(c, sel);
                 }
             }
+            Phase::Help => crate::help::draw(c, self.time),
             Phase::Report(r) => r.render(c, story),
             Phase::End { ending, save, time } => end_screen(c, story, *ending, save, *time),
         }
@@ -427,8 +449,21 @@ mod tests {
     fn quit_item_quits() {
         let (mut g, _) = game("quit");
         step(&mut g, &[Key::Down]);
+        step(&mut g, &[Key::Down]);
         step(&mut g, &[Key::Enter]);
         assert!(g.quit);
+    }
+
+    #[test]
+    fn controls_screen_opens_and_returns_to_the_title() {
+        let (mut g, _) = game("help");
+        step(&mut g, &[Key::Down]);
+        step(&mut g, &[Key::Enter]);
+        assert!(matches!(g.phase, Phase::Help));
+        let mut c = PixelCanvas::new(320, 200);
+        g.render(&mut c);
+        step(&mut g, &[Key::Enter]);
+        assert!(matches!(g.phase, Phase::Title { .. }));
     }
 
     #[test]

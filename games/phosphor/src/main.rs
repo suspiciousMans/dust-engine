@@ -5,6 +5,7 @@ mod chrome;
 mod comms;
 mod desk;
 mod game;
+mod help;
 mod input;
 mod kit;
 mod nav;
@@ -137,6 +138,7 @@ fn map_key(k: Keycode) -> Option<Key> {
         Keycode::F2 => Key::F2,
         Keycode::F3 => Key::F3,
         Keycode::F4 => Key::F4,
+        Keycode::F5 => Key::F5,
         Keycode::Num1 | Keycode::Kp1 => Key::N1,
         Keycode::Num2 | Keycode::Kp2 => Key::N2,
         Keycode::Num3 | Keycode::Kp3 => Key::N3,
@@ -151,7 +153,7 @@ fn map_key(k: Keycode) -> Option<Key> {
     })
 }
 
-const ALL_KEYS: [Keycode; 36] = [
+const ALL_KEYS: [Keycode; 37] = [
     Keycode::Up,
     Keycode::Down,
     Keycode::Left,
@@ -170,6 +172,7 @@ const ALL_KEYS: [Keycode; 36] = [
     Keycode::F2,
     Keycode::F3,
     Keycode::F4,
+    Keycode::F5,
     Keycode::Num1,
     Keycode::Num2,
     Keycode::Num3,
@@ -231,6 +234,7 @@ impl App2 {
         match phase.as_str() {
             "title" => self.game.phase = Phase::Title { sel: 0 },
             "boot" => self.game.phase = Phase::Boot(0.0),
+            "help" => self.game.phase = Phase::Help,
             _ => {}
         }
     }
@@ -325,6 +329,7 @@ fn main() -> anyhow::Result<()> {
         game.bot = Some("final_sing");
     }
     game.tune_demo = opts.tune;
+    game.story_root = Some(root.clone());
     if let (Some(n), true) = (opts.night, opts.ff) {
         game.fast_forward(n, "final_sing");
     }
