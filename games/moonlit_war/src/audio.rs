@@ -374,7 +374,7 @@ impl Audio {
             Event::Choice | Event::SceneStart => eng.play_samples(&self.choice, RATE),
             Event::Swapped | Event::Joined | Event::Scamper => eng.play_samples(&self.blip, RATE),
             Event::Shuffled => eng.play_samples(&self.swell, RATE),
-            Event::Brace => eng.play_samples(&self.chime, RATE),
+            Event::Brace | Event::VaultOpened => eng.play_samples(&self.chime, RATE),
             Event::EchoStart(_) | Event::EndingStart => eng.play_samples(&self.swell, RATE),
             _ => {}
         }

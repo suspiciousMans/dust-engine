@@ -393,6 +393,19 @@ impl Tour {
                     c.skill.active = 4.0;
                 }
             } },
+            Shot { name: "74_vault_sealed", settle: 40, setup: |g| {
+                place_r(g, 0, (-54.0, -66.0), 3.14, 0.14, 8.0, 1);
+                let c = g.sim.world.vaults[0].center;
+                g.sim.vaults_open = 0;
+                free(g, [c.x + 4.0, c.y + 11.0, c.z + 24.0], [c.x, c.y + 1.5, c.z + 4.0]);
+            } },
+            Shot { name: "75_vault_open", settle: 60, setup: |g| {
+                place_r(g, 0, (-54.0, -66.0), 3.14, 0.14, 8.0, 1);
+                let c = g.sim.world.vaults[0].center;
+                g.sim.vaults_open = 1;
+                g.sim.sync_vaults();
+                free(g, [c.x + 3.0, c.y + 9.0, c.z + 18.0], [c.x, c.y + 1.0, c.z + 2.0]);
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

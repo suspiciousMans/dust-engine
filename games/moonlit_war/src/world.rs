@@ -66,6 +66,21 @@ pub struct Aabb {
     pub max: Vec3,
 }
 
+/// A sealed stone house that opens when both of its rune plates are held at once.
+pub struct Vault {
+    /// Floor centre of the house (door on +Z).
+    pub center: Vec3,
+    pub plates: [Vec3; 2],
+    /// How close counts as standing on a plate.
+    pub radius: f32,
+    /// The door slab while it is shut.
+    pub door: Aabb,
+    /// 0 shut, 1 open (the slab has sunk into the ground).
+    pub open: f32,
+    /// Seconds each plate stays lit after someone steps off it.
+    pub hold: [f32; 2],
+}
+
 pub struct Obstacle {
     pub x: f32,
     pub z: f32,
@@ -138,6 +153,7 @@ pub struct World {
     pub river: bool,
     /// Street lamps, braziers and lanterns: they light the ground nearby.
     pub lamps: Vec<Lamp>,
+    pub vaults: Vec<Vault>,
 }
 
 pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -248,9 +264,11 @@ impl World {
             fall_y: -60.0,
             river: region == 0,
             lamps: Vec::new(),
+            vaults: Vec::new(),
         };
         crate::regions::build(&mut w);
         crate::dressing::build(&mut w);
+        w.build_vault();
         w.build_camp();
         w.scatter();
         w.build_staring();
@@ -312,10 +330,32 @@ impl World {
                 return true;
             }
         }
+        if self.vaults.iter().any(|v| v.open < 0.85 && x >= v.door.min.x && x <= v.door.max.x && z >= v.door.min.z && z <= v.door.max.z) {
+            return true;
+        }
         self.obstacles.iter().any(|o| {
             let (dx, dz) = (x - o.x, z - o.z);
             dx * dx + dz * dz < o.r * o.r
         })
+    }
+
+    /// The region's sealed house: stone walls, a sunken door, two rune plates out front.
+    fn build_vault(&mut self) {
+        let (cx, cz) = crate::notes::VAULTS[self.region.min(4)];
+        let h = self.map.height_at(cx, cz);
+        let c = Vec3::new(cx, h, cz);
+        let wall = |x0: f32, x1: f32, z0: f32, z1: f32| Aabb { min: Vec3::new(cx + x0, h - 3.0, cz + z0), max: Vec3::new(cx + x1, h + 5.4, cz + z1) };
+        self.platforms.push(wall(-5.1, 5.1, -5.1, -3.9));
+        self.platforms.push(wall(-5.1, -3.9, -5.1, 5.1));
+        self.platforms.push(wall(3.9, 5.1, -5.1, 5.1));
+        self.platforms.push(wall(-5.1, -1.5, 3.9, 5.1));
+        self.platforms.push(wall(1.5, 5.1, 3.9, 5.1));
+        let p0 = Vec3::new(cx - 6.8, self.map.height_at(cx - 6.8, cz + 9.0), cz + 9.0);
+        let p1 = Vec3::new(cx + 6.8, self.map.height_at(cx + 6.8, cz + 9.0), cz + 9.0);
+        self.vaults.push(Vault { center: c, plates: [p0, p1], radius: 2.1, door: wall(-1.6, 1.6, 3.9, 5.1), open: 0.0, hold: [0.0; 2] });
+        self.props.push(Prop { pos: c, parts: vec![part(Shape::Model(Model::VaultHouse), Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, [1.0; 3], 0.0)], cull: 320.0 });
+        // A cold blue light over the door so it can be seen from afar.
+        self.lamps.push(Lamp { pos: c + Vec3::new(0.0, 5.6, 6.0), color: [0.45, 0.62, 1.0], radius: 22.0, floor: -99.0, pool: true });
     }
 
     pub(crate) fn build_sword(&mut self) {
@@ -406,6 +446,12 @@ impl World {
             }
             if crate::regions::keep_clear(self.region, x, z) {
                 continue;
+            }
+            {
+                let (vx, vz) = crate::notes::VAULTS[self.region.min(4)];
+                if (x - vx).abs() < 14.0 && z > vz - 9.0 && z < vz + 17.0 {
+                    continue;
+                }
             }
             if rng.next() < 0.5 && trees < 260 {
                 let (parts, r) = dead_tree(&mut rng);

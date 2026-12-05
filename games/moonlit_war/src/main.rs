@@ -492,6 +492,7 @@ impl Moonlit {
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
                 Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare | Event::Brace | Event::Scamper => {}
+                Event::VaultOpened => self.set_banner("", "A seal gives way", 4.0),
                 Event::Swapped => {
                     let k = self.sim.kind_of(0);
                     self.set_banner("Now playing", k.name(), 2.5);
