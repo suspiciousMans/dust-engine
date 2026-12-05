@@ -7,14 +7,27 @@ use crate::world::{Part, World};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
+    Walker,
     Wizard,
     Brannoc,
     Wren,
     Hollow,
 }
 
+/// A character's special move: how long until it can be used again, and how long it still lasts.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Skill {
+    pub cd: f32,
+    pub active: f32,
+}
+
 pub struct Companion {
     pub kind: Kind,
+    /// The player slot steering this character (None = it follows the leader).
+    pub human: Option<usize>,
+    pub vy: f32,
+    pub stride: f32,
+    pub skill: Skill,
     pub pos: Vec3,
     pub yaw: f32,
     pub moving: bool,
@@ -26,7 +39,7 @@ pub struct Companion {
 
 impl Companion {
     pub fn new(kind: Kind, pos: Vec3, slot_gap: f32, lateral: f32) -> Self {
-        Self { kind, pos, yaw: 0.0, moving: false, slot_gap, lateral }
+        Self { kind, human: None, vy: 0.0, stride: 0.0, skill: Skill::default(), pos, yaw: 0.0, moving: false, slot_gap, lateral }
     }
 
     pub fn update(&mut self, world: &World, trail: &PartyTrail, dt: f32, tune: &FollowTuning, formation: Option<Vec3>) {
@@ -55,11 +68,19 @@ impl Companion {
 
     /// Local-space parts for this frame (`t` = seconds, drives idle/walk swing).
     pub fn parts(&self, t: f32) -> Vec<Part> {
-        let stride = t * 9.0 + self.slot_gap;
-        match self.kind {
-            Kind::Wizard => crate::cast::wizard(t, self.moving, self.slot_gap),
-            Kind::Brannoc => crate::cast::brannoc(stride, self.moving, t),
-            Kind::Wren => crate::cast::wren(stride, self.moving, t),
+        let stride = if self.human.is_some() { self.stride } else { t * 9.0 + self.slot_gap };
+        parts_for(self.kind, stride, self.moving, t, self.slot_gap)
+    }
+}
+
+/// Posed parts for any character (the leader's body can be any of them).
+pub fn parts_for(kind: Kind, stride: f32, moving: bool, t: f32, gap: f32) -> Vec<Part> {
+    {
+        match kind {
+            Kind::Walker => crate::cast::walker(stride, moving, t),
+            Kind::Wizard => crate::cast::wizard(t, moving, gap),
+            Kind::Brannoc => crate::cast::brannoc(stride, moving, t),
+            Kind::Wren => crate::cast::wren(stride, moving, t),
             Kind::Hollow => {
                 let mut p = crate::cast::hollow(t);
                 let lift = 0.5 + (t * 1.1).sin() * 0.25;
@@ -70,7 +91,9 @@ impl Companion {
             }
         }
     }
+}
 
+impl Companion {
     /// World position of this companion's carried light, if any.
     pub fn light(&self) -> Option<Vec3> {
         (self.kind == Kind::Wizard).then(|| self.pos + Quat::from_rotation_y(self.yaw) * crate::cast::WIZARD_LANTERN)

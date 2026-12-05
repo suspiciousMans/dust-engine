@@ -130,6 +130,11 @@ impl Scene {
                 l.push((p, 18.0, [0.95 * k, 0.62 * k, 0.3 * k]));
             }
         }
+        // The Wizard's lantern when a player (or the leader's body) carries it.
+        if sim.kind_of(0) == crate::party::Kind::Wizard {
+            let k = self.mood.lantern;
+            l.push((sim.player.pos + Quat::from_rotation_y(sim.player.yaw) * crate::cast::WIZARD_LANTERN, 18.0, [0.95 * k, 0.62 * k, 0.3 * k]));
+        }
         // Pilgrim lantern on the Riverblade steps.
         l.push((SWORD + Vec3::new(104.0, 2.4, -13.0), 14.0, [0.9, 0.55, 0.25]));
         if let Some((index, _)) = echo_clock(sim) {
@@ -153,7 +158,7 @@ impl Scene {
         // The lantern flare.
         if sim.flare_t > 0.0 {
             l.truncate(11);
-            l.push((sim.player.pos + Vec3::new(0.0, 2.5, 0.0), 55.0, [0.95 * sim.flare_t, 0.82 * sim.flare_t, 0.55 * sim.flare_t]));
+            l.push((sim.flare_at + Vec3::new(0.0, 2.5, 0.0), sim.flare_r, [0.95 * sim.flare_t, 0.82 * sim.flare_t, 0.55 * sim.flare_t]));
         }
         // The gate's pale doorway.
         if sim.gate_open {
@@ -357,7 +362,7 @@ impl Scene {
         }
         g.set_blend(gl, false);
         g.set_fog_cap(gl, 1.0);
-        let pp = crate::cast::walker(sim.player.stride, sim.player.moving, anim_time);
+        let pp = crate::party::parts_for(sim.kind_of(0), sim.player.stride, sim.player.moving, anim_time, 0.0);
         let ground = |p: Vec3| sim.world.support_with(p.x, p.z, p.y + 0.6, sim.unlocked);
         self.cast_shadow(gl, ground(sim.player.pos), &(Mat4::from_translation(sim.player.pos) * Mat4::from_rotation_y(sim.player.yaw)), &pp);
         for c in &sim.party {
@@ -372,6 +377,20 @@ impl Scene {
         for c in &sim.party {
             let base = Mat4::from_translation(c.pos) * Mat4::from_rotation_y(c.yaw);
             draw_parts(gl, g, &base, &c.parts(anim_time), 1.0, 0.0);
+        }
+        // A raised shield: a standing disc of pale light in front of Brannoc and a ring on the ground.
+        let shields = sim.shields();
+        if !shields.is_empty() {
+            g.set_blend(gl, true);
+            for (pos, yaw) in shields {
+                let pulse = 0.8 + 0.2 * (anim_time * 5.0).sin();
+                let base = Mat4::from_translation(pos) * Mat4::from_rotation_y(yaw);
+                let disc = crate::world::part(Shape::Model(Model::ShieldBoss), Vec3::new(0.0, 1.5, -1.5), Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), Vec3::splat(0.1), [0.55, 0.78, 1.0], 1.2);
+                draw_parts_vc(gl, g, &base, &[disc], 0.55 * pulse, 0.6, 0.0);
+                let ring = crate::world::part(Shape::Cylinder, Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Vec3::new(16.0, 0.05, 16.0), [0.5, 0.75, 1.0], 1.0);
+                draw_parts_vc(gl, g, &Mat4::from_translation(pos), &[ring], 0.16 * pulse, 0.4, 0.0);
+            }
+            g.set_blend(gl, false);
         }
     }
 

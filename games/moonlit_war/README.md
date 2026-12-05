@@ -11,7 +11,20 @@ MOONLIT_SHOTS=out/ xvfb-run -a ./target/debug/moonlit_war   # screenshot tour of
 
 Controls: WASD move, mouse look, Shift run, E rest at the fire / read found objects, Q light the lantern path (on the ledge),
 F flare the lantern (drives watchers back), J journal, M map, Esc pause.
-Controller (auto-detected, hints switch to button names): left stick move, right stick look, RT or L3 run, A interact / confirm, X light the path, RB flare, Y journal, Back map, Start pause, B back, d-pad menus. Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
+Controller (auto-detected, hints switch to button names): left stick move, right stick look, RT or L3 run, A interact /
+confirm, X light the path, RB special move, Y swap character, d-pad up journal, Back map, Start pause, B back, d-pad menus.
+Tab swaps character on the keyboard, F is the special move.
+
+## Party play (couch co-op, 1 to 4 players)
+Title screen, "Party play". Each controller joins with A and picks a character (Walker, Wizard, Brannoc, Wren); the
+keyboard can be a player too. Everyone shares one camera (player one's right stick or mouse) and is tethered to the group.
+Each character matters: the Wizard's light opens the Riverblade path and the Crown field's lights, Brannoc raises the
+Spearhold shield wall, Wren throws the Bolt Market line, the Walker follows the Hollow across the lake (if someone plays
+that character, only they can do it). Special moves: Walker flare, Wizard beacon, Brannoc brace (shield that keeps watchers
+off everyone behind it), Wren scamper. The party only moves through a gate together. Y swaps characters with the next
+player, and every morning "the dream deals the party again" so everyone plays everyone (toggle in the lobby). More
+controllers can join mid-game with A; unplugging hands that character back to the followers.
+Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
 (default `./moonlit_saves`).
 
 ## The game

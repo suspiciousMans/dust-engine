@@ -4,6 +4,8 @@
 use dust_engine::glam::{Vec2, Vec3};
 
 use crate::regions::REGION_COUNT;
+use crate::party::Kind;
+use crate::sim::PadInput;
 use crate::sim::*;
 use crate::story::Story;
 use crate::world::{HALF, SWORD};
@@ -382,7 +384,9 @@ fn fuzzed_input_never_breaks_the_world() {
             run: rnd() > 0.3,
             interact: rnd() > 0.99,
             ability: rnd() > 0.995,
-            flare: rnd() > 0.99,
+            special: rnd() > 0.99,
+            swap: rnd() > 0.995,
+            others: [PadInput { mv: Vec2::new(rnd(), rnd()), special: rnd() > 0.99, interact: rnd() > 0.99, ..Default::default() }; 3],
             look: Vec2::new(rnd() * 0.2, rnd() * 0.1),
             confirm: rnd() > 0.9,
             nav: (rnd() * 2.0) as i32,
@@ -849,18 +853,179 @@ fn flare_holds_watchers_back() {
         w.1.from_night = 99;
     }
     s.cam_yaw = std::f32::consts::PI;
-    let flare = SimInput { flare: true, ..Default::default() };
+    let flare = SimInput { special: true, ..Default::default() };
     s.step(&flare, DT);
     assert!(s.events.iter().any(|e| *e == Event::Flare));
-    assert!(s.oil < 0.6, "a flare costs oil");
+    assert!(s.skill_view(0).unwrap().1 < 0.2, "a flare has to recharge");
     let after = s.world.staring[w0].pos;
     assert!(after.z < spot.z - 10.0, "the flare should drive it away: {after:?}");
     // Held: looking away for a few seconds does not bring it closer.
     run(&mut s, SimInput::default(), 5.0);
     assert!((s.world.staring[w0].pos.z - after.z).abs() < 0.5, "it crept while held");
-    // A second flare needs oil.
-    s.oil = 0.2;
+    // A second flare has to wait.
     s.events.clear();
     s.step(&flare, DT);
-    assert!(!s.events.iter().any(|e| *e == Event::Flare), "flared without oil");
+    assert!(!s.events.iter().any(|e| *e == Event::Flare), "flared before it recharged");
+}
+
+// ---- couch co-op ----------------------------------------------------------
+
+fn co_op_sim(roster: &[Kind]) -> Sim {
+    let mut s = Sim::new(Story::load(&root()));
+    s.configure(roster);
+    s.phase = Phase::Play;
+    s.phase_t = 0.0;
+    s.watchers_stalk = false;
+    s.cam_yaw = 0.0;
+    s
+}
+
+#[test]
+fn each_player_steers_their_own_character() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    assert_eq!(s.players(), 2);
+    let (a0, b0) = (s.pos_of(0), s.pos_of(1));
+    // Player one stands still; player two walks forward.
+    let input = SimInput { others: [PadInput { mv: Vec2::Y, ..Default::default() }, PadInput::default(), PadInput::default()], ..Default::default() };
+    run(&mut s, input, 1.5);
+    assert!((s.pos_of(0) - a0).length() < 0.2, "player one drifted");
+    assert!((s.pos_of(1) - b0).length() > 3.0, "player two did not move");
+}
+
+#[test]
+fn players_cannot_wander_past_the_leash() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Brannoc]);
+    let input = SimInput { others: [PadInput { mv: Vec2::Y, run: true, ..Default::default() }, PadInput::default(), PadInput::default()], ..Default::default() };
+    run(&mut s, input, 20.0);
+    let d = Vec2::new(s.pos_of(0).x - s.pos_of(1).x, s.pos_of(0).z - s.pos_of(1).z).length();
+    assert!(d <= LEASH + 1.5, "players drifted {d} apart");
+}
+
+#[test]
+fn swapping_trades_characters_not_places() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wizard]);
+    let (a, b) = (s.pos_of(0), s.pos_of(1));
+    s.swap_players(0, 1);
+    assert_eq!(s.kind_of(0), Kind::Wizard);
+    assert_eq!(s.kind_of(1), Kind::Walker);
+    // Player one now stands where the Wizard stood, and the Walker where player one was.
+    assert!((s.pos_of(0) - b).length() < 0.01);
+    assert!((s.pos_of(1) - a).length() < 0.01);
+    // Everyone is still a different character.
+    let mut kinds: Vec<Kind> = s.party.iter().map(|c| c.kind).collect();
+    kinds.push(s.kind_of(0));
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::Walker).count(), 1);
+    assert_eq!(kinds.iter().filter(|k| **k == Kind::Wizard).count(), 1);
+}
+
+#[test]
+fn playing_alone_you_can_swap_into_a_companion() {
+    let mut s = co_op_sim(&[Kind::Walker]);
+    let wiz = s.party.iter().find(|c| c.kind == Kind::Wizard).unwrap().pos;
+    s.step(&SimInput { swap: true, ..Default::default() }, DT);
+    assert_eq!(s.kind_of(0), Kind::Wizard);
+    assert!((s.player.pos - wiz).length() < 1.0);
+    assert!(s.party.iter().any(|c| c.kind == Kind::Walker), "the Walker became a companion");
+}
+
+#[test]
+fn a_span_needs_its_owner_when_that_character_is_played() {
+    // The Bolt Market's rope bridge is Wren's.
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    enter(&mut s, 2);
+    let ledge = s.world.spans[0].ledge;
+    // The Walker (player one) stands on the ledge and tries.
+    s.player.pos = ledge;
+    s.party.iter_mut().for_each(|c| c.human = if c.kind == Kind::Wren { Some(1) } else { None });
+    let near = ledge + Vec3::new(-3.0, 0.0, 0.0);
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = near;
+    }
+    s.step(&SimInput { ability: true, ..Default::default() }, DT);
+    assert_eq!(s.unlocked & s.world.spans[0].bit, 0, "the wrong character opened it");
+    // Wren does it.
+    let input = SimInput { others: [PadInput { ability: true, ..Default::default() }, PadInput::default(), PadInput::default()], ..Default::default() };
+    s.step(&input, DT);
+    assert_ne!(s.unlocked & s.world.spans[0].bit, 0, "Wren could not open it");
+}
+
+#[test]
+fn the_dream_deals_the_party_again_each_morning() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wizard, Kind::Brannoc]);
+    let before: Vec<Kind> = s.roster.clone();
+    s.shuffle_roles();
+    let after = s.roster.clone();
+    assert_ne!(before, after);
+    // Same cast, every character still exactly once.
+    let mut a = before.clone();
+    let mut b = after.clone();
+    a.sort_by_key(|k| *k as u8);
+    b.sort_by_key(|k| *k as u8);
+    assert_eq!(a, b);
+    assert!(s.roster.iter().enumerate().all(|(i, k)| *k != before[i]), "someone kept their character");
+}
+
+#[test]
+fn the_party_only_moves_on_together() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    s.gate_open = true;
+    let g = s.world.gate;
+    s.player.pos = g;
+    // Wren is far behind.
+    assert!(!s.near_gate());
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = g + Vec3::new(2.0, 0.0, 0.0);
+    }
+    assert!(s.near_gate());
+}
+
+#[test]
+fn a_raised_shield_keeps_the_watchers_off_everyone_near() {
+    let mut s = co_op_sim(&[Kind::Brannoc, Kind::Walker]);
+    let w0 = s.world.staring.iter().position(|w| w.from_night == 0).expect("a night-0 watcher");
+    for (i, w) in s.world.staring.iter_mut().enumerate() {
+        if i != w0 {
+            w.from_night = 99;
+        }
+    }
+    s.watchers_stalk = true;
+    s.cam_yaw = std::f32::consts::PI;
+    let p = s.pos_of(0);
+    let spot = Vec3::new(p.x, 0.0, p.z + 12.0);
+    s.world.staring[w0].pos = spot;
+    s.world.staring[w0].home = spot;
+    let before = s.events.len();
+    let _ = before;
+    s.step(&SimInput { special: true, ..Default::default() }, DT);
+    assert!(s.events.iter().any(|e| *e == Event::Brace));
+    for _ in 0..(4.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        assert!(!s.events.iter().any(|e| *e == Event::Taken), "taken behind the shield");
+        s.events.clear();
+    }
+    assert!((s.world.staring[w0].pos.z - spot.z).abs() < 1.0, "it crept past the shield");
+}
+
+#[test]
+fn scamper_is_a_burst_of_speed() {
+    let mut a = co_op_sim(&[Kind::Wren]);
+    let mut b = co_op_sim(&[Kind::Wren]);
+    let go = SimInput { mv: Vec2::Y, ..Default::default() };
+    run(&mut a, go, 1.2);
+    b.step(&SimInput { special: true, mv: Vec2::Y, ..Default::default() }, DT);
+    run(&mut b, go, 1.2);
+    assert!(b.walked > a.walked * 1.6, "scamper barely helped: {} vs {}", b.walked, a.walked);
+}
+
+#[test]
+fn a_player_can_join_and_leave() {
+    let mut s = co_op_sim(&[Kind::Walker]);
+    let slot = s.join().expect("room for a second player");
+    assert_eq!(slot, 1);
+    assert_eq!(s.players(), 2);
+    s.release(0);
+    assert_eq!(s.players(), 1);
+    // The remaining player now steers the character who was player two.
+    assert_ne!(s.kind_of(0), Kind::Walker);
+    assert!(s.party.iter().all(|c| c.human.is_none()));
 }
