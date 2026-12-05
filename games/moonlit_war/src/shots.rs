@@ -423,6 +423,25 @@ impl Tour {
                 }
                 g.pad_active = true;
             } },
+            Shot { name: "77_stone_song", settle: 45, setup: |g| {
+                let f = g.sim.fire_pos();
+                place(g, (f.x, f.z + 4.0), 0.0, 0.5, 20.0, 1);
+                g.sim.watchers_stalk = false;
+                g.sim.ability_for_shot();
+            } },
+            Shot { name: "78_party_vote", settle: 30, setup: |g| {
+                use crate::party::Kind;
+                use crate::lobby::Src;
+                g.sim.configure(&[Kind::Walker, Kind::Wizard, Kind::Wren]);
+                g.party_mode = true;
+                g.sources = vec![Src::Pad(1), Src::Pad(2), Src::Pad(3)];
+                place(g, (3.0, 12.0), 0.1, 0.16, 9.0, 1);
+                g.pad_active = true;
+                if let Some(i) = g.sim.story.scenes.iter().position(|sc| sc.choices.len() >= 2) {
+                    g.sim.start_scene(i);
+                    g.sim.vote_for_shot();
+                }
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

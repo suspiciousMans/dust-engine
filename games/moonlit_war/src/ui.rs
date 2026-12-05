@@ -287,6 +287,8 @@ pub struct DialogueModel {
     /// Seconds since the scene began, for the entrance and blink.
     pub t: f32,
     pub line_done: bool,
+    /// Party vote: (label, colour, pick, locked in).
+    pub votes: Vec<(String, [f32; 3], usize, bool)>,
 }
 
 pub struct HudModel {
@@ -312,6 +314,8 @@ pub struct HudModel {
     pub extra_prompts: Vec<Prompt>,
     /// The Long Night: (fire held 0..1, shades banished).
     pub siege: Option<(f32, u32)>,
+    /// The stone song: (steps heard back, length, stones are singing).
+    pub song: Option<(usize, usize, bool)>,
     /// Badges over anyone who is down.
     pub downs: Vec<Marker>,
     pub show_hud: bool,
@@ -350,7 +354,7 @@ pub fn draw_dialogue(p: &Painter, m: &Metrics, d: &DialogueModel) {
     let rows = wrap(p, &d.text, &font, col_w);
     // Lay out from the bottom up: help line, choices, text, speaker.
     let mut y = m.h - 44.0 * u;
-    let hint = if d.choices.is_empty() { if d.line_done { hint("ENTER  ·  CONTINUE", "A  ·  CONTINUE") } else { hint("ENTER  ·  SKIP", "A  ·  SKIP") } } else { hint("W  S  ·  CHOOSE        ENTER  ·  SAY IT", "D-PAD  ·  CHOOSE        A  ·  SAY IT") };
+    let hint = if d.choices.is_empty() { if d.line_done { hint("ENTER  ·  CONTINUE", "A  ·  CONTINUE") } else { hint("ENTER  ·  SKIP", "A  ·  SKIP") } } else { if d.votes.is_empty() { hint("W  S  ·  CHOOSE        ENTER  ·  SAY IT", "D-PAD  ·  CHOOSE        A  ·  SAY IT") } else { "EVERYONE  ·  PICK, THEN LOCK IN        MOST VOTES WINS" } };
     let blink = if d.line_done || !d.choices.is_empty() { 0.55 + 0.45 * (d.t * 3.0).sin() } else { 0.35 };
     tracked(p, Pos2::new(x0 + col_w, y), Align2::RIGHT_BOTTOM, hint, FontId::new(9.5 * u, medium()), a(DIM, blink * enter), 2.6 * u);
     y -= 30.0 * u;
@@ -365,6 +369,18 @@ pub fn draw_dialogue(p: &Painter, m: &Metrics, d: &DialogueModel) {
                 p.line_segment([Pos2::new(x0 - 12.0 * u, top), Pos2::new(x0 - 12.0 * u, y)], Stroke::new(1.5f32, EMBER));
             }
             let cy = top + 6.0 * u + 12.0 * u;
+            // Party vote: a badge per player on the row they are leaning toward.
+            let mut bx = x0 + col_w - 8.0 * u;
+            for (label, color, pick, locked) in d.votes.iter().filter(|v| v.2 == i) {
+                let _ = pick;
+                let col = rgb(*color);
+                let w = 30.0 * u;
+                let r = Rect::from_center_size(Pos2::new(bx - w * 0.5, cy), egui::vec2(w, 18.0 * u));
+                p.rect_filled(r, 9.0 * u, if *locked { a(col, 0.9) } else { a(Color32::BLACK, 0.6) });
+                p.rect_stroke(r, 9.0 * u, Stroke::new(1.2f32, col));
+                tracked(p, r.center(), Align2::CENTER_CENTER, label, FontId::new(9.5 * u, medium()), if *locked { Color32::BLACK } else { col }, 1.2 * u);
+                bx -= w + 4.0 * u;
+            }
             diamond(p, Pos2::new(x0 + 6.0 * u, cy), 3.6 * u, sel.then_some(EMBER), if sel { EMBER } else { FAINT.gamma_multiply(1.6) });
             for (k, r) in crow.iter().enumerate() {
                 shadowed(p, Pos2::new(x0 + 28.0 * u, top + 6.0 * u + k as f32 * 24.0 * u), Align2::LEFT_TOP, r, FontId::new(16.0 * u, FontFamily::Proportional), if sel { SILVER } else { DIM }, 0.2 * u, 1.0);
@@ -476,6 +492,15 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
             p.rect_filled(r, 2.0, a(Color32::BLACK, 0.55));
             p.rect_filled(Rect::from_min_size(r.min, egui::vec2(w * prog, r.height())), 2.0, a(EMBER, 0.95));
             tracked(p, Pos2::new(c.x, c.y + 32.0 * u), Align2::CENTER_CENTER, &format!("HOLD THE FIRE   ·   {} BANISHED", banished), FontId::new(9.5 * u, medium()), DIM, 2.2 * u);
+        }
+        if let Some((got, len, listening)) = h.song {
+            let c = Pos2::new(m.w * 0.5, 38.0 * u);
+            tracked(p, c, Align2::CENTER_CENTER, "THE STONE SONG", FontId::new(10.5 * u, medium()), EMBER, 3.2 * u);
+            for k in 0..len {
+                let x = c.x + (k as f32 - (len as f32 - 1.0) * 0.5) * 18.0 * u;
+                diamond(p, Pos2::new(x, c.y + 20.0 * u), 4.5 * u, (k < got).then_some(EMBER), if k < got { EMBER } else { DIM });
+            }
+            tracked(p, Pos2::new(c.x, c.y + 38.0 * u), Align2::CENTER_CENTER, if listening { "LISTEN" } else { "WALK IT BACK, PLATE BY PLATE" }, FontId::new(9.5 * u, medium()), DIM, 2.2 * u);
         }
         for mk in &h.downs {
             badge(p, u, Pos2::new(mk.at.x, mk.at.y), &mk.label, rgb(mk.color), false);

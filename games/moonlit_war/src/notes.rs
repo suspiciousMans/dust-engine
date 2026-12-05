@@ -138,3 +138,12 @@ pub const SIEGE_WON: [&str; 7] = [
     "Dawn takes its time, and then it does not. Sleep.",
     "The fire is still burning. After all this, it is still burning.",
 ];
+
+/// What Brannoc says after the region's stone song is walked back.
+pub const SONGS: [&str; 5] = [
+    "My mother sang that over the river. I never learned the last line. I think the stones kept it for me.",
+    "We sang it on the wall the night before. I was the only one of the four who knew all the words. Now I am the only one.",
+    "A trader taught it to Wren, and Wren to me. Funny. It was a lullaby the whole time, and none of us knew whose.",
+    "The lake keeps the tune. Down there, something hums the second half. I have decided not to look.",
+    "That is the last of it. Aldric hummed it as he put the Crown on. He was frightened. I did not know kings could be.",
+];
