@@ -734,3 +734,24 @@ fn arriving_in_a_region_plays_its_arrival_scene() {
     let d = s.dialogue.as_ref().expect("arrival scene");
     assert_eq!(s.story.scenes[d.scene].id, "spear_arrive");
 }
+
+#[test]
+fn the_bolt_can_be_climbed_but_only_crossed_with_the_line() {
+    let walk_east = |open: u32| {
+        let mut s = play_sim();
+        enter(&mut s, 2);
+        s.unlocked = open;
+        s.span_anim = if open != 0 { 1.0 } else { 0.0 };
+        // Up the south stairs: walk north from the foot of the flight.
+        place(&mut s, -46.0, -76.0);
+        s.cam_yaw = 0.0;
+        run(&mut s, SimInput { mv: Vec2::Y, ..Default::default() }, 4.5);
+        assert!(s.player.pos.y > 8.5, "did not climb the stairs: y={}", s.player.pos.y);
+        // Onto the middle of the bolt, then east along it.
+        run(&mut s, SimInput { mv: Vec2::Y, ..Default::default() }, 1.0);
+        walk(&mut s, Vec2::X, 20.0);
+        s.player.pos.x
+    };
+    assert!(walk_east(0) < 7.0, "crossed the break without the line");
+    assert!(walk_east(1 << 4) > 20.0, "could not cross with the line");
+}

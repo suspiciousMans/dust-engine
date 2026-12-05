@@ -10,7 +10,7 @@ use dust_engine::terrain::fbm;
 use crate::world::{part, rot_z, smooth, Aabb, EchoSite, FarLandmark, Obstacle, Part, Prop, Shape, Span, World, CAMP, SWORD};
 
 /// Regions that exist so far (the story plans five).
-pub const REGION_COUNT: usize = 2;
+pub const REGION_COUNT: usize = 3;
 
 pub struct RegionInfo {
     pub name: &'static str,
@@ -30,6 +30,7 @@ pub const INFO: [RegionInfo; 5] = [
 pub fn terrain(region: usize, x: f32, z: f32) -> f32 {
     match region {
         1 => terrain_spearhold(x, z),
+        2 => terrain_market(x, z),
         _ => crate::world::terrain_height_r0(x, z),
     }
 }
@@ -38,6 +39,7 @@ pub fn terrain(region: usize, x: f32, z: f32) -> f32 {
 pub fn keep_clear(region: usize, x: f32, z: f32) -> bool {
     match region {
         1 => (-92.0..-28.0).contains(&z) || ((x - SPX).abs() < 14.0 && z < -20.0) || Vec2::new(x - SPX, z - KEEP_Z).length() < 46.0,
+        2 => (x.abs() < 60.0 && z < -6.0) || (z + BOLT_Z).abs() < 14.0,
         _ => false,
     }
 }
@@ -45,6 +47,7 @@ pub fn keep_clear(region: usize, x: f32, z: f32) -> bool {
 pub fn build(w: &mut World) {
     match w.region {
         1 => build_spearhold(w),
+        2 => build_market(w),
         _ => build_riverblade(w),
     }
     build_far(w);
@@ -187,6 +190,159 @@ fn build_spearhold(w: &mut World) {
     w.spans = vec![Span { bit: 1 << 2, ledge: Vec3::new(SPX, SHAFT_TOP, -52.0), radius: 12.0, slabs, who: 1, color: [0.6, 0.72, 0.95], verb: "Raise the shield wall" }];
     w.gate = Vec3::new(SPX, w.map.height_at(SPX, -222.0), -222.0);
     w.landmark_line = vec![(Vec2::new(SPX, -26.0), Vec2::new(SPX, -190.0))];
+    w.fall_y = -8.0;
+}
+
+// ---------------------------------------------------------------- region 2
+
+/// Z of the fallen bolt; it lies across the whole valley along X.
+pub const BOLT_Z: f32 = 100.0;
+const BOLT_TOP: f32 = 9.0;
+/// Half-width of the break in the bolt, where the crater is.
+const BREAK: f32 = 7.0;
+const STAIR_X: f32 = 46.0;
+
+fn bolt_zc() -> f32 {
+    -BOLT_Z
+}
+
+fn terrain_market(x: f32, z: f32) -> f32 {
+    let n = fbm(x * 0.013, z * 0.013, 4, 31);
+    let mut hills = (n - 0.4) * 34.0;
+    let camp_d = Vec2::new(x, z).distance(Vec2::new(CAMP.x, CAMP.z));
+    let flat_camp = smooth(16.0, 50.0, camp_d);
+    // The market street runs north down the middle, level.
+    let street = (1.0 - smooth(52.0, 84.0, x.abs())) * smooth(0.0, -24.0, z);
+    // Level ground either side of the bolt so the stairs stand on flat earth.
+    let bolt_flat = 1.0 - smooth(18.0, 40.0, (z - bolt_zc()).abs());
+    hills *= flat_camp.min(1.0 - street).min(1.0 - bolt_flat);
+    let edge = smooth(150.0, 245.0, x.abs().max(z.abs()));
+    let mount = edge * (50.0 + 90.0 * fbm(x * 0.02, z * 0.02, 3, 41)) * (1.0 - street * 0.9);
+    // The crater where the bolt struck and broke.
+    let crater = -(30.0) * (1.0 - smooth(BREAK + 1.0, BREAK + 7.0, Vec2::new(x * 1.0, (z - bolt_zc()) * 0.45).length()));
+    hills + mount + crater
+}
+
+fn build_market(w: &mut World) {
+    let id = Quat::IDENTITY;
+    let iron = [0.33, 0.36, 0.47];
+    let wood = [0.26, 0.18, 0.14];
+    let cloth = [0.38, 0.15, 0.17];
+    let zc = bolt_zc();
+    let mut parts: Vec<Part> = Vec::new();
+    let r = 4.8;
+    // The bolt: two halves of one great shaft with the break between them.
+    for (x0, x1) in [(-262.0f32, -BREAK), (BREAK, 262.0)] {
+        let len = x1 - x0;
+        parts.push(part(Shape::Cylinder, Vec3::new((x0 + x1) * 0.5, BOLT_TOP - r, zc), rot_z(90.0), Vec3::new(r * 2.0, len, r * 2.0), iron, 0.0));
+        w.platforms.push(Aabb { min: Vec3::new(x0, -30.0, zc - r * 0.9), max: Vec3::new(x1, BOLT_TOP, zc + r * 0.9) });
+        // Iron rings along the shaft.
+        let mut x = x0 + 6.0;
+        while x < x1 - 3.0 {
+            parts.push(part(Shape::Cylinder, Vec3::new(x, BOLT_TOP - r, zc), rot_z(90.0), Vec3::new(r * 2.0 + 0.7, 1.0, r * 2.0 + 0.7), [0.2, 0.22, 0.3], 0.0));
+            x += 14.0;
+        }
+    }
+    // Where the bolt runs into the mountains it is a wall to everyone, however high they climb.
+    for (x0, x1) in [(-262.0f32, -110.0f32), (110.0, 262.0)] {
+        w.platforms.push(Aabb { min: Vec3::new(x0, -30.0, zc - r * 0.9), max: Vec3::new(x1, 400.0, zc + r * 0.9) });
+    }
+    // Low iron rails along both edges keep walkers on the bolt (a gap at each stair).
+    let rail = |w: &mut World, parts: &mut Vec<Part>, x0: f32, x1: f32, z: f32| {
+        w.platforms.push(Aabb { min: Vec3::new(x0, BOLT_TOP, z - 0.5), max: Vec3::new(x1, BOLT_TOP + 2.0, z + 0.5) });
+        parts.push(part(Shape::Cube, Vec3::new((x0 + x1) * 0.5, BOLT_TOP + 0.55, z), id, Vec3::new(x1 - x0, 0.9, 0.6), [0.22, 0.24, 0.32], 0.0));
+        let mut x = x0 + 1.0;
+        while x < x1 {
+            parts.push(part(Shape::Cylinder, Vec3::new(x, BOLT_TOP + 0.5, z), id, Vec3::new(0.3, 1.0, 0.3), [0.22, 0.24, 0.32], 0.0));
+            x += 7.0;
+        }
+    };
+    let edge = r * 0.9 - 0.5;
+    rail(w, &mut parts, -262.0, -STAIR_X - 4.0, zc + edge);
+    rail(w, &mut parts, -STAIR_X + 4.0, -BREAK, zc + edge);
+    rail(w, &mut parts, -262.0, -BREAK, zc - edge);
+    rail(w, &mut parts, BREAK, 262.0, zc + edge);
+    rail(w, &mut parts, BREAK, STAIR_X - 4.0, zc - edge);
+    rail(w, &mut parts, STAIR_X + 4.0, 262.0, zc - edge);
+    // Jagged ends of the break.
+    for (xx, dir) in [(-BREAK, 1.0f32), (BREAK, -1.0)] {
+        for k in 0..5 {
+            let dz = (k as f32 - 2.0) * 1.7;
+            parts.push(part(Shape::Cone, Vec3::new(xx + dir * 0.6, BOLT_TOP - r + (k % 2) as f32 * 0.9, zc + dz), rot_z(-dir * 90.0), Vec3::new(1.1, 2.2 + k as f32 * 0.4, 1.1), iron, 0.0));
+        }
+    }
+    // Two flights of stairs (ten risers of 0.9) up the south face and down the north face.
+    for k in 1..=10 {
+        let top = 0.9 * k as f32;
+        let depth = 2.0 * (11 - k) as f32;
+        // South flight: the highest step touches the bolt.
+        let zs = zc + r * 0.9;
+        w.platforms.push(Aabb { min: Vec3::new(-STAIR_X - 4.0, -30.0, zs), max: Vec3::new(-STAIR_X + 4.0, top.min(BOLT_TOP), zs + depth) });
+        parts.push(part(Shape::Cube, Vec3::new(-STAIR_X, top * 0.5 - 0.2, zs + depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [0.23, 0.21, 0.2], 0.0));
+        let zn = zc - r * 0.9;
+        w.platforms.push(Aabb { min: Vec3::new(STAIR_X - 4.0, -30.0, zn - depth), max: Vec3::new(STAIR_X + 4.0, top.min(BOLT_TOP), zn) });
+        parts.push(part(Shape::Cube, Vec3::new(STAIR_X, top * 0.5 - 0.2, zn - depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [0.23, 0.21, 0.2], 0.0));
+    }
+    // The head of the bolt, buried in the east mountains, and its feathered end in the west.
+    parts.push(part(Shape::Cone, Vec3::new(236.0, BOLT_TOP - r, zc), rot_z(-90.0), Vec3::new(r * 2.6, 36.0, r * 2.6), [0.26, 0.28, 0.36], 0.0));
+    for k in 0..3 {
+        let a = k as f32 * std::f32::consts::TAU / 3.0;
+        parts.push(part(Shape::Cube, Vec3::new(-232.0, BOLT_TOP - r + a.sin() * 5.5, zc + a.cos() * 5.5), Quat::from_rotation_x(a), Vec3::new(22.0, 0.5, 8.0), [0.3, 0.12, 0.14], 0.0));
+    }
+    // The ember that never went out, deep in the crater.
+    parts.push(part(Shape::Cylinder, Vec3::new(0.0, -14.0, zc), id, Vec3::new(17.0, 0.4, 8.0), [1.0, 0.5, 0.2], 2.4));
+    w.props.push(Prop { pos: Vec3::ZERO, parts, cull: 99999.0 });
+
+    // The market: two rows of stalls along the street, canopies and strung lanterns.
+    let mut stalls = Vec::new();
+    let mut glow = Vec::new();
+    let mut n = 0;
+    for side in [-1.0f32, 1.0] {
+        for (z0, z1) in [(-6.0f32, zc + 28.0), (zc - 28.0, -222.0)] {
+            let mut z = z0 - 8.0;
+            while z > z1 {
+                let jit = ((z * 0.37).sin() * 2.0, (z * 0.71).cos() * 1.2);
+                let x = side * (20.0 + jit.0.abs() + (n % 3) as f32 * 4.0);
+                let y = w.map.height_at(x, z);
+                let h = 3.2 + (n % 4) as f32 * 0.5;
+                stalls.push(part(Shape::Cube, Vec3::new(x, y + 0.6, z), Quat::from_rotation_y(jit.1 * 0.2), Vec3::new(5.0, 1.2, 3.4), wood, 0.0));
+                for (dx, dz) in [(-2.3f32, -1.5f32), (2.3, -1.5), (-2.3, 1.5), (2.3, 1.5)] {
+                    stalls.push(part(Shape::Cylinder, Vec3::new(x + dx, y + h * 0.5, z + dz), id, Vec3::new(0.25, h, 0.25), wood, 0.0));
+                }
+                stalls.push(part(Shape::Cone, Vec3::new(x, y + h + 0.9, z), Quat::from_rotation_y(0.78), Vec3::new(7.4, 2.0, 7.4), if n % 2 == 0 { cloth } else { [0.12, 0.14, 0.2] }, 0.0));
+                w.obstacles.push(Obstacle { x, z, r: 3.2 });
+                if n % 2 == 0 {
+                    glow.push(part(Shape::Sphere, Vec3::new(x, y + h - 0.2, z + 1.9), id, Vec3::splat(0.55), [1.0, 0.62, 0.28], 2.6));
+                }
+                n += 1;
+                z -= 15.0 + (n % 3) as f32 * 2.0;
+            }
+        }
+    }
+    w.props.push(Prop { pos: Vec3::ZERO, parts: stalls, cull: 340.0 });
+    w.props.push(Prop { pos: Vec3::ZERO, parts: glow, cull: 520.0 });
+    // The well in the plaza, and a ring of lamp posts.
+    let mut plaza = vec![part(Shape::Cylinder, Vec3::new(0.0, 0.9, -50.0), id, Vec3::new(5.0, 1.8, 5.0), [0.2, 0.2, 0.24], 0.0), part(Shape::Cylinder, Vec3::new(0.0, 0.95, -50.0), id, Vec3::new(3.6, 1.9, 3.6), [0.02, 0.03, 0.05], 0.0)];
+    w.obstacles.push(Obstacle { x: 0.0, z: -50.0, r: 3.0 });
+    for i in 0..6 {
+        let a = i as f32 / 6.0 * std::f32::consts::TAU;
+        let (x, z) = (a.cos() * 15.0, -50.0 + a.sin() * 15.0);
+        plaza.push(part(Shape::Cylinder, Vec3::new(x, 2.2, z), id, Vec3::new(0.22, 4.4, 0.22), [0.1, 0.1, 0.12], 0.0));
+        plaza.push(part(Shape::Sphere, Vec3::new(x, 4.7, z), id, Vec3::splat(0.7), [1.0, 0.66, 0.3], 2.8));
+    }
+    w.props.push(Prop { pos: Vec3::ZERO, parts: plaza, cull: 520.0 });
+
+    w.echoes = vec![
+        EchoSite { pos: Vec3::new(0.0, w.map.height_at(0.0, -34.0), -34.0), radius: 10.0 },
+        EchoSite { pos: Vec3::new(-24.0, BOLT_TOP, zc), radius: 8.0 },
+        EchoSite { pos: Vec3::new(0.0, w.map.height_at(0.0, -170.0), -170.0), radius: 10.0 },
+    ];
+    // Wren's line: four planks of rope-light close the break.
+    let step = BREAK * 2.0 / 4.0;
+    let slabs = (0..4).map(|k| Aabb { min: Vec3::new(-BREAK + step * k as f32, -30.0, zc - r * 0.9), max: Vec3::new(-BREAK + step * (k as f32 + 1.0), BOLT_TOP, zc + r * 0.9) }).collect();
+    w.spans = vec![Span { bit: 1 << 4, ledge: Vec3::new(-BREAK - 2.0, BOLT_TOP, zc), radius: 12.0, slabs, who: 2, color: [1.0, 0.84, 0.5], verb: "Throw the line" }];
+    w.gate = Vec3::new(0.0, w.map.height_at(0.0, -226.0), -226.0);
+    w.landmark_line = vec![(Vec2::new(-250.0, zc), Vec2::new(250.0, zc))];
     w.fall_y = -8.0;
 }
 

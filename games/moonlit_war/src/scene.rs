@@ -205,14 +205,26 @@ impl Scene {
         if let Some(sp) = w.spans.first() {
             let n = sp.slabs.len();
             for k in 0..sim.slabs_visible() {
-                let (top, size) = sp.slab(k);
+                let (top, mut size) = sp.slab(k);
+                // A hair of gap on the travel axis so the planks read as separate steps.
+                if size.x < size.z { size.x *= 0.9 } else { size.z *= 0.9 }
                 let grow = ((sim.span_anim * n as f32) - k as f32).clamp(0.0, 1.0);
                 let rise = (1.0 - grow) * 2.5;
                 let m = Mat4::from_translation(top - Vec3::new(0.0, rise, 0.0)) * Mat4::from_scale(size);
                 let c = sp.color;
-                g.draw(gl, &g.prims.cube, &m, [c[0] * 0.55, c[1] * 0.55, c[2] * 0.5, 1.0], 0.8 * grow + 0.2);
-                let rim = Mat4::from_translation(top + Vec3::new(0.0, 0.2 - rise, 0.0)) * Mat4::from_scale(Vec3::new(size.x, 0.06, size.z));
-                g.draw(gl, &g.prims.cube, &rim, [c[0], c[1], c[2], 1.0], 2.0 * grow);
+                g.draw(gl, &g.prims.cube, &m, [c[0] * 0.4, c[1] * 0.4, c[2] * 0.36, 1.0], 0.22 * grow + 0.1);
+                // A glowing frame rather than a glowing plate, so each step reads on its own.
+                let t = 0.16;
+                let y = top + Vec3::new(0.0, 0.2 - rise, 0.0);
+                for (off, sc) in [
+                    (Vec3::new(size.x * 0.5 - t * 0.5, 0.0, 0.0), Vec3::new(t, 0.06, size.z)),
+                    (Vec3::new(-size.x * 0.5 + t * 0.5, 0.0, 0.0), Vec3::new(t, 0.06, size.z)),
+                    (Vec3::new(0.0, 0.0, size.z * 0.5 - t * 0.5), Vec3::new(size.x, 0.06, t)),
+                    (Vec3::new(0.0, 0.0, -size.z * 0.5 + t * 0.5), Vec3::new(size.x, 0.06, t)),
+                ] {
+                    let rim = Mat4::from_translation(y + off) * Mat4::from_scale(sc);
+                    g.draw(gl, &g.prims.cube, &rim, [c[0], c[1], c[2], 1.0], 1.6 * grow);
+                }
             }
         }
 
@@ -448,6 +460,38 @@ impl Scene {
                 self.ghost(gl, Vec3::new(crate::regions::SPX, gy, -165.0), 0.0, 60.0, -0.25 + 0.4 * u, a * 0.75, None);
                 let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.6, 120.0, 0.6), [0.6, 0.8, 1.0], 1.2);
                 draw_parts(gl, g, &Mat4::from_translation(Vec3::new(crate::regions::SPX, 3.0, -176.0)), &[col], a * 0.4 * u, 0.2);
+            }
+            (2, 0) => {
+                // The market trades: ghosts drift around the well, each carrying something small.
+                for i in 0..14 {
+                    let ang = i as f32 / 14.0 * std::f32::consts::TAU + sim.time * (0.12 + (i % 3) as f32 * 0.03) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let rad = 9.0 + (i % 4) as f32 * 2.2;
+                    let p = Vec3::new(ang.cos() * rad, 0.2, -50.0 + ang.sin() * rad);
+                    let goods = part(Shape::Cube, Vec3::new(0.5, 1.2, 0.2), Quat::IDENTITY, Vec3::splat(0.35), [1.0, 0.8, 0.5], 1.0);
+                    self.ghost(gl, p, -ang, 2.0, 0.0, a * (u * 4.0).min(1.0), Some(goods));
+                }
+            }
+            (2, 1) => {
+                // The crowd runs for the bolt; it falls out of the sky and breaks across the street.
+                let zc = -crate::regions::BOLT_Z;
+                for i in 0..10 {
+                    let prog = ((u * 1.5) - i as f32 * 0.04).clamp(0.0, 1.0);
+                    let x = -46.0 + prog * 40.0;
+                    let hop = (sim.time * 7.0 + i as f32).sin().abs() * 0.12;
+                    self.ghost(gl, Vec3::new(x, 9.0 + hop, zc + (i % 3) as f32 * 1.4 - 1.4), -half, 2.0, 0.0, a * (1.0 - ((u - 0.75) * 4.0).clamp(0.0, 1.0)), None);
+                }
+                let drop = ((u - 0.55) * 3.0).clamp(0.0, 1.0);
+                let col = part(Shape::Cylinder, Vec3::new(0.0, 90.0 * (1.0 - drop * drop), 0.0), Quat::IDENTITY, Vec3::new(1.4, 180.0, 1.4), [0.7, 0.85, 1.0], 1.3);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 0.0, zc)), &[col], a * 0.8 * (1.0 - drop * 0.8), 0.2);
+            }
+            (2, _) => {
+                // A child holds out a loaf to a giant that kneels in the street.
+                let gy = sim.world.map.height_at(0.0, -200.0);
+                self.ghost(gl, Vec3::new(0.0, gy, -200.0), 0.0, 60.0, 0.25 + 0.1 * (sim.time * 0.4).sin(), a * 0.8, None);
+                let loaf = part(Shape::Sphere, Vec3::new(0.0, 1.0, 0.9), Quat::IDENTITY, Vec3::new(0.7, 0.35, 0.45), [1.0, 0.8, 0.5], 1.4);
+                self.ghost(gl, Vec3::new(0.0, sim.world.map.height_at(0.0, -170.0), -170.0), 0.0, 1.3, 0.0, a * (u * 3.0).min(1.0), Some(loaf));
+                let beam = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.5, 120.0, 0.5), [1.0, 0.85, 0.6], 1.1);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 0.0, -170.0)), &[beam], a * 0.3 * u, 0.2);
             }
             _ => {}
         }
