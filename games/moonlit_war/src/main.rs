@@ -626,12 +626,12 @@ impl Game for Moonlit {
             let yaw = heading_of(to).unwrap_or(s.yaw);
             let morph = 1.0 + 0.05 * (self.time * 0.2 + i as f32 * 2.0).sin();
             let base = Mat4::from_translation(s.pos) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(morph, 1.0, morph));
-            let parts = figure_parts([0.34, 0.34, 0.4], 2.6, true);
+            let parts = figure_parts([0.34, 0.34, 0.4], 3.2, true);
             draw_parts(gl, g, &base, &parts, 1.0, 0.0);
         }
         // The stranger at camp that nobody else sees.
         if self.night >= 1 {
-            let sp = Vec3::new(-8.0, self.world.map.height_at(-8.0, 14.0), 14.0);
+            let sp = Vec3::new(-10.5, self.world.map.height_at(-10.5, 12.0), 12.0);
             let yaw = heading_of(self.player.pos - sp).unwrap_or(0.0);
             let base = Mat4::from_translation(sp) * Mat4::from_rotation_y(yaw);
             let mut parts = figure_parts([0.02, 0.02, 0.03], 3.6, false);
