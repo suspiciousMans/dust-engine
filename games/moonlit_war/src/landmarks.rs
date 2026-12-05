@@ -718,3 +718,11 @@ pub fn stair_block() -> MeshData {
     b.at(t(0.0, 0.5, 0.0), |b| { b.rounded_box(v3(1.0, 1.0, 1.0), 0.14, 5); });
     b.finish()
 }
+
+/// A bolted iron rail beam, unit length along X (scale X to fit), 0.9 tall, 0.6 thick, base at y = 0.
+pub fn girder() -> MeshData {
+    let mut b = Builder::new();
+    b.paint(|p| steel([0.2, 0.22, 0.3], p, 5, 0.6));
+    b.at(t(0.5, 0.45, 0.0), |b| { b.rounded_box(v3(1.0, 0.9, 0.6), 0.14, 4); });
+    b.finish()
+}

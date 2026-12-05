@@ -128,7 +128,7 @@ fn build_spearhold(w: &mut World) {
         let depth = 2.0 * (5 - k) as f32;
         let top = 0.75 * k as f32;
         w.platforms.push(Aabb { min: Vec3::new(SPX - 3.0, 0.0, -34.0), max: Vec3::new(SPX + 3.0, top, -34.0 + depth) });
-        parts.push(part(Shape::Cube, Vec3::new(SPX, top * 0.5, -34.0 + depth * 0.5), id, Vec3::new(6.0, top, depth), [0.22, 0.2, 0.2], 0.0));
+        parts.push(part(Shape::Model(Model::StairBlock), Vec3::new(SPX, 0.0, -34.0 + depth * 0.5), id, Vec3::new(6.0, top, depth), [1.0; 3], 0.0));
     }
     // The spearhead: a leaf of iron lying along the keep, tip to the north.
     let head_z = -176.0;
@@ -235,7 +235,7 @@ fn build_market(w: &mut World) {
     // Low iron rails along both edges keep walkers on the bolt (a gap at each stair).
     let rail = |w: &mut World, parts: &mut Vec<Part>, x0: f32, x1: f32, z: f32| {
         w.platforms.push(Aabb { min: Vec3::new(x0, BOLT_TOP, z - 0.5), max: Vec3::new(x1, BOLT_TOP + 2.0, z + 0.5) });
-        parts.push(part(Shape::Cube, Vec3::new((x0 + x1) * 0.5, BOLT_TOP + 0.55, z), id, Vec3::new(x1 - x0, 0.9, 0.6), [0.22, 0.24, 0.32], 0.0));
+        parts.push(part(Shape::Model(Model::Girder), Vec3::new(x0, BOLT_TOP + 0.1, z), id, Vec3::new(x1 - x0, 1.0, 1.0), [1.0; 3], 0.0));
         let mut x = x0 + 1.0;
         while x < x1 {
             parts.push(part(Shape::Cylinder, Vec3::new(x, BOLT_TOP + 0.5, z), id, Vec3::new(0.3, 1.0, 0.3), [0.22, 0.24, 0.32], 0.0));
@@ -256,10 +256,10 @@ fn build_market(w: &mut World) {
         // South flight: the highest step touches the bolt.
         let zs = zc + r * 0.9;
         w.platforms.push(Aabb { min: Vec3::new(-STAIR_X - 4.0, -30.0, zs), max: Vec3::new(-STAIR_X + 4.0, top.min(BOLT_TOP), zs + depth) });
-        parts.push(part(Shape::Cube, Vec3::new(-STAIR_X, top * 0.5 - 0.2, zs + depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [0.23, 0.21, 0.2], 0.0));
+        parts.push(part(Shape::Model(Model::StairBlock), Vec3::new(-STAIR_X, -0.2, zs + depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [1.0; 3], 0.0));
         let zn = zc - r * 0.9;
         w.platforms.push(Aabb { min: Vec3::new(STAIR_X - 4.0, -30.0, zn - depth), max: Vec3::new(STAIR_X + 4.0, top.min(BOLT_TOP), zn) });
-        parts.push(part(Shape::Cube, Vec3::new(STAIR_X, top * 0.5 - 0.2, zn - depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [0.23, 0.21, 0.2], 0.0));
+        parts.push(part(Shape::Model(Model::StairBlock), Vec3::new(STAIR_X, -0.2, zn - depth * 0.5), id, Vec3::new(8.0, top + 0.4, depth), [1.0; 3], 0.0));
     }
     // The ember that never went out, deep in the crater.
     parts.push(part(Shape::Cylinder, Vec3::new(0.0, -14.0, zc), id, Vec3::new(17.0, 0.4, 8.0), [1.0, 0.5, 0.2], 2.4));
@@ -470,7 +470,7 @@ fn build_crown(w: &mut World) {
         let top = 0.75 * k as f32;
         let depth = 2.0 * (5 - k) as f32;
         w.platforms.push(Aabb { min: Vec3::new(-7.0, -30.0, PALM_Z), max: Vec3::new(7.0, top, PALM_Z + depth) });
-        parts.push(part(Shape::Cube, Vec3::new(0.0, top * 0.5, PALM_Z + depth * 0.5), id, Vec3::new(14.0, top, depth), [0.24, 0.25, 0.33], 0.0));
+        parts.push(part(Shape::Model(Model::StairBlock), Vec3::new(0.0, 0.0, PALM_Z + depth * 0.5), id, Vec3::new(14.0, top, depth), [1.0; 3], 0.0));
     }
     // The shoulder, where the road ends.
     w.platforms.push(Aabb { min: Vec3::new(-8.0, -30.0, -192.0), max: Vec3::new(8.0, SHOULDER_Y, -170.0) });

@@ -40,6 +40,9 @@ pub struct Frame {
     /// Height below which low fog pools, and how thick it is (0..1).
     pub fog_floor: f32,
     pub ground_fog: f32,
+    /// Moon shadow offset (0 = full) and how warm/red it has turned.
+    pub moon_phase: f32,
+    pub moon_tint: f32,
     /// Up to 12 point lights: (pos, radius, rgb).
     pub lights: Vec<(Vec3, f32, [f32; 3])>,
 }
@@ -167,6 +170,8 @@ impl Gfx {
             gl.uniform_3_f32(u("uHorizon").as_ref(), horizon[0], horizon[1], horizon[2]);
             gl.uniform_3_f32(u("uZenith").as_ref(), zenith[0], zenith[1], zenith[2]);
             gl.uniform_1_f32(u("uTime").as_ref(), f.time);
+            gl.uniform_1_f32(u("uPhase").as_ref(), f.moon_phase);
+            gl.uniform_1_f32(u("uTint").as_ref(), f.moon_tint);
             gl.bind_vertex_array(Some(self.sky_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.depth_mask(true);
