@@ -89,7 +89,7 @@ impl Companion {
                 let flap = (t * 5.0).sin() * 0.5;
                 let wing = |s: f32| {
                     part(
-                        Shape::Cube,
+                        Shape::Sphere,
                         Vec3::new(s * 0.95, 1.9 + flap * 0.1, 0.0),
                         Quat::from_rotation_z(s * (0.35 + flap)),
                         Vec3::new(1.7, 0.04, 1.3),

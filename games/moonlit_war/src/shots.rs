@@ -19,10 +19,11 @@ struct Shot {
     echo_t: Option<f32>,
     settle: u32,
     free: Option<([f32; 3], [f32; 3])>,
+    rest_t: Option<f32>,
 }
 
 const fn shot(name: &'static str, pos: (f32, f32), yaw: f32, pitch: f32, dist: f32) -> Shot {
-    Shot { name, pos, yaw, pitch, dist, night: 0, intro_t: None, echo_t: None, settle: 24, free: None }
+    Shot { name, pos, yaw, pitch, dist, night: 0, intro_t: None, echo_t: None, settle: 24, free: None, rest_t: None }
 }
 
 pub struct Tour {
@@ -43,10 +44,11 @@ impl Tour {
             shot("03_the_valley", (-6.0, 22.0), 0.0, 0.09, 12.0),
             Shot { free: Some(([-44.0, 15.0, 12.0], [48.0, 9.0, -40.0])), ..shot("04_riverblade_hilt", (-24.0, -14.0), -1.2, 0.12, 12.0) },
             Shot { free: Some(([104.0, 14.0, 8.0], [58.0, 4.0, -36.0])), ..shot("04b_riverblade_bridge", (99.0, 0.0), -0.5, 0.12, 12.0) },
-            Shot { night: 1, ..shot("05_camp_fire", (-3.5, 11.0), -0.52, 0.12, 8.0) },
             Shot { free: Some(([-20.0, 16.0, 60.0], [40.0, 62.0, -100.0])), ..shot("06_far_landmarks", (-14.0, 52.0), -0.57, 0.1, 12.0) },
-            Shot { echo_t: Some(9.0), settle: 6, ..shot("07_echo_ghosts", (92.0, -52.0), 3.14, 0.28, 11.0) },
-            Shot { night: 2, ..shot("08_staring_figures", (-45.0, 60.0), 2.16, 0.08, 6.0) },
+            Shot { echo_t: Some(9.0), settle: 6, free: Some(([118.0, 11.0, -66.0], [96.0, 7.0, -35.0])), ..shot("07_echo_ghosts", (92.0, -52.0), 3.14, 0.28, 11.0) },
+            Shot { night: 1, free: Some(([5.0, 3.0, 19.5], [-3.0, 2.6, 6.0])), ..shot("05_camp_night", (3.0, 10.0), 3.4, 0.12, 8.0) },
+            Shot { night: 3, free: Some(([-55.0, 2.2, 63.0], [-60.0, 3.0, 70.0])), ..shot("08_staring_figures", (-45.0, 60.0), 2.16, 0.08, 6.0) },
+            Shot { night: 1, rest_t: Some(2.2), settle: 4, ..shot("10_the_dream", (3.0, 10.0), 3.4, 0.12, 8.0) },
             shot("09_on_the_blade", (70.0, -35.0), -1.5708, 0.2, 12.0),
         ];
         if let Some(only) = only {
@@ -71,6 +73,11 @@ impl Tour {
             g.echo.t = s.echo_t.unwrap_or(0.0);
             g.echo.cooldown = 999.0;
             g.caption = None;
+            g.rest = s.rest_t;
+            if s.rest_t.is_some() {
+                g.night = s.night;
+                g.caption = Some((g.story.dreams[0].clone(), 99.0));
+            }
             g.build_rail();
             let heading = g.player.yaw;
             g.place_party_behind(heading);
