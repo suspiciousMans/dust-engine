@@ -8,13 +8,14 @@ use crate::kit::{self, Rect};
 use crate::palette::*;
 use crate::story::Story;
 
-pub fn items(has_continue: bool) -> Vec<&'static str> {
+pub fn items(has_continue: bool, slow: bool) -> Vec<&'static str> {
     let mut v = Vec::new();
     if has_continue {
         v.push("CONTINUE");
     }
     v.push("NEW SHIFT");
     v.push("CONTROLS");
+    v.push(if slow { "PACE: SLOW" } else { "PACE: NORMAL" });
     v.push("QUIT");
     v
 }
@@ -147,8 +148,12 @@ mod tests {
 
     #[test]
     fn continue_only_when_a_save_exists() {
-        assert_eq!(items(false), vec!["NEW SHIFT", "CONTROLS", "QUIT"]);
-        assert_eq!(items(true)[0], "CONTINUE");
+        assert_eq!(
+            items(false, false),
+            vec!["NEW SHIFT", "CONTROLS", "PACE: NORMAL", "QUIT"]
+        );
+        assert_eq!(items(true, true)[0], "CONTINUE");
+        assert!(items(false, true).contains(&"PACE: SLOW"));
     }
 
     #[test]
@@ -157,7 +162,7 @@ mod tests {
         draw(
             &mut c,
             &Story::builtin(),
-            &items(true),
+            &items(true, false),
             1,
             2.0,
             &["NIGHT 04".into()],

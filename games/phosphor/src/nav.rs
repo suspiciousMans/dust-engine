@@ -147,6 +147,10 @@ pub struct Tune {
     /// Seconds between arrivals (min, max).
     pub spawn_gap: (f32, f32),
     pub max_ships: usize,
+    /// Ships cannot be lost (the guided first night).
+    pub safe: bool,
+    /// Multiplier on the gap between arrivals: above 1 is calmer.
+    pub pace: f32,
 }
 
 impl Default for Tune {
@@ -157,6 +161,8 @@ impl Default for Tune {
             sweep_range: 190.0,
             spawn_gap: (20.0, 30.0),
             max_ships: MAX_ACTIVE_SHIPS,
+            safe: false,
+            pace: 1.0,
         }
     }
 }
@@ -325,6 +331,11 @@ impl Nav {
         true
     }
 
+    /// Holds the next ordinary arrival back for `secs` from now.
+    pub fn delay_spawn(&mut self, secs: f32) {
+        self.spawn_in = secs;
+    }
+
     pub fn spawn_ship(&mut self, story: &Story) -> Option<usize> {
         let regulars = story.regulars();
         let pilot = (*regulars[self.next_pilot % regulars.len()]).clone();
@@ -410,10 +421,13 @@ impl Nav {
         self.ghosts.retain(|g| g.age < g.life);
 
         // Traffic.
-        self.spawn_in -= dt;
+        if spawning {
+            self.spawn_in -= dt;
+        }
         let active = self.ships.iter().filter(|s| s.active()).count();
         if spawning && self.spawn_in <= 0.0 && active < self.tune.max_ships {
-            self.spawn_in = self.rng.range(self.tune.spawn_gap.0, self.tune.spawn_gap.1);
+            self.spawn_in = self.rng.range(self.tune.spawn_gap.0, self.tune.spawn_gap.1)
+                * self.tune.pace.max(0.1);
             if let Some(i) = self.spawn_ship(story) {
                 events.push(NavEvent::ShipArrived {
                     callsign: self.ships[i].callsign.clone(),
@@ -448,9 +462,10 @@ impl Nav {
                     callsign: ship.callsign.clone(),
                     toll,
                 });
-            } else if rocks
-                .iter()
-                .any(|r| r.pos.distance(ship.pos) < r.radius * 0.85 + 1.2)
+            } else if !self.tune.safe
+                && rocks
+                    .iter()
+                    .any(|r| r.pos.distance(ship.pos) < r.radius * 0.85 + 1.2)
             {
                 ship.state = ShipState::Lost;
                 ship.vel = Vec2::ZERO;

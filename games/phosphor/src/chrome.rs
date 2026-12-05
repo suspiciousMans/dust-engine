@@ -77,7 +77,7 @@ pub fn credit_gain(
     let s = format!("+{gain}");
     // The dim subtitle steps aside while the figure shows.
     let from = 7 + PixelCanvas::text_width(station) + 4;
-    c.fill_rect(from, SB_Y - 1, (x + 1 - from).max(0), 9, BLACK);
+    kit::cover(c, Rect::new(from, SB_Y - 1, (x + 1 - from).max(0), 9));
     // Bright, then fading to the structure colour before it goes.
     c.text_right(x, SB_Y, &s, if left > 0.6 { BRIGHT } else { MID });
 }

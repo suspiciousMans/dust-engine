@@ -30,6 +30,8 @@ pub struct View<'a> {
     pub purr: f32,
     /// Open questions in the notebook: a mark on its cover.
     pub questions: usize,
+    /// The guided first night's note taped over the ledger, while at the desk.
+    pub guide_note: bool,
     pub console: &'a PixelCanvas,
 }
 
@@ -355,6 +357,9 @@ pub fn draw(c: &mut PixelCanvas, v: &View, lean: f32) {
     notebook(c, v);
     hints(c, v);
     monitor(c, v, lean);
+    if v.guide_note && lean <= 0.0 {
+        guide_note(c);
+    }
     if lean > 0.0 {
         let e = lean * lean * (3.0 - 2.0 * lean);
         let l = |a: i32, b: i32| (a as f32 + (b - a) as f32 * e).round() as i32;
@@ -428,6 +433,26 @@ pub fn notebook_hit(p: Vec2) -> bool {
 }
 
 /// The cat and her relay box.
+const NOTE: Rect = Rect::new(2, 84, 90, 66);
+const SKIP: Rect = Rect::new(4, 136, 86, 12);
+
+/// Anselm's first note, taped over the ledger on the guided night.
+fn guide_note(c: &mut PixelCanvas) {
+    let r = NOTE;
+    crate::kit::cover(c, r);
+    let inner = crate::kit::panel(c, r, "ANSELM", true);
+    for (i, l) in ["SIT DOWN.", "LEAN IN AND", "WATCH THE", "RADAR."].iter().enumerate() {
+        c.text(inner.x, inner.y + 2 + i as i32 * 9, l, MID);
+    }
+    crate::kit::hint(c, inner.x, inner.y + 41, "ENTER", "LEAN IN");
+    crate::kit::hint(c, inner.x, inner.y + 51, "BKSP", "SKIP");
+}
+
+/// Click on the "I know this" line of the guided note.
+pub fn skip_hit(p: Vec2) -> bool {
+    SKIP.contains(p)
+}
+
 pub fn cat_hit(p: Vec2) -> bool {
     Rect::new(226, 136, 74, 50).contains(p)
 }
@@ -458,6 +483,7 @@ mod tests {
             lost: 2,
             purr: 0.0,
             questions: 0,
+            guide_note: false,
             console: &console,
         };
         draw(&mut c, &v, 0.0);
@@ -501,6 +527,7 @@ mod tests {
             lost: 0,
             purr: 1.0,
             questions: 2,
+            guide_note: false,
             console: &console,
         };
         draw(&mut c, &v, 1.0);

@@ -67,6 +67,7 @@ pub struct Report {
     ships_lost: u32,
     endings_seen: BTreeSet<String>,
     pets: u32,
+    slow: bool,
     pub time: f32,
 }
 
@@ -89,6 +90,7 @@ impl Report {
             ships_lost: save.ships_lost + result.lost,
             endings_seen: save.endings_seen.clone(),
             pets: save.pets + result.pets,
+            slow: save.slow,
             upkeep,
             result,
             time: 0.0,
@@ -181,6 +183,7 @@ impl Report {
             inbox: self.result.inbox.clone(),
             endings_seen: self.endings_seen.clone(),
             pets: self.pets,
+            slow: self.slow,
         }
     }
 

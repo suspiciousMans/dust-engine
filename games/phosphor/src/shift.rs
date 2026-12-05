@@ -98,9 +98,46 @@ pub struct Shift {
     seen_credits: u32,
     gain: (u32, f32),
     console: PixelCanvas,
+    pub guide: Guide,
+    guide_t: f32,
+    /// A message is open on the COMMS tab: the clock and arrivals wait.
+    pub reading: bool,
+    /// Reply deadlines run slower in slow mode.
+    time_scale: f32,
+    /// Seconds a ship has waited unplotted (for the one-time nudge).
+    idle_wait: f32,
 }
 
 pub const LEAN_SECS: f32 = 0.55;
+
+/// Where the guided first night is. Anselm's notes walk the new keeper through
+/// one skill at a time; the clock and ordinary traffic wait until it is done.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Guide {
+    /// Not guided (later nights, a skipped tutorial, scripted players).
+    Off,
+    /// At the desk: lean in to the console.
+    Lean,
+    /// The first ship is waiting for a line home.
+    Plot,
+    /// A line is plotted; wait for the ship to dock.
+    Home,
+    /// A second ship arrives with a rock near its way.
+    Second,
+    /// A third drifts wide: the beacon pulse.
+    Pulse,
+    Done,
+}
+
+impl Guide {
+    /// True while the night clock and ordinary arrivals are held.
+    pub fn holds_clock(self) -> bool {
+        matches!(self, Guide::Lean | Guide::Plot | Guide::Home)
+    }
+    pub fn active(self) -> bool {
+        !matches!(self, Guide::Off | Guide::Done)
+    }
+}
 
 impl Shift {
     pub fn new(night: usize, seed: u64, save: &Save, story: &Story) -> Self {
@@ -132,6 +169,11 @@ impl Shift {
         inbox.restore(&save.inbox, story);
         let base_ranges = (nav.tune.sweep_range, nav.tune.pulse_range);
         let mut plan = plan;
+        // A gentler default: a little more room between ships, and a quiet opening.
+        nav.tune.pace = if save.slow { 1.6 } else { 1.15 };
+        nav.delay_spawn(if night == 0 { 12.0 } else { 7.0 } * nav.tune.pace);
+        let guided = night == 0 && !save.flags.contains("tut_skip");
+        nav.tune.safe = guided;
         plan.cues.sort_by(|a, b| a.at.total_cmp(&b.at));
         Self {
             night,
@@ -172,6 +214,11 @@ impl Shift {
             seen_credits: save.credits,
             gain: (0, 0.0),
             console: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
+            guide: if guided { Guide::Lean } else { Guide::Off },
+            guide_t: 0.0,
+            reading: false,
+            idle_wait: 0.0,
+            time_scale: if save.slow { 0.7 } else { 1.0 },
         }
     }
 
@@ -245,7 +292,15 @@ impl Shift {
             );
         }
         self.seen_credits = now;
-        if !self.done {
+        // Scripted players never see the guided night.
+        if self.guide.active() && (self.autopilot || self.bot.is_some()) {
+            self.end_guide(story);
+        }
+        self.reading = self.view == View::Console
+            && self.lean > 0.85
+            && self.tab == Tab::Comms
+            && self.inbox.is_reading();
+        if !self.done && !self.reading && !self.guide.holds_clock() {
             self.t += dt;
         }
 
@@ -282,7 +337,12 @@ impl Shift {
             self.run_autopilot();
         }
 
-        let spawning = self.frac() < self.plan.spawn_until && !self.done;
+        self.run_guide(dt, input, story, &mut sfx);
+        self.nudge(dt, story);
+        let spawning = self.frac() < self.plan.spawn_until
+            && !self.done
+            && !self.reading
+            && !self.guide.active();
         for ev in self.nav.update(dt, story, spawning) {
             match &ev {
                 NavEvent::ShipArrived { callsign } => {
@@ -366,7 +426,7 @@ impl Shift {
 
         // COMMS: read and answer while the console shows it; deadlines run regardless.
         let on_comms = self.view == View::Console && self.lean > 0.85 && self.tab == Tab::Comms;
-        let mut cev = self.inbox.tick(dt);
+        let mut cev = self.inbox.tick(if self.reading { 0.0 } else { dt * self.time_scale });
         if on_comms {
             cev.extend(self.inbox.update(dt, input, story, &self.flags));
         }
@@ -409,6 +469,119 @@ impl Shift {
             self.done = true;
         }
         sfx
+    }
+
+    /// Ends the guided night: ordinary rules and traffic from here on.
+    fn end_guide(&mut self, story: &Story) {
+        let _ = story;
+        self.guide = Guide::Done;
+        self.nav.tune.safe = false;
+    }
+
+    /// The guided first night: one lesson at a time, nothing at risk, no clock.
+    fn run_guide(&mut self, dt: f32, input: &Input, story: &Story, sfx: &mut Vec<Sfx>) {
+        if !self.guide.active() {
+            return;
+        }
+        self.guide_t += dt;
+        let say = |s: &mut Self, key: &str| {
+            let line = story.line(key);
+            if !line.is_empty() {
+                s.log.push(line);
+            }
+        };
+        // "I know this": skip the lesson from the desk.
+        if self.guide == Guide::Lean
+            && self.view == View::Desk
+            && self.lean <= 0.0
+            && (input.pressed(Key::Back) || (input.click && input.mouse.is_some_and(desk::skip_hit)))
+        {
+            self.flags.insert("tut_skip".into());
+            say(self, "tut_skip");
+            self.end_guide(story);
+            sfx.push(Sfx::Confirm);
+            return;
+        }
+        match self.guide {
+            Guide::Lean => {
+                if self.view == View::Console && self.lean > 0.85 {
+                    self.guide = Guide::Plot;
+                    self.guide_t = 0.0;
+                }
+            }
+            Guide::Plot => {
+                if self.guide_t > 1.8 && self.nav.ships.is_empty() {
+                    if let Some(i) = self.nav.spawn_ship(story) {
+                        let callsign = self.nav.ships[i].callsign.clone();
+                        self.say(story, StoryEvent::ShipArrived { callsign: &callsign });
+                        say(self, "tut_plot");
+                        sfx.push(Sfx::Blip);
+                    }
+                } else if self.nav.ships.iter().any(|s| !s.waypoints.is_empty()) {
+                    say(self, "tut_good");
+                    self.guide = Guide::Home;
+                    self.guide_t = 0.0;
+                } else if self.guide_t > 14.0 && self.guide_t < 14.1 {
+                    say(self, "tut_plot_again");
+                }
+            }
+            Guide::Home => {
+                if self.nav.stats.home >= 1 {
+                    say(self, "tut_home");
+                    self.guide = Guide::Second;
+                    self.guide_t = 0.0;
+                }
+            }
+            Guide::Second => {
+                if self.guide_t > 7.0 && self.nav.ships.iter().all(|s| !s.active()) {
+                    if self.nav.spawn_ship(story).is_some() {
+                        say(self, "tut_second");
+                        sfx.push(Sfx::Blip);
+                        self.guide = Guide::Pulse;
+                        self.guide_t = 0.0;
+                    }
+                }
+            }
+            Guide::Pulse => {
+                // The last lesson: the beacon pulse, then the night is yours.
+                if self.guide_t > 9.0 && !self.pulse_taught() {
+                    say(self, "tut_pulse");
+                    self.flags.insert("tut_pulse_said".into());
+                }
+                let pulsed = self.pulse_flash > 0.0 || self.nav.pulse.is_some();
+                let ships_clear = self.nav.ships.iter().all(|s| !s.active());
+                if pulsed || (ships_clear && self.guide_t > 12.0) || self.guide_t > 40.0 {
+                    say(self, "tut_done");
+                    self.end_guide(story);
+                    self.nav.delay_spawn(10.0 * self.nav.tune.pace);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Once, if a ship has sat unplotted for a long while, say how to plot it.
+    fn nudge(&mut self, dt: f32, story: &Story) {
+        if self.flags.contains("hint_plot_said") || self.guide.active() || self.autopilot {
+            return;
+        }
+        let waiting = self
+            .nav
+            .ships
+            .iter()
+            .any(|s| s.state == ShipState::Holding && !s.locked && s.waypoints.is_empty());
+        self.idle_wait = if waiting { self.idle_wait + dt } else { 0.0 };
+        if self.idle_wait > 18.0 && self.bot.is_none() {
+            self.flags.insert("hint_plot_said".into());
+            let line = story.line("hint_plot");
+            if !line.is_empty() {
+                self.log.push(line);
+            }
+        }
+    }
+
+    fn pulse_taught(&self) -> bool {
+        self.flags.contains("tut_pulse_said")
     }
 
     fn run_director(&mut self, story: &Story, sfx: &mut Vec<Sfx>) {
@@ -907,6 +1080,7 @@ impl Shift {
                 .iter()
                 .filter(|q| **q == crate::notebook::Q::Open)
                 .count(),
+            guide_note: self.guide == Guide::Lean,
             console: &self.console,
         };
         desk::draw(out, &v, self.lean);
@@ -1067,8 +1241,8 @@ mod tests {
 
     #[test]
     fn the_sim_runs_while_you_sit_at_the_desk() {
-        let (mut s, story) = fresh(0);
-        for _ in 0..(10.0 / 0.05) as usize {
+        let (mut s, story) = fresh(1);
+        for _ in 0..(14.0 / 0.05) as usize {
             s.update(0.05, &Input::default(), &story);
         }
         assert!(!s.nav.ships.is_empty(), "a ship should have called in");
@@ -1118,6 +1292,67 @@ mod tests {
     }
 
     #[test]
+    fn the_guided_night_holds_the_clock_until_the_first_ship_is_home() {
+        let (mut s, story) = fresh(0);
+        assert_eq!(s.guide, Guide::Lean);
+        // At the desk nothing arrives and the clock waits.
+        for _ in 0..200 {
+            s.update(0.05, &Input::default(), &story);
+        }
+        assert_eq!(s.t, 0.0);
+        assert!(s.nav.ships.is_empty());
+        s.update(0.016, &Input::with_pressed(&[Key::Enter]), &story);
+        for _ in 0..80 {
+            s.update(0.05, &Input::default(), &story);
+        }
+        assert_eq!(s.guide, Guide::Plot);
+        assert_eq!(s.nav.ships.len(), 1, "one practice ship");
+        assert_eq!(s.t, 0.0, "the clock waits for the first line");
+        // Plotting a line moves the lesson on; the clock still waits until it docks.
+        s.nav.ships[0].waypoints.push(Vec2::new(40.0, 40.0));
+        s.update(0.05, &Input::default(), &story);
+        assert_eq!(s.guide, Guide::Home);
+        assert!(s.log.contains("THE LINE HOLDS"));
+    }
+
+    #[test]
+    fn nothing_can_be_lost_while_the_night_is_guided() {
+        let (mut s, story) = fresh(0);
+        s.update(0.016, &Input::with_pressed(&[Key::Enter]), &story);
+        for _ in 0..80 {
+            s.update(0.05, &Input::default(), &story);
+        }
+        let rock = s.nav.rocks[0].pos;
+        s.nav.ships[0].pos = rock;
+        for _ in 0..10 {
+            s.update(0.05, &Input::default(), &story);
+        }
+        assert_eq!(s.nav.stats.lost, 0);
+        // Skipping the lesson makes the rocks deadly again.
+        let (mut k, story) = fresh(0);
+        k.update(0.016, &Input::with_pressed(&[Key::Back]), &story);
+        assert_eq!(k.guide, Guide::Done);
+        assert!(k.flags.contains("tut_skip"));
+        assert!(!k.nav.tune.safe);
+    }
+
+    #[test]
+    fn reading_a_message_pauses_the_clock_and_arrivals() {
+        let (mut s, story) = fresh(1);
+        s.view = View::Console;
+        s.lean = 1.0;
+        s.tab = Tab::Comms;
+        s.update(0.05, &Input::default(), &story);
+        s.inbox.deliver("dez_hello", &story);
+        let t0 = s.t;
+        for _ in 0..40 {
+            s.update(0.05, &Input::default(), &story);
+        }
+        assert!(s.reading);
+        assert_eq!(s.t, t0, "the night waits while you read");
+    }
+
+    #[test]
     fn director_events_fire_once_and_in_order() {
         let (mut s, story) = fresh(1);
         let mut glitches = 0;
@@ -1137,7 +1372,7 @@ mod tests {
     fn waypoint_clicks_work_in_the_console() {
         let (mut s, story) = fresh(0);
         s.update(0.016, &Input::with_pressed(&[Key::Enter]), &story);
-        for _ in 0..40 {
+        for _ in 0..80 {
             s.update(0.05, &Input::default(), &story);
         }
         assert!(s.nav.selected.is_some(), "no ship to plot for");
