@@ -13,6 +13,7 @@ pub fn items(has_continue: bool) -> Vec<&'static str> {
         v.push("CONTINUE");
     }
     v.push("NEW SHIFT");
+    v.push("CONTROLS");
     v.push("QUIT");
     v
 }
@@ -90,7 +91,7 @@ pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time
     }
     let x = kit::hint(c, 8, 189, "UP/DN", "SELECT");
     kit::hint(c, x + 6, 189, "ENTER", "CONFIRM");
-    c.text_right(312, 189, "DEMO BUILD", DIM);
+    c.text_right(312, 189, "V0.9", DIM);
 }
 
 #[cfg(test)]
@@ -99,7 +100,7 @@ mod tests {
 
     #[test]
     fn continue_only_when_a_save_exists() {
-        assert_eq!(items(false), vec!["NEW SHIFT", "QUIT"]);
+        assert_eq!(items(false), vec!["NEW SHIFT", "CONTROLS", "QUIT"]);
         assert_eq!(items(true)[0], "CONTINUE");
     }
 
