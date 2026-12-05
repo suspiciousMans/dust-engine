@@ -213,6 +213,76 @@ impl Tour {
                 g.sim.phase = Phase::Finished;
                 g.set_screen(Screen::End);
             } },
+            Shot { name: "31_market_street", settle: 24, setup: |g| {
+                place_r(g, 2, (-6.0, 22.0), 0.0, 0.12, 13.0, 0);
+                free(g, [-12.0, 7.0, 34.0], [4.0, 5.0, -50.0]);
+            } },
+            Shot { name: "32_market_plaza", settle: 24, setup: |g| {
+                place_r(g, 2, (8.0, -28.0), 0.4, 0.14, 12.0, 1);
+            } },
+            Shot { name: "33_bolt_stairs", settle: 24, setup: |g| {
+                place_r(g, 2, (-46.0, -80.0), 0.0, 0.2, 12.0, 1);
+                free(g, [-70.0, 10.0, -64.0], [-30.0, 6.0, -108.0]);
+            } },
+            Shot { name: "34_bolt_break", settle: 40, setup: |g| {
+                place_r(g, 2, (-18.0, -100.0), -1.5708, 0.18, 11.0, 1);
+                g.sim.found = 0b1000000;
+                free(g, [-6.0, 16.0, -76.0], [4.0, 4.0, -108.0]);
+            } },
+            Shot { name: "35_rope_bridge", settle: 50, setup: |g| {
+                place_r(g, 2, (-12.0, -100.0), -1.5708, 0.18, 11.0, 1);
+                g.sim.unlocked = 1 << 4;
+                g.sim.span_anim = 0.8;
+            } },
+            Shot { name: "36_market_echo", settle: 8, setup: |g| {
+                place_r(g, 2, (14.0, -28.0), 0.0, 0.2, 12.0, 0);
+                free(g, [26.0, 8.0, -20.0], [-2.0, 3.0, -52.0]);
+                g.sim.echo = Some(EchoPlay { index: 0, t: 12.0 });
+            } },
+            Shot { name: "37_lake_shore", settle: 24, setup: |g| {
+                place_r(g, 3, (0.0, -24.0), 0.0, 0.16, 12.0, 0);
+            } },
+            Shot { name: "38_lake_pier", settle: 24, setup: |g| {
+                place_r(g, 3, (0.0, -52.0), 0.0, 0.2, 12.0, 1);
+                free(g, [14.0, 9.0, -34.0], [0.0, 0.0, -98.0]);
+            } },
+            Shot { name: "39_stepping_stones", settle: 50, setup: |g| {
+                place_r(g, 3, (0.0, -57.0), 0.0, 0.22, 12.0, 1);
+                g.sim.unlocked = 1 << 6;
+                g.sim.span_anim = 1.0;
+            } },
+            Shot { name: "40_shield_boss", settle: 24, setup: |g| {
+                place_r(g, 3, (0.0, -104.0), 0.0, 0.2, 12.0, 1);
+                g.sim.unlocked = 1 << 6;
+                g.sim.span_anim = 1.0;
+                free(g, [18.0, 11.0, -88.0], [0.0, 1.0, -120.0]);
+            } },
+            Shot { name: "41_lake_echo", settle: 8, setup: |g| {
+                place_r(g, 3, (0.0, -104.0), 0.0, 0.2, 12.0, 1);
+                g.sim.unlocked = 1 << 6;
+                g.sim.span_anim = 1.0;
+                free(g, [26.0, 10.0, -90.0], [0.0, 3.0, -112.0]);
+                g.sim.echo = Some(EchoPlay { index: 1, t: 12.0 });
+            } },
+            Shot { name: "42_crown_field", settle: 24, setup: |g| {
+                place_r(g, 4, (0.0, -40.0), 0.0, 0.14, 14.0, 2);
+                free(g, [-24.0, 12.0, -30.0], [0.0, 55.0, -170.0]);
+            } },
+            Shot { name: "43_giant_palm", settle: 24, setup: |g| {
+                place_r(g, 4, (0.0, -92.0), 0.0, 0.2, 12.0, 3);
+            } },
+            Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
+                place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
+                g.sim.unlocked = 1 << 8;
+                g.sim.span_anim = 1.0;
+                free(g, [30.0, 20.0, -90.0], [0.0, 6.0, -150.0]);
+            } },
+            Shot { name: "45_the_crown", settle: 24, setup: |g| {
+                place_r(g, 4, (0.0, -181.0), 0.0, 0.1, 14.0, 4);
+                g.sim.unlocked = 1 << 8;
+                g.sim.span_anim = 1.0;
+                free(g, [-60.0, 70.0, -110.0], [0.0, 105.0, -190.0]);
+            } },
             Shot { name: "14_staring_figures", settle: 24, setup: |g| {
                 place(g, (-45.0, 60.0), 2.16, 0.08, 6.0, 3);
                 free(g, [-55.0, 2.2, 63.0], [-60.0, 3.0, 70.0]);

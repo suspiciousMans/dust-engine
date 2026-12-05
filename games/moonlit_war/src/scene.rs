@@ -12,7 +12,7 @@ use dust_engine::mesh::GpuMesh;
 
 use crate::gfx::{Frame, Gfx};
 use crate::sim::{Phase, Sim, ECHO_LEN};
-use crate::world::{figure_parts, part, Part, Shape, SWORD};
+use crate::world::{figure_parts, part, rot_z, Part, Shape, SWORD};
 
 pub const FAR: f32 = 1200.0;
 pub const MOON_RADIUS: f32 = 0.15;
@@ -205,14 +205,26 @@ impl Scene {
         if let Some(sp) = w.spans.first() {
             let n = sp.slabs.len();
             for k in 0..sim.slabs_visible() {
-                let (top, size) = sp.slab(k);
+                let (top, mut size) = sp.slab(k);
+                // A hair of gap on the travel axis so the planks read as separate steps.
+                if size.x < size.z { size.x *= 0.9 } else { size.z *= 0.9 }
                 let grow = ((sim.span_anim * n as f32) - k as f32).clamp(0.0, 1.0);
                 let rise = (1.0 - grow) * 2.5;
                 let m = Mat4::from_translation(top - Vec3::new(0.0, rise, 0.0)) * Mat4::from_scale(size);
                 let c = sp.color;
-                g.draw(gl, &g.prims.cube, &m, [c[0] * 0.55, c[1] * 0.55, c[2] * 0.5, 1.0], 0.8 * grow + 0.2);
-                let rim = Mat4::from_translation(top + Vec3::new(0.0, 0.2 - rise, 0.0)) * Mat4::from_scale(Vec3::new(size.x, 0.06, size.z));
-                g.draw(gl, &g.prims.cube, &rim, [c[0], c[1], c[2], 1.0], 2.0 * grow);
+                g.draw(gl, &g.prims.cube, &m, [c[0] * 0.4, c[1] * 0.4, c[2] * 0.36, 1.0], 0.22 * grow + 0.1);
+                // A glowing frame rather than a glowing plate, so each step reads on its own.
+                let t = 0.16;
+                let y = top + Vec3::new(0.0, 0.2 - rise, 0.0);
+                for (off, sc) in [
+                    (Vec3::new(size.x * 0.5 - t * 0.5, 0.0, 0.0), Vec3::new(t, 0.06, size.z)),
+                    (Vec3::new(-size.x * 0.5 + t * 0.5, 0.0, 0.0), Vec3::new(t, 0.06, size.z)),
+                    (Vec3::new(0.0, 0.0, size.z * 0.5 - t * 0.5), Vec3::new(size.x, 0.06, t)),
+                    (Vec3::new(0.0, 0.0, -size.z * 0.5 + t * 0.5), Vec3::new(size.x, 0.06, t)),
+                ] {
+                    let rim = Mat4::from_translation(y + off) * Mat4::from_scale(sc);
+                    g.draw(gl, &g.prims.cube, &rim, [c[0], c[1], c[2], 1.0], 1.6 * grow);
+                }
             }
         }
 
@@ -448,6 +460,93 @@ impl Scene {
                 self.ghost(gl, Vec3::new(crate::regions::SPX, gy, -165.0), 0.0, 60.0, -0.25 + 0.4 * u, a * 0.75, None);
                 let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.6, 120.0, 0.6), [0.6, 0.8, 1.0], 1.2);
                 draw_parts(gl, g, &Mat4::from_translation(Vec3::new(crate::regions::SPX, 3.0, -176.0)), &[col], a * 0.4 * u, 0.2);
+            }
+            (2, 0) => {
+                // The market trades: ghosts drift around the well, each carrying something small.
+                for i in 0..14 {
+                    let ang = i as f32 / 14.0 * std::f32::consts::TAU + sim.time * (0.12 + (i % 3) as f32 * 0.03) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let rad = 9.0 + (i % 4) as f32 * 2.2;
+                    let p = Vec3::new(ang.cos() * rad, 0.2, -50.0 + ang.sin() * rad);
+                    let goods = part(Shape::Cube, Vec3::new(0.5, 1.2, 0.2), Quat::IDENTITY, Vec3::splat(0.35), [1.0, 0.8, 0.5], 1.0);
+                    self.ghost(gl, p, -ang, 2.0, 0.0, a * (u * 4.0).min(1.0), Some(goods));
+                }
+            }
+            (2, 1) => {
+                // The crowd runs for the bolt; it falls out of the sky and breaks across the street.
+                let zc = -crate::regions::BOLT_Z;
+                for i in 0..10 {
+                    let prog = ((u * 1.5) - i as f32 * 0.04).clamp(0.0, 1.0);
+                    let x = -46.0 + prog * 40.0;
+                    let hop = (sim.time * 7.0 + i as f32).sin().abs() * 0.12;
+                    self.ghost(gl, Vec3::new(x, 9.0 + hop, zc + (i % 3) as f32 * 1.4 - 1.4), -half, 2.0, 0.0, a * (1.0 - ((u - 0.75) * 4.0).clamp(0.0, 1.0)), None);
+                }
+                let drop = ((u - 0.55) * 3.0).clamp(0.0, 1.0);
+                let col = part(Shape::Cylinder, Vec3::new(0.0, 90.0 * (1.0 - drop * drop), 0.0), Quat::IDENTITY, Vec3::new(1.4, 180.0, 1.4), [0.7, 0.85, 1.0], 1.3);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 0.0, zc)), &[col], a * 0.8 * (1.0 - drop * 0.8), 0.2);
+            }
+            (2, _) => {
+                // A child holds out a loaf to a giant that kneels in the street.
+                let gy = sim.world.map.height_at(0.0, -200.0);
+                self.ghost(gl, Vec3::new(0.0, gy, -200.0), 0.0, 60.0, 0.25 + 0.1 * (sim.time * 0.4).sin(), a * 0.8, None);
+                let loaf = part(Shape::Sphere, Vec3::new(0.0, 1.0, 0.9), Quat::IDENTITY, Vec3::new(0.7, 0.35, 0.45), [1.0, 0.8, 0.5], 1.4);
+                self.ghost(gl, Vec3::new(0.0, sim.world.map.height_at(0.0, -170.0), -170.0), 0.0, 1.3, 0.0, a * (u * 3.0).min(1.0), Some(loaf));
+                let beam = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.5, 120.0, 0.5), [1.0, 0.85, 0.6], 1.1);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 0.0, -170.0)), &[beam], a * 0.3 * u, 0.2);
+            }
+            (3, 0) => {
+                // Shield-bearers march down the pier, a disc of steel on every arm.
+                for i in 0..12 {
+                    let prog = ((u * 1.2) - i as f32 * 0.05).clamp(0.0, 1.0);
+                    let z = -28.0 - 34.0 * prog;
+                    let lane = if i % 2 == 0 { -1.0 } else { 1.0 };
+                    let shield = part(Shape::Cylinder, Vec3::new(0.7, 1.1, 0.0), rot_z(90.0), Vec3::new(1.5, 0.12, 1.5), [0.7, 0.85, 1.0], 0.9);
+                    self.ghost(gl, Vec3::new(lane, 0.8, z), 0.0, 2.0, 0.0, a, Some(shield));
+                }
+            }
+            (3, 1) => {
+                // They lock shields in a ring on the boss, and the ring lifts the moon out of the water.
+                for i in 0..16 {
+                    let ang = i as f32 / 16.0 * std::f32::consts::TAU;
+                    let p = Vec3::new(ang.cos() * 11.0, 0.8, -112.0 + ang.sin() * 11.0);
+                    let shield = part(Shape::Cylinder, Vec3::new(0.0, 1.1, 0.9), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::new(1.7, 0.12, 1.7), [0.7, 0.85, 1.0], 0.9);
+                    self.ghost(gl, p, -ang + half, 2.0, 0.0, a * (u * 4.0).min(1.0), Some(shield));
+                }
+                let moon = part(Shape::Sphere, Vec3::new(0.0, 6.0 + 20.0 * u, 0.0), Quat::IDENTITY, Vec3::splat(9.0), [0.8, 0.9, 1.0], 1.6);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 0.0, -112.0)), &[moon], a * 0.7 * u, 0.2);
+            }
+            (3, _) => {
+                // The giant lies down in the lake, and the lake closes over it like a lid.
+                let sink = (u * 1.4).clamp(0.0, 1.0);
+                self.ghost(gl, Vec3::new(0.0, -2.0 - sink * 18.0, -190.0), 0.0, 60.0, 1.2, a * 0.8 * (1.0 - sink * 0.5), None);
+                for k in 0..7 {
+                    let x = (k as f32 - 3.0) * 3.0;
+                    self.ghost(gl, Vec3::new(x, sim.world.map.height_at(x, -168.0).max(0.8), -168.0), 0.0, 2.0, 0.5, a, None);
+                }
+            }
+            (4, 0) => {
+                // The host gathers on the field, banners up, and turns to face the giant.
+                for i in 0..24 {
+                    let row = i / 8;
+                    let x = (i % 8) as f32 * 3.0 - 10.5;
+                    let z = -30.0 - row as f32 * 4.0;
+                    let pole = part(Shape::Cylinder, Vec3::new(0.5, 2.0, 0.0), Quat::IDENTITY, Vec3::new(0.08, 4.0, 0.08), [0.7, 0.85, 1.0], 0.8);
+                    self.ghost(gl, Vec3::new(x, sim.world.map.height_at(x, z), z), 0.0, 2.0, 0.0, a * (u * 3.0 - row as f32 * 0.4).clamp(0.0, 1.0), if i % 3 == 0 { Some(pole) } else { None });
+                }
+            }
+            (4, 1) => {
+                // A small figure with a hammer and a lantern forges the Crown on the giant's open palm.
+                let hammer = part(Shape::Cube, Vec3::new(0.6, 1.8 + (sim.time * 6.0).sin().abs() * 0.8, 0.0), Quat::IDENTITY, Vec3::new(0.5, 0.4, 0.4), [1.0, 0.8, 0.5], 1.0);
+                self.ghost(gl, Vec3::new(0.0, 3.0, -108.0), 0.0, 2.2, 0.0, a, Some(hammer));
+                let ring = part(Shape::Cylinder, Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY, Vec3::new(5.0, 0.4, 5.0), [1.0, 0.62, 0.3], 1.5);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(0.0, 3.0 + 6.0 * u, -112.0)), &[ring], a * 0.9, 0.2);
+            }
+            (4, _) => {
+                // Ossan bows, the Crown comes down, and for one breath the great eye in the sky looks back.
+                let eye = part(Shape::Sphere, Vec3::new(0.0, 97.0, -174.0), Quat::IDENTITY, Vec3::new(9.0 * (0.3 + 0.7 * u), 9.0 * (0.3 + 0.7 * u), 2.0), [0.9, 0.95, 1.0], 2.0);
+                draw_parts(gl, g, &Mat4::IDENTITY, &[eye], a * 0.8, 0.2);
+                for k in 0..4 {
+                    self.ghost(gl, Vec3::new((k as f32 - 1.5) * 2.4, sim.world.map.height_at(0.0, -170.0).max(12.6), -181.0), 0.0, 2.0, 0.0, a, None);
+                }
             }
             _ => {}
         }
