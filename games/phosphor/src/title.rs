@@ -72,16 +72,17 @@ pub fn draw(
     // The lighthouse on its rock, lower left, throwing its beam up across the sky;
     // a few rocks and a late ship on the right.
     let full = Rect::new(0, 0, 320, 200);
-    let (lx, ly) = art::lighthouse(c, 44, 188, 62, time);
+    let (lx, ly) = art::lighthouse(c, 46, 176, 100, time);
     art::beam(
         c,
         lx,
         ly,
-        -0.42 + (time * 0.35).sin() * 0.1,
+        -1.65 + (time * 0.45).sin() * 0.55,
         130,
-        0.55,
+        0.5,
         full,
     );
+    art::lighthouse(c, 46, 176, 100, time);
     for (x, y, r) in [(262, 140, 6), (284, 160, 4), (240, 168, 3)] {
         let pts: Vec<(i32, i32)> = (0..9)
             .map(|k| {
