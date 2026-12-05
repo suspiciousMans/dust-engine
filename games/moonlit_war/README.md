@@ -15,6 +15,9 @@ Controller (auto-detected, hints switch to button names): left stick move, right
 confirm, X light the path, RB special move, Y swap character, d-pad up journal, Back map, Start pause, B back, d-pad menus.
 Tab swaps character on the keyboard, F is the special move.
 
+## Vaults
+Each region hides a sealed vault: two rune plates stand apart, and both must be lit together. A plate stays lit for 12 seconds after you step off, so a lone Walker can sprint between them, but a party does it easily. Inside: letters, ledgers and the heir's name.
+
 ## Party play (couch co-op, 1 to 4 players)
 Title screen, "Party play". Each controller joins with A and picks a character (Walker, Wizard, Brannoc, Wren); the
 keyboard can be a player too. Everyone shares one camera (player one's right stick or mouse) and is tethered to the group.

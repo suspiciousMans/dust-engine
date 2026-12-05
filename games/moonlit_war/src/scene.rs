@@ -130,6 +130,14 @@ impl Scene {
                 l.push((p, 18.0, [0.95 * k, 0.62 * k, 0.3 * k]));
             }
         }
+        // Lit rune plates glow.
+        for v in &sim.world.vaults {
+            for k in 0..2 {
+                if v.hold[k] > 0.0 && v.open < 1.0 {
+                    l.push((v.plates[k] + Vec3::new(0.0, 1.2, 0.0), 12.0, [0.35, 0.55, 1.0]));
+                }
+            }
+        }
         // The Wizard's lantern when a player (or the leader's body) carries it.
         if sim.kind_of(0) == crate::party::Kind::Wizard {
             let k = self.mood.lantern;
@@ -275,6 +283,7 @@ impl Scene {
 
         self.draw_pools(gl, sim, eye);
         self.draw_fire(gl, sim);
+        self.draw_vaults(gl, sim, anim_time);
         self.draw_actors(gl, sim, anim_time);
         self.draw_watchers(gl, sim, eye);
         self.draw_motes(gl, sim);
@@ -349,6 +358,22 @@ impl Scene {
                 Shape::Model(m) => &self.gfx.models[m.index()],
             };
             self.gfx.draw(gl, mesh, &(proj * *base * p.local), [0.025, 0.04, 0.08, 1.0], 0.0);
+        }
+    }
+
+    /// The vault's moving parts: the door slab and the two rune plates.
+    fn draw_vaults(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        for v in &sim.world.vaults {
+            let sink = v.open * v.open * (3.0 - 2.0 * v.open) * 5.3;
+            let door = crate::world::part(Shape::Model(Model::SealDoor), v.center + Vec3::new(0.0, -sink, 4.5), Quat::IDENTITY, Vec3::ONE, [1.0; 3], 0.0);
+            draw_parts(gl, g, &Mat4::IDENTITY, &[door], 1.0, 0.0);
+            for k in 0..2 {
+                let lit = (v.hold[k] / 3.0).clamp(0.0, 1.0);
+                let pulse = if v.open >= 1.0 { 0.9 } else { 0.25 + 1.7 * lit * (0.85 + 0.15 * (anim_time * 6.0).sin()) };
+                let plate = crate::world::part(Shape::Model(Model::RunePlate), v.plates[k] + Vec3::new(0.0, -0.05 - 0.12 * lit, 0.0), Quat::IDENTITY, Vec3::ONE, [1.0; 3], pulse);
+                draw_parts(gl, g, &Mat4::IDENTITY, &[plate], 1.0, 0.0);
+            }
         }
     }
 

@@ -7,6 +7,8 @@ use dust_engine::follow::{heading_of, FollowTuning, PartyTrail};
 use dust_engine::glam::{Quat, Vec2, Vec3};
 
 mod coop;
+mod vault;
+pub use vault::PLATE_HOLD;
 pub use coop::{ability_owner, Body, PadInput, LEASH};
 
 use crate::party::{Companion, Kind, Skill};
@@ -74,6 +76,8 @@ pub enum Event {
     Shuffled,
     /// A new player took up a character.
     Joined,
+    /// Both rune plates held: the region's vault opens.
+    VaultOpened,
     /// A watcher is close and nobody is looking at it.
     Stalked,
     /// The watchers reached the Walker; the dream sets them back.
@@ -134,6 +138,8 @@ pub struct Sim {
     pub notes_seen: u64,
     /// Which stillness moments have played (bit = region * 3 + k) and the cooldown before the next.
     pub stills_seen: u32,
+    /// Bit per region whose vault has been opened.
+    pub vaults_open: u32,
     pub still_cooldown: f32,
     pub stalk_cooldown: f32,
     /// Who plays whom: slot 0 steers the leader's body, the rest steer companions.
@@ -206,6 +212,7 @@ impl Sim {
             found: 0,
             notes_seen: 0,
             stills_seen: 0,
+            vaults_open: 0,
             still_cooldown: 12.0,
             stalk_cooldown: 0.0,
             roster: vec![Kind::Walker],
@@ -260,6 +267,7 @@ impl Sim {
         self.found = 0;
         self.notes_seen = 0;
         self.stills_seen = 0;
+        self.vaults_open = 0;
         self.still_cooldown = 12.0;
         self.echo = None;
         self.echo_cooldown = 0.0;
@@ -272,6 +280,7 @@ impl Sim {
             self.world = World::new(0);
             self.region = 0;
         }
+        self.sync_vaults();
         self.player.pos.y = self.world.support(SPAWN.0, SPAWN.1, 50.0);
         self.last_safe = self.player.pos;
         self.lines.clear();
@@ -511,6 +520,7 @@ impl Sim {
         self.update_rest(dt, &input);
         self.update_notes(&input);
         self.update_stillness(dt);
+        self.update_vaults(dt);
         self.update_swaps(&input);
         self.update_skills(dt, &input);
         self.update_watchers(dt);
@@ -829,6 +839,7 @@ impl Sim {
         self.explored_store[self.region] = std::mem::take(&mut self.explored);
         self.world = World::new(region);
         self.region = region;
+        self.sync_vaults();
         self.gate_open = (0..ECHO_COUNT).all(|i| self.has_echo(i));
         self.phase = Phase::Play;
         self.phase_t = 0.0;
@@ -879,6 +890,7 @@ impl Sim {
         extra.insert("region".to_string(), self.region as f32);
         extra.insert("walked".to_string(), self.walked);
         extra.insert("stills".to_string(), self.stills_seen as f32);
+        extra.insert("vaults".to_string(), self.vaults_open as f32);
         for i in 0..64 {
             if self.notes_seen & (1u64 << i) != 0 {
                 extra.insert(format!("note:{i}"), 1.0);
@@ -909,6 +921,8 @@ impl Sim {
         self.unlocked = g("unlocked") as u32;
         self.walked = g("walked");
         self.stills_seen = g("stills") as u32;
+        self.vaults_open = g("vaults") as u32;
+        self.sync_vaults();
         self.notes_seen = 0;
         for i in 0..64 {
             if g(&format!("note:{i}")) > 0.5 {

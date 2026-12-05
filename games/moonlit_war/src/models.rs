@@ -94,6 +94,9 @@ pub enum Model {
     GateArch,
     StairBlock,
     Girder,
+    VaultHouse,
+    SealDoor,
+    RunePlate,
     // Lived-in props (see props.rs).
     Barrel,
     CrateBox,
@@ -113,7 +116,7 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 87] = [
+    pub const ALL: [Model; 90] = [
         Model::WalkerBody, Model::WalkerHead, Model::WalkerArm, Model::WalkerLeg, Model::Eyes,
         Model::WizardRobe, Model::WizardHood, Model::WizardArm, Model::WizardStaff, Model::Lantern, Model::Flame,
         Model::BrannocTorso, Model::BrannocHelm, Model::BrannocArm, Model::BrannocLeg, Model::BrannocShield, Model::BrannocSword,
@@ -121,7 +124,7 @@ impl Model {
         Model::HollowBody, Model::HollowWing, Model::Soldier, Model::Watcher,
         Model::Tree0, Model::Tree1, Model::Tree2, Model::Tree3, Model::Rock0, Model::Rock1, Model::Rock2, Model::Rock3,
         Model::Tent, Model::Log, Model::FireStone, Model::StandingStone, Model::LampPost,
-        Model::SwordBlade, Model::SwordShard, Model::SwordHilt, Model::SwordGuard, Model::SpearShaftA, Model::SpearShaftB, Model::SpearHead, Model::KeepWall, Model::Brazier, Model::BrokenSpear, Model::BoltEast, Model::BoltWest, Model::StallWarm, Model::StallCool, Model::Well, Model::PierLong, Model::PierShort, Model::PierEnd, Model::ShieldBoss, Model::ShieldInlay, Model::ShieldRim, Model::OssanLegL, Model::OssanLegR, Model::OssanTorso, Model::OssanHead, Model::OssanArm, Model::OssanHand, Model::OssanShoulder, Model::Crown, Model::Banner, Model::GateArch, Model::StairBlock, Model::Girder,
+        Model::SwordBlade, Model::SwordShard, Model::SwordHilt, Model::SwordGuard, Model::SpearShaftA, Model::SpearShaftB, Model::SpearHead, Model::KeepWall, Model::Brazier, Model::BrokenSpear, Model::BoltEast, Model::BoltWest, Model::StallWarm, Model::StallCool, Model::Well, Model::PierLong, Model::PierShort, Model::PierEnd, Model::ShieldBoss, Model::ShieldInlay, Model::ShieldRim, Model::OssanLegL, Model::OssanLegR, Model::OssanTorso, Model::OssanHead, Model::OssanArm, Model::OssanHand, Model::OssanShoulder, Model::Crown, Model::Banner, Model::GateArch, Model::StairBlock, Model::Girder, Model::VaultHouse, Model::SealDoor, Model::RunePlate,
         Model::Barrel, Model::CrateBox, Model::Sack, Model::Bedroll, Model::CookPot, Model::Cart, Model::Table, Model::Chair, Model::Rowboat, Model::Offering, Model::Doll, Model::Boots, Model::ClothLine, Model::TallyStone, Model::ToySword,
     ];
 
@@ -203,6 +206,9 @@ impl Model {
             Model::GateArch => crate::landmarks::gate_arch(),
             Model::StairBlock => crate::landmarks::stair_block(),
             Model::Girder => crate::landmarks::girder(),
+            Model::VaultHouse => crate::landmarks::vault_house(),
+            Model::SealDoor => crate::landmarks::seal_door(),
+            Model::RunePlate => crate::landmarks::rune_plate(),
             Model::Barrel => crate::props::barrel(),
             Model::CrateBox => crate::props::crate_box(),
             Model::Sack => crate::props::sack(),

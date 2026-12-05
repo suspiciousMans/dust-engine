@@ -1029,3 +1029,81 @@ fn a_player_can_join_and_leave() {
     assert_ne!(s.kind_of(0), Kind::Walker);
     assert!(s.party.iter().all(|c| c.human.is_none()));
 }
+
+// ---- vaults ---------------------------------------------------------------
+
+#[test]
+fn every_vault_is_sealed_but_its_plates_can_be_reached() {
+    for r in 0..REGION_COUNT {
+        let mut w = World::new(r);
+        let all = w.spans.iter().fold(0, |m, s| m | s.bit);
+        assert_eq!(w.vaults.len(), 1, "region {r}");
+        let v = &w.vaults[0];
+        let door = Vec3::new(v.center.x, v.center.y, v.center.z + 4.5);
+        let inside = Vec3::new(v.center.x, v.center.y, v.center.z - 1.0);
+        let plates = v.plates;
+        assert!(w.blocked_with(door.x, door.z, door.y, all), "region {r}: the door does not block");
+        {
+            let can = reach(&w, all);
+            assert!(can(plates[0]) && can(plates[1]), "region {r}: a plate cannot be reached");
+            assert!(!can(inside), "region {r}: the vault is not sealed");
+        }
+        w.vaults[0].open = 1.0;
+        let can = reach(&w, all);
+        assert!(can(inside), "region {r}: the vault cannot be entered when open");
+        for (i, n) in crate::notes::NOTES.iter().enumerate().filter(|(_, n)| n.region == r) {
+            let y = w.map.height_at(n.at.0, n.at.1);
+            assert!(can(Vec3::new(n.at.0, y, n.at.1)), "region {r}: note {i} '{}' cannot be reached", n.title);
+        }
+    }
+}
+
+#[test]
+fn one_walker_can_hold_both_plates_by_running_between_them() {
+    let mut s = play_sim();
+    s.watchers_stalk = false;
+    let v = &s.world.vaults[0];
+    let (p0, p1) = (v.plates[0], v.plates[1]);
+    s.player.pos = p0;
+    s.step(&SimInput::default(), DT);
+    assert!(!s.vault_is_open());
+    // Walk to the other plate within the hold time.
+    let dir = Vec2::new(p1.x - p0.x, p1.z - p0.z).normalize();
+    walk(&mut s, dir, 3.5);
+    run(&mut s, SimInput::default(), 0.5);
+    assert!(s.vault_is_open(), "stepping on both plates in turn did not open the vault");
+}
+
+#[test]
+fn the_seal_holds_if_you_take_too_long() {
+    let mut s = play_sim();
+    s.watchers_stalk = false;
+    let (p0, p1) = (s.world.vaults[0].plates[0], s.world.vaults[0].plates[1]);
+    s.player.pos = p0;
+    run(&mut s, SimInput::default(), 0.5);
+    s.player.pos = p0 + Vec3::new(0.0, 0.0, -20.0);
+    run(&mut s, SimInput::default(), crate::sim::PLATE_HOLD + 1.0);
+    s.player.pos = p1;
+    run(&mut s, SimInput::default(), 0.5);
+    assert!(!s.vault_is_open(), "an expired plate still counted");
+}
+
+#[test]
+fn two_players_open_the_vault_together_and_it_stays_open() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    let (p0, p1) = (s.world.vaults[0].plates[0], s.world.vaults[0].plates[1]);
+    s.player.pos = p0;
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = p1;
+    }
+    s.step(&SimInput::default(), DT);
+    assert!(s.vault_is_open());
+    run(&mut s, SimInput::default(), 4.0);
+    assert!(s.world.vaults[0].open >= 1.0, "the door did not finish opening");
+    // Saved and restored.
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert!(t.vault_is_open());
+    assert!(t.world.vaults[0].open >= 1.0);
+}
