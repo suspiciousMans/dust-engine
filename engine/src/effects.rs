@@ -89,8 +89,9 @@ impl FadeCurve {
 /// `scale` is a multiplier `(from, to)` applied to the entity's
 /// `Transform::scale` as it was on the first [`apply_fades`] (remembered in
 /// the component, so repeated ticks don't compound). `alpha` is `(from, to)`
-/// and is exposed through [`Fade::alpha`] for the renderer/game to read;
-/// `MeshRenderer` has no alpha channel of its own yet.
+/// and is exposed through [`Fade::alpha`]; `renderer::fade` draws it (shaders
+/// declaring `uFadeOut`, as the built-in PBR and sandbox mesh shaders do);
+/// `MeshRenderer` itself carries no alpha.
 ///
 /// A `Fade` on an entity without a `Lifetime` does nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,4 +1,5 @@
 mod bloom;
+pub mod fade;
 mod framebuffer;
 mod grid;
 mod particles;
