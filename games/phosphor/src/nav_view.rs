@@ -421,7 +421,7 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
         inner.x,
         by + 22,
         if nav.pulse_cooldown <= 0.0 {
-            "BEACON READY"
+            "PULSE READY"
         } else {
             "CHARGING"
         },
