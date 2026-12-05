@@ -63,7 +63,7 @@ void main() {
 "#;
 
 /// Bloom look. `intensity` is applied by the composite pass.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BloomSettings {
     /// Brightness (max channel, 0..1+) above which pixels glow.
     pub threshold: f32,
@@ -241,5 +241,23 @@ impl BloomPass {
         gl.delete_program(self.blur);
         gl.delete_program(self.copy);
         gl.delete_vertex_array(self.vao);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_settings_are_sane() {
+        let d = BloomSettings::default();
+        assert!(d.threshold > 0.0 && d.intensity > 0.0 && d.iterations >= 1);
+    }
+
+    #[test]
+    fn settings_roundtrip_through_ron() {
+        let s = BloomSettings { threshold: 0.5, knee: 0.1, intensity: 1.2, iterations: 3 };
+        let text = ron::to_string(&s).unwrap();
+        assert_eq!(ron::from_str::<BloomSettings>(&text).unwrap(), s);
     }
 }

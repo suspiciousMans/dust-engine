@@ -72,6 +72,11 @@ pub struct RenderParams {
     /// shadow-patched mesh shaders; see GUIDE.md "Shadows".
     #[serde(default)]
     pub shadows: crate::renderer::ShadowSettings,
+    /// Opt-in bloom (threshold, knee, intensity, blur iterations) for this
+    /// look; `None` = off. Apply with `Renderer::apply_profile_bloom`.
+    /// `#[serde(default)]` so older profiles load unchanged (no bloom).
+    #[serde(default)]
+    pub bloom: Option<crate::renderer::BloomSettings>,
 }
 
 fn default_light_dir() -> [f32; 3] {
@@ -99,6 +104,7 @@ impl Default for RenderParams {
             backface_culling: true,
             hud: HudStyle::default(),
             shadows: Default::default(),
+            bloom: None,
         }
     }
 }
@@ -191,5 +197,29 @@ impl ProfileCycler {
     pub fn select(&mut self, index: usize) -> &ShaderProfile {
         self.index = index.min(self.profiles.len() - 1);
         self.current()
+    }
+}
+
+#[cfg(test)]
+mod bloom_tests {
+    use super::*;
+
+    #[test]
+    fn bloom_defaults_off_and_roundtrips() {
+        let mut p = RenderParams::default();
+        assert!(p.bloom.is_none());
+        p.bloom = Some(crate::renderer::BloomSettings::default());
+        let text = ron::to_string(&p).unwrap();
+        let back: RenderParams = ron::from_str(&text).unwrap();
+        assert_eq!(back.bloom, p.bloom);
+    }
+
+    #[test]
+    fn old_profile_without_bloom_still_loads() {
+        let mut v = ron::to_string(&RenderParams::default()).unwrap();
+        v = v.replace(",bloom:None", "");
+        assert!(!v.contains("bloom"));
+        let back: RenderParams = ron::from_str(&v).unwrap();
+        assert!(back.bloom.is_none());
     }
 }

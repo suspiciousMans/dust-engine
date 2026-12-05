@@ -290,6 +290,14 @@ impl Renderer {
         }
     }
 
+    /// Applies the bloom look stored in a shader profile's `RenderParams`
+    /// (`None` turns bloom off). Cheap when nothing changed.
+    pub fn apply_profile_bloom(&mut self, gl: &glow::Context, params: &crate::profile::RenderParams) {
+        if self.bloom_settings != params.bloom {
+            self.set_bloom(gl, params.bloom);
+        }
+    }
+
     pub fn bloom_settings(&self) -> Option<BloomSettings> {
         self.bloom_settings
     }
