@@ -20,6 +20,7 @@ fn play_sim() -> Sim {
     let mut s = Sim::new(Story::load(&root()));
     s.phase = Phase::Play;
     s.phase_t = 0.0;
+    s.siege_on = false;
     s
 }
 
@@ -876,6 +877,7 @@ fn co_op_sim(roster: &[Kind]) -> Sim {
     s.phase = Phase::Play;
     s.phase_t = 0.0;
     s.watchers_stalk = false;
+    s.siege_on = false;
     s.cam_yaw = 0.0;
     s
 }
@@ -1106,4 +1108,169 @@ fn two_players_open_the_vault_together_and_it_stays_open() {
     t.apply_save(&save);
     assert!(t.vault_is_open());
     assert!(t.world.vaults[0].open >= 1.0);
+}
+
+// ---- the Long Night ----
+
+fn at_fire_night(s: &mut Sim, night: u32) {
+    s.siege_on = true;
+    s.night = night;
+    let f = s.fire_pos();
+    s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+    s.place_party(0.0);
+}
+
+fn shade_at(s: &mut Sim, p: Vec3) {
+    let siege = s.siege.as_mut().expect("a siege");
+    siege.shades.push(crate::sim::Shade { pos: p, yaw: 0.0 });
+}
+
+#[test]
+fn the_first_night_is_just_sleep_but_the_second_brings_the_dark() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 0);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.rest.is_some() && s.siege.is_none());
+    let mut s = play_sim();
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_some(), "the long night did not start");
+    assert!(s.rest.is_none());
+    // And it can be switched off.
+    let mut s = play_sim();
+    at_fire_night(&mut s, 3);
+    s.siege_on = false;
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.rest.is_some() && s.siege.is_none());
+}
+
+#[test]
+fn a_lone_walker_can_hold_the_fire_with_the_flare() {
+    for night in 1..=5 {
+        let mut s = play_sim();
+        at_fire_night(&mut s, night);
+        s.step(&SimInput { interact: true, ..Default::default() }, DT);
+        let mut flares = 0;
+        for _ in 0..(120.0 / DT) as usize {
+            let near = s.siege.as_ref().map_or(false, |g| g.shades.iter().any(|sh| (sh.pos - s.player.pos).length() < 22.0));
+            s.step(&SimInput { special: near, ..Default::default() }, DT);
+            flares += s.events.iter().filter(|e| matches!(e, Event::Flare)).count();
+            s.events.clear();
+            if s.siege.is_none() {
+                break;
+            }
+        }
+        assert!(s.siege.is_none(), "night {night}: still besieged");
+        assert!(s.sieges_won & (1 << night) != 0, "night {night}: the siege was lost (flares {flares})");
+        assert!(s.rest.is_some(), "winning should lead into sleep");
+    }
+}
+
+#[test]
+fn standing_still_with_no_answer_loses_the_fire() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 3);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    run(&mut s, SimInput::default(), 120.0);
+    assert!(s.siege.is_none());
+    assert_eq!(s.sieges_won, 0, "should not have won doing nothing");
+    assert!(s.siege_fails >= 1);
+}
+
+#[test]
+fn walking_off_stops_the_fire_burning() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    run(&mut s, SimInput::default(), 3.0);
+    let held = s.siege.as_ref().unwrap().t;
+    assert!(held > 2.0);
+    let f = s.fire_pos();
+    place(&mut s, f.x + 30.0, f.z);
+    run(&mut s, SimInput::default(), 2.0);
+    assert!(s.siege.as_ref().map_or(0.0, |g| g.t) < held);
+}
+
+#[test]
+fn a_touched_player_goes_down_and_a_friend_stands_them_up() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_some());
+    // Put Wren away from the walker, with a shade on her.
+    let f = s.fire_pos();
+    let wren = f + Vec3::new(-8.0, 0.0, -8.0);
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = wren;
+    }
+    shade_at(&mut s, wren + Vec3::new(0.5, 0.0, 0.0));
+    s.step(&SimInput::default(), DT);
+    assert!(s.is_down(1), "Wren should be down");
+    assert!(!s.is_down(0));
+    // A downed player cannot walk.
+    let at = s.pos_of(1);
+    let mut inp = SimInput::default();
+    inp.others[0].mv = Vec2::Y;
+    run(&mut s, inp, 0.5);
+    assert!(s.pos_of(1).distance(at) < 0.1);
+    // The Walker walks over and stands beside her.
+    s.player.pos = at + Vec3::new(1.5, 0.0, 0.0);
+    run(&mut s, SimInput::default(), 2.5);
+    assert!(!s.is_down(1), "the friend should have pulled Wren up");
+}
+
+#[test]
+fn a_raised_shield_and_a_scamper_both_turn_the_touch_aside() {
+    let mut s = co_op_sim(&[Kind::Brannoc, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    let f = s.fire_pos();
+    let b = s.pos_of(0);
+    // Brannoc braces; a shade right on Wren is stalled by the shield and nothing happens to either.
+    s.step(&SimInput { special: true, ..Default::default() }, DT);
+    shade_at(&mut s, b + Vec3::new(1.0, 0.0, 0.0));
+    s.step(&SimInput::default(), DT);
+    assert!(!s.is_down(0), "sheltered Brannoc fell");
+    let _ = f;
+    // Wren scampers: a shade on her does nothing for the moment.
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    let mut inp = SimInput::default();
+    inp.others[0].special = true;
+    s.step(&inp, DT);
+    let w = s.pos_of(1);
+    shade_at(&mut s, w);
+    s.step(&SimInput::default(), DT);
+    assert!(!s.is_down(1), "Wren was caught mid-scamper");
+}
+
+#[test]
+fn when_everyone_is_down_the_fire_fails_and_the_dark_relents_after_two_tries() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    for attempt in 0..2 {
+        s.step(&SimInput { interact: true, ..Default::default() }, DT);
+        assert!(s.siege.is_some(), "attempt {attempt} did not start");
+        for slot in 0..2 {
+            let p = s.pos_of(slot);
+            shade_at(&mut s, p);
+        }
+        s.step(&SimInput::default(), DT);
+        assert!(s.siege.is_none(), "everyone down should end the siege");
+        assert_eq!(s.sieges_won, 0);
+    }
+    // Third time the dark lets them sleep.
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_none() && s.rest.is_some());
+}
+
+#[test]
+fn the_long_night_survives_save_and_load() {
+    let mut s = play_sim();
+    s.sieges_won = 0b110;
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert_eq!(t.sieges_won, 0b110);
 }

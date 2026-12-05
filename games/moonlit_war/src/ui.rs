@@ -310,6 +310,10 @@ pub struct HudModel {
     pub markers: Vec<Marker>,
     /// Other players' prompts (co-op).
     pub extra_prompts: Vec<Prompt>,
+    /// The Long Night: (fire held 0..1, shades banished).
+    pub siege: Option<(f32, u32)>,
+    /// Badges over anyone who is down.
+    pub downs: Vec<Marker>,
     pub show_hud: bool,
     pub dialogue: Option<DialogueModel>,
 }
@@ -464,6 +468,18 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
         p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::from_rgb(255, 232, 190), h.flash * h.flash * 0.16));
     }
     if h.show_hud {
+        if let Some((prog, banished)) = h.siege {
+            let w = 260.0 * u;
+            let c = Pos2::new(m.w * 0.5, 38.0 * u);
+            tracked(p, c, Align2::CENTER_CENTER, "THE LONG NIGHT", FontId::new(10.5 * u, medium()), EMBER, 3.2 * u);
+            let r = Rect::from_center_size(Pos2::new(c.x, c.y + 16.0 * u), egui::vec2(w, 4.0 * u));
+            p.rect_filled(r, 2.0, a(Color32::BLACK, 0.55));
+            p.rect_filled(Rect::from_min_size(r.min, egui::vec2(w * prog, r.height())), 2.0, a(EMBER, 0.95));
+            tracked(p, Pos2::new(c.x, c.y + 32.0 * u), Align2::CENTER_CENTER, &format!("HOLD THE FIRE   ·   {} BANISHED", banished), FontId::new(9.5 * u, medium()), DIM, 2.2 * u);
+        }
+        for mk in &h.downs {
+            badge(p, u, Pos2::new(mk.at.x, mk.at.y), &mk.label, rgb(mk.color), false);
+        }
         for mk in &h.markers {
             badge(p, u, Pos2::new(mk.at.x, mk.at.y), &mk.label, rgb(mk.color), mk.dim);
         }
@@ -654,7 +670,7 @@ pub fn draw_settings(p: &Painter, m: &Metrics, st: &mut MenuState, s: &mut Setti
     tracked(p, Pos2::new(mg, m.h * 0.17), Align2::LEFT_CENTER, "SETTINGS", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.17 + 44.0 * u), Align2::LEFT_CENTER, "Preferences", FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
 
-    let rows = 7;
+    let rows = 8;
     let top = m.h * 0.36;
     let step = 46.0 * u;
     let colw = (m.w * 0.42).max(420.0 * u);
@@ -675,7 +691,7 @@ pub fn draw_settings(p: &Painter, m: &Metrics, st: &mut MenuState, s: &mut Setti
         }
         let selected = st.sel == i;
         let col = if selected { Color32::from_rgb(240, 245, 255) } else { DIM };
-        let label = ["MOUSE SENSITIVITY", "INVERT LOOK", "FIELD OF VIEW", "PIXEL SIZE", "BLOOM", "VOLUME", "BACK"][i];
+        let label = ["MOUSE SENSITIVITY", "INVERT LOOK", "FIELD OF VIEW", "PIXEL SIZE", "BLOOM", "VOLUME", "THE LONG NIGHT", "BACK"][i];
         if selected {
             diamond(p, Pos2::new(mg - 14.0 * u, y), 2.6 * u, Some(EMBER), EMBER);
         }
@@ -754,6 +770,13 @@ pub fn draw_settings(p: &Painter, m: &Metrics, st: &mut MenuState, s: &mut Setti
                 }
                 if dir != 0.0 {
                     s.volume += dir * 0.05;
+                    changed = true;
+                }
+            }
+            6 => {
+                tracked(p, Pos2::new(vx, y), Align2::RIGHT_CENTER, if s.long_night { "ON" } else { "OFF" }, FontId::new(11.5 * u, medium()), col, 2.0 * u);
+                if dir != 0.0 || (hover && inp.click) {
+                    s.long_night = !s.long_night;
                     changed = true;
                 }
             }

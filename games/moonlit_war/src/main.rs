@@ -491,7 +491,10 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare | Event::Brace | Event::Scamper => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare | Event::Brace | Event::Scamper | Event::Banished | Event::Downed | Event::Revived => {}
+                Event::SiegeStart => self.set_banner("", "The Long Night", 4.0),
+                Event::SiegeWon => self.set_banner("", "Dawn. The fire held.", 4.5),
+                Event::SiegeLost => self.set_banner("", "The fire gutters", 3.5),
                 Event::VaultOpened => self.set_banner("", "A seal gives way", 4.0),
                 Event::Swapped => {
                     let k = self.sim.kind_of(0);
@@ -514,6 +517,7 @@ impl Moonlit {
             r.set_bloom(gl, self.settings.bloom.then_some(BLOOM));
         }
         self.audio.set_volume(self.settings.volume);
+        self.sim.siege_on = self.settings.long_night;
         if let Err(e) = self.settings.save(&settings_path()) {
             log::warn!("could not save settings: {e}");
         }
@@ -575,6 +579,8 @@ impl Moonlit {
             skills: self.skill_views(),
             markers: Vec::new(),
             extra_prompts: Vec::new(),
+            siege: s.siege_view().map(|(p, b, _)| (p, b)),
+            downs: Vec::new(),
             show_hud: s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none(),
             dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done }),
         }
@@ -610,6 +616,7 @@ impl Game for Moonlit {
         self.renderer = Some(r);
         self.egui = Some(EguiState::new(ctx.gl_arc())?);
         self.audio.set_volume(self.settings.volume);
+        self.sim.siege_on = self.settings.long_night;
         if self.shots.is_some() {
             self.fixed_dt = Some(1.0 / 30.0);
         }
@@ -750,6 +757,7 @@ impl Game for Moonlit {
             hud.prompt = ps.next();
             hud.extra_prompts = ps.collect();
             hud.markers = self.player_markers(&cam, size, scale);
+            hud.downs = self.down_markers(&cam, size, scale);
         }
         let mut action = Action::None;
         let screen = self.screen;
@@ -945,7 +953,7 @@ impl Moonlit {
                 let y = s.world.map.height_at(n.at.0, n.at.1);
                 let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
                 out.push(Prompt { at, key: interact, label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
-            } else if s.near_fire_at(pos) && s.rest.is_none() {
+            } else if s.near_fire_at(pos) && s.rest.is_none() && s.siege.is_none() {
                 let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
                 out.push(Prompt { at, key: interact, label: "Rest by the fire".into() });
             }
@@ -960,6 +968,18 @@ impl Moonlit {
             }
         }
         out
+    }
+
+    /// "DOWN" badges over anyone a shade has put on the ground, with how far along their revive is.
+    fn down_markers(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Vec<ui::Marker> {
+        let s = &self.sim;
+        let Some((_, _, down)) = s.siege_view() else { return Vec::new() };
+        down.into_iter()
+            .filter_map(|(slot, prog)| {
+                let at = self.project(cam, s.pos_of(slot) + Vec3::new(0.0, 2.8, 0.0), size, scale)?;
+                Some(ui::Marker { at, label: format!("DOWN  {}%", (prog * 100.0) as u32), color: [1.0, 0.45, 0.4], dim: false })
+            })
+            .collect()
     }
 
     /// Player badges over each character in co-op.

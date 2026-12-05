@@ -7,8 +7,10 @@ use dust_engine::follow::{heading_of, FollowTuning, PartyTrail};
 use dust_engine::glam::{Quat, Vec2, Vec3};
 
 mod coop;
+mod siege;
 mod vault;
 pub use vault::PLATE_HOLD;
+pub use siege::{Shade, Siege, HOLD_RADIUS};
 pub use coop::{ability_owner, Body, PadInput, LEASH};
 
 use crate::party::{Companion, Kind, Skill};
@@ -78,6 +80,18 @@ pub enum Event {
     Joined,
     /// Both rune plates held: the region's vault opens.
     VaultOpened,
+    /// The dark comes for the fire.
+    SiegeStart,
+    /// The fire held until dawn.
+    SiegeWon,
+    /// The fire guttered; the party gets another go.
+    SiegeLost,
+    /// A shade touched someone.
+    Downed,
+    /// A friend pulled someone up.
+    Revived,
+    /// A flare or beacon burned shades away.
+    Banished,
     /// A watcher is close and nobody is looking at it.
     Stalked,
     /// The watchers reached the Walker; the dream sets them back.
@@ -140,6 +154,13 @@ pub struct Sim {
     pub stills_seen: u32,
     /// Bit per region whose vault has been opened.
     pub vaults_open: u32,
+    /// The Long Night: the siege in progress, who is down (revive progress), nights held (bit per night), failed tries tonight.
+    pub siege: Option<Siege>,
+    pub downed: [Option<f32>; 4],
+    pub sieges_won: u32,
+    pub siege_fails: u32,
+    /// Off in tests and for anyone who would rather just sleep.
+    pub siege_on: bool,
     pub still_cooldown: f32,
     pub stalk_cooldown: f32,
     /// Who plays whom: slot 0 steers the leader's body, the rest steer companions.
@@ -213,6 +234,11 @@ impl Sim {
             notes_seen: 0,
             stills_seen: 0,
             vaults_open: 0,
+            siege: None,
+            downed: [None; 4],
+            sieges_won: 0,
+            siege_fails: 0,
+            siege_on: true,
             still_cooldown: 12.0,
             stalk_cooldown: 0.0,
             roster: vec![Kind::Walker],
@@ -268,6 +294,10 @@ impl Sim {
         self.notes_seen = 0;
         self.stills_seen = 0;
         self.vaults_open = 0;
+        self.siege = None;
+        self.downed = [None; 4];
+        self.sieges_won = 0;
+        self.siege_fails = 0;
         self.still_cooldown = 12.0;
         self.echo = None;
         self.echo_cooldown = 0.0;
@@ -514,6 +544,20 @@ impl Sim {
                 o.mv = Vec2::ZERO;
             }
         }
+        // Anyone a shade has put down lies where they fell.
+        for i in 0..4 {
+            if self.downed[i].is_some() {
+                if i == 0 {
+                    input.mv = Vec2::ZERO;
+                    input.interact = false;
+                    input.ability = false;
+                    input.special = false;
+                    input.swap = false;
+                } else {
+                    input.others[i - 1] = PadInput::default();
+                }
+            }
+        }
         self.update_bodies(&input, dt);
         self.update_party(dt);
         self.update_echo(dt);
@@ -523,6 +567,7 @@ impl Sim {
         self.update_vaults(dt);
         self.update_swaps(&input);
         self.update_skills(dt, &input);
+        self.update_siege(dt);
         self.update_watchers(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
@@ -628,7 +673,7 @@ impl Sim {
     }
 
     fn update_watchers(&mut self, dt: f32) {
-        let live = self.watchers_stalk && self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none() && self.echo.is_none();
+        let live = self.watchers_stalk && self.siege.is_none() && self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none() && self.echo.is_none();
         self.stalk_cooldown = (self.stalk_cooldown - dt).max(0.0);
         let humans = self.human_positions();
         let fwd = Vec2::new(-self.cam_yaw.sin(), -self.cam_yaw.cos());
@@ -730,13 +775,18 @@ impl Sim {
             let p = self.pos_of(s);
             input.slot(s).interact && self.near_fire_at(p) && self.note_at(p).is_none()
         });
-        if self.rest.is_none() && wants_rest && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
-            self.rest = Some(0.0);
+        if self.rest.is_none() && self.siege.is_none() && wants_rest && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
+            if self.siege_on && self.night >= 1 && self.sieges_won & (1 << self.night.min(31)) == 0 && self.siege_fails < 2 {
+                self.begin_siege();
+            } else {
+                self.rest = Some(0.0);
+            }
         }
         if let Some(t) = self.rest {
             let nt = t + dt;
             if t < 2.0 && nt >= 2.0 {
                 self.night += 1;
+                self.siege_fails = 0;
                 self.events.push(Event::NightPassed(self.night));
                 if self.roster.len() > 1 && self.shuffle {
                     self.shuffle_roles();
@@ -891,6 +941,7 @@ impl Sim {
         extra.insert("walked".to_string(), self.walked);
         extra.insert("stills".to_string(), self.stills_seen as f32);
         extra.insert("vaults".to_string(), self.vaults_open as f32);
+        extra.insert("sieges".to_string(), self.sieges_won as f32);
         for i in 0..64 {
             if self.notes_seen & (1u64 << i) != 0 {
                 extra.insert(format!("note:{i}"), 1.0);
@@ -922,6 +973,7 @@ impl Sim {
         self.walked = g("walked");
         self.stills_seen = g("stills") as u32;
         self.vaults_open = g("vaults") as u32;
+        self.sieges_won = g("sieges") as u32;
         self.sync_vaults();
         self.notes_seen = 0;
         for i in 0..64 {

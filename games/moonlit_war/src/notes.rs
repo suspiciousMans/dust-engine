@@ -116,3 +116,25 @@ pub const STILLNESS: [[&str; 3]; 5] = [
         "He is not sleeping. You know that now.",
     ],
 ];
+
+/// Said as the dark gathers at the fire, by night.
+pub const SIEGE_START: [&str; 7] = [
+    "Something has noticed the fire. Hold it until dawn. Use what each of you can do.",
+    "They are back, and more of them. Stay near the fire. If someone falls, stand beside them.",
+    "They remember the way now. Keep the fire between you and the dark.",
+    "These ones are patient. Be more.",
+    "The dark knows your names tonight. Do not answer.",
+    "Nearly the last of them. Nearly the last of you.",
+    "Everything that was ever left behind is walking in. Hold.",
+];
+
+/// Said when dawn comes and the fire is still lit, by night.
+pub const SIEGE_WON: [&str; 7] = [
+    "Grey light. The fire is small and alive. That will do.",
+    "They leave the way they came: without looking back. Sleep.",
+    "Morning. You counted each other, and it came out even.",
+    "The ground where they stood is warm. Nobody says anything about it.",
+    "You held. The dark learned something, and so did you.",
+    "Dawn takes its time, and then it does not. Sleep.",
+    "The fire is still burning. After all this, it is still burning.",
+];
