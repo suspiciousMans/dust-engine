@@ -118,6 +118,22 @@ pub fn letterbox(p: &Painter, m: &Metrics, amount: f32) {
     p.rect_filled(Rect::from_min_size(Pos2::new(0.0, m.h - bar), egui::vec2(m.w, bar)), 0.0, Color32::BLACK);
 }
 
+static PAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the last input came from a controller (switches every hint to button names).
+pub fn set_pad(on: bool) {
+    PAD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn pad() -> bool {
+    PAD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Pick the keyboard or the controller wording for a hint line.
+pub fn hint(kb: &'static str, pad_text: &'static str) -> &'static str {
+    if pad() { pad_text } else { kb }
+}
+
 pub struct Prompt {
     /// Screen position (egui points) the prompt hangs from; None = bottom centre.
     pub at: Option<Vec2>,
@@ -188,7 +204,7 @@ pub fn draw_dialogue(p: &Painter, m: &Metrics, d: &DialogueModel) {
     let rows = wrap(p, &d.text, &font, col_w);
     // Lay out from the bottom up: help line, choices, text, speaker.
     let mut y = m.h - 44.0 * u;
-    let hint = if d.choices.is_empty() { if d.line_done { "ENTER  ·  CONTINUE" } else { "ENTER  ·  SKIP" } } else { "W  S  ·  CHOOSE        ENTER  ·  SAY IT" };
+    let hint = if d.choices.is_empty() { if d.line_done { hint("ENTER  ·  CONTINUE", "A  ·  CONTINUE") } else { hint("ENTER  ·  SKIP", "A  ·  SKIP") } } else { hint("W  S  ·  CHOOSE        ENTER  ·  SAY IT", "D-PAD  ·  CHOOSE        A  ·  SAY IT") };
     let blink = if d.line_done || !d.choices.is_empty() { 0.55 + 0.45 * (d.t * 3.0).sin() } else { 0.35 };
     tracked(p, Pos2::new(x0 + col_w, y), Align2::RIGHT_BOTTOM, hint, FontId::new(9.5 * u, medium()), a(DIM, blink * enter), 2.6 * u);
     y -= 30.0 * u;
@@ -284,14 +300,14 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
     }
     // First-minute controls hint.
     if h.controls_hint > 0.01 {
-        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      F  FLARE      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, hint("WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      F  FLARE      ESC  PAUSE", "L STICK  MOVE      R STICK  LOOK      RT  RUN      RB  FLARE      Y  JOURNAL      BACK  MAP      START  PAUSE"), FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
     }
     if let Some((oil, flash)) = h.oil {
         // A slim lantern gauge, bottom right: two halves, one per flare.
         let w = 74.0 * u;
         let x1 = m.w - mg;
         let y = m.h - 34.0 * u;
-        tracked(p, Pos2::new(x1, y - 10.0 * u), Align2::RIGHT_BOTTOM, "F  LANTERN", FontId::new(9.5 * u, medium()), a(DIM, 0.9), 2.2 * u);
+        tracked(p, Pos2::new(x1, y - 10.0 * u), Align2::RIGHT_BOTTOM, hint("F  LANTERN", "RB  LANTERN"), FontId::new(9.5 * u, medium()), a(DIM, 0.9), 2.2 * u);
         for k in 0..2 {
             let r = Rect::from_min_size(Pos2::new(x1 - w + k as f32 * (w * 0.5 + 2.0 * u), y), egui::vec2(w * 0.5 - 2.0 * u, 3.0 * u));
             p.rect_filled(r, 1.0, a(Color32::BLACK, 0.5));
@@ -433,7 +449,7 @@ pub fn draw_title(p: &Painter, m: &Metrics, st: &mut MenuState, story_title: &st
     let items = [("Continue", can_continue), ("Begin", true), ("Settings", true), ("Quit", true)];
     let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.60), &items, inp);
     tracked(p, Pos2::new(mg, m.h - 26.0 * u - m.h * 0.09), Align2::LEFT_BOTTOM, "THE RIVERBLADE  ·  DEMO", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
-    tracked(p, Pos2::new(m.w - mg, m.h - 26.0 * u - m.h * 0.09), Align2::RIGHT_BOTTOM, "↑ ↓  SELECT      ENTER  CONFIRM", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+    tracked(p, Pos2::new(m.w - mg, m.h - 26.0 * u - m.h * 0.09), Align2::RIGHT_BOTTOM, hint("↑ ↓  SELECT      ENTER  CONFIRM", "D-PAD  SELECT      A  CONFIRM"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     match pick {
         Some(0) => Action::Continue,
         Some(1) => Action::NewGame,
@@ -592,7 +608,7 @@ pub fn draw_settings(p: &Painter, m: &Metrics, st: &mut MenuState, s: &mut Setti
         }
     }
     s.clamp();
-    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "↑ ↓  SELECT      ← →  ADJUST      ESC  BACK", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, hint("↑ ↓  SELECT      ← →  ADJUST      ESC  BACK", "D-PAD  SELECT / ADJUST      B  BACK"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     if inp.back {
         return Action::Back;
     }
@@ -683,7 +699,7 @@ pub fn draw_map(p: &Painter, m: &Metrics, mm: &MapModel, night: u32) {
     tracked(p, Pos2::new(mg, m.h * 0.24), Align2::LEFT_CENTER, "WREN'S MAP", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 44.0 * u), Align2::LEFT_CENTER, &mm.title, FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 80.0 * u), Align2::LEFT_CENTER, &format!("NIGHT {}", roman(night + 1)), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
-    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "M  OR  ESC  CLOSE", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, hint("M  OR  ESC  CLOSE", "B  OR  BACK  CLOSE"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
 }
 
 pub fn draw_end(p: &Painter, m: &Metrics, kicker: &str, lines: &[String], found: u32, of: u32, nights: u32, walked: f32, t: f32) -> bool {
@@ -742,5 +758,5 @@ pub fn draw_journal(p: &Painter, m: &Metrics, region_name: &str, page: usize, pa
             y += 34.0 * u;
         }
     }
-    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "A  D  CHANGE PAGE      J  OR  ESC  CLOSE", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, hint("A  D  CHANGE PAGE      J  OR  ESC  CLOSE", "LB  RB  CHANGE PAGE      B  OR  Y  CLOSE"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
 }
