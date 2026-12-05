@@ -246,10 +246,23 @@ fn a_closed_gate_does_not_let_you_through() {
 #[test]
 fn finishing_the_last_region_ends_the_game() {
     let mut s = play_sim();
-    s.enter_region(REGION_COUNT - 1);
+    enter(&mut s, REGION_COUNT - 1);
     hear_all(&mut s);
+    // The last echo leads to the Crown choice, not straight to the credits.
+    run(&mut s, SimInput::default(), 4.0);
+    let d = s.dialogue.as_ref().expect("the final scene begins");
+    assert_eq!(s.story.scenes[d.scene].when, "final");
+    let n = s.story.scenes[d.scene].lines.len();
+    for _ in 0..n {
+        advance(&mut s);
+    }
+    s.step(&confirm(), DT); // take off the Crown
+    for _ in 0..4 {
+        advance(&mut s);
+    }
     assert_eq!(s.phase, Phase::Ending);
     assert_eq!(s.objective(), REGION_COUNT * 4);
+    assert!(s.ending.is_some());
     run(&mut s, SimInput::default(), ENDING_LEN + 1.0);
     assert_eq!(s.phase, Phase::Finished);
 }

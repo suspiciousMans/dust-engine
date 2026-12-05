@@ -246,7 +246,9 @@ impl World {
         w.build_camp();
         w.scatter();
         w.build_staring();
-        w.build_gate();
+        if region + 1 < crate::regions::REGION_COUNT {
+            w.build_gate();
+        }
         w
     }
 
