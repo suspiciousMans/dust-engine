@@ -343,14 +343,7 @@ impl World {
             let (x0, x1) = (a.x + 106.0, a.x + 114.0);
             let (z0, z1) = (a.z - 8.0 - depth, a.z - 8.0);
             self.platforms.push(Aabb { min: Vec3::new(x0, 0.0, z0), max: Vec3::new(x1, rise, z1) });
-            steps.push(part(
-                Shape::Cube,
-                Vec3::new((x0 + x1) * 0.5 - a.x, rise * 0.5, (z0 + z1) * 0.5 - a.z),
-                id,
-                Vec3::new(x1 - x0, rise, z1 - z0),
-                [0.27, 0.29, 0.31],
-                0.0,
-            ));
+            steps.push(part(Shape::Model(Model::StairBlock), Vec3::new((x0 + x1) * 0.5 - a.x, 0.0, (z0 + z1) * 0.5 - a.z), id, Vec3::new(x1 - x0, rise, z1 - z0), [1.0; 3], 0.0));
         }
         // Lanterns of the pilgrims on the steps: tiny warm points.
         steps.push(part(Shape::Sphere, Vec3::new(104.0, 1.6, -13.0), id, Vec3::splat(0.5), [1.0, 0.65, 0.3], 2.6));
