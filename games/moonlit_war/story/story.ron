@@ -99,6 +99,10 @@
         "[STORY HOOK] Climb the blade and cross the river.",
         "[STORY HOOK] Reach the broken tip. The Wizard can light the way.",
         "[STORY HOOK] Return to the fire.",
+        "[STORY HOOK] Spearhold: walk the spear toward the keep.",
+        "[STORY HOOK] Spearhold: cross the broken shaft. Brannoc can raise the shield wall.",
+        "[STORY HOOK] Spearhold: climb to the keep and hear what the spear remembers.",
+        "[STORY HOOK] Spearhold: the gate is open.",
     ],
     ending_lines: [
         "[STORY HOOK] The giant looks up. The dream was the war asking to be finished.",

@@ -38,6 +38,7 @@ pub struct Scene {
     chunk_meshes: HashMap<(usize, usize, usize), GpuMesh>,
     chunk_lod: HashMap<(usize, usize), usize>,
     motes: Vec<Vec3>,
+    region: usize,
     /// Campfire flicker and fog colour, supplied each frame by the scripts.
     pub mood: crate::scripting::Mood,
 }
@@ -79,7 +80,7 @@ impl Scene {
                 Vec3::new(hash(f) * 90.0 - 45.0, hash(f + 400.0) * 5.0 + 0.5, hash(f + 800.0) * 90.0 - 45.0)
             })
             .collect();
-        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, mood: crate::scripting::fallback(0.0, 0, 0.0, ECHO_LEN) })
+        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, region: 0, mood: crate::scripting::fallback(0.0, 0, 0.0, ECHO_LEN, [0.032, 0.048, 0.092]) })
     }
 
     /// Streams terrain chunk meshes in for the LOD each chunk currently wants.
@@ -127,9 +128,14 @@ impl Scene {
             let site = sim.world.echoes[index.min(sim.world.echoes.len() - 1)].pos;
             l.push((site + Vec3::new(0.0, 12.0, 0.0), 70.0, [0.3 * a, 0.55 * a, 1.0 * a]));
         }
-        if sim.lantern_anim > 0.01 {
-            let k = sim.world.ledge + Vec3::new(10.0, 6.0, 0.0);
-            l.push((k, 26.0, [1.0 * sim.lantern_anim, 0.7 * sim.lantern_anim, 0.35 * sim.lantern_anim]));
+        if let (true, Some(sp)) = (sim.span_anim > 0.01, sim.world.spans.first()) {
+            let k = sp.ledge + Vec3::new(0.0, 6.0, 0.0) + (sp.slabs.last().map(|s| (s.min + s.max) * 0.5).unwrap_or(sp.ledge) - sp.ledge) * 0.5;
+            let a = sim.span_anim;
+            l.push((k, 26.0, [sp.color[0] * a, sp.color[1] * a * 0.9, sp.color[2] * a * 0.8]));
+        }
+        // The gate's pale doorway.
+        if sim.gate_open {
+            l.push((sim.world.gate + Vec3::new(0.0, 6.0, 4.0), 40.0, [0.4, 0.6, 0.9]));
         }
         l
     }
@@ -152,6 +158,11 @@ impl Scene {
 
     /// Draws everything into the currently bound scene target.
     pub fn render(&mut self, gl: &glow::Context, sim: &Sim, cam: &Cam, internal: (f32, f32), aspect: f32, anim_time: f32) {
+        if self.region != sim.world.region {
+            self.region = sim.world.region;
+            self.chunk_meshes.clear();
+            self.chunk_lod.clear();
+        }
         let frame = self.frame(sim, cam, internal, aspect);
         let eye = cam.eye;
         self.ensure_terrain(gl, sim, eye);
@@ -191,15 +202,18 @@ impl Scene {
         }
 
         // Lantern path slabs rising out of the dark, one by one.
-        let shown = sim.slabs_visible();
-        for k in 0..shown.min(w.lantern_platforms.len()) {
-            let (top, size) = w.lantern_slab(k);
-            let grow = ((sim.lantern_anim * crate::world::LANTERN_SLABS as f32) - k as f32).clamp(0.0, 1.0);
-            let rise = (1.0 - grow) * 2.5;
-            let m = Mat4::from_translation(top - Vec3::new(0.0, rise, 0.0)) * Mat4::from_scale(size);
-            g.draw(gl, &g.prims.cube, &m, [0.55, 0.42, 0.28, 1.0], 0.8 * grow + 0.2);
-            let rim = Mat4::from_translation(top + Vec3::new(0.0, 0.2 - rise, 0.0)) * Mat4::from_scale(Vec3::new(size.x, 0.06, size.z));
-            g.draw(gl, &g.prims.cube, &rim, [1.0, 0.75, 0.4, 1.0], 2.0 * grow);
+        if let Some(sp) = w.spans.first() {
+            let n = sp.slabs.len();
+            for k in 0..sim.slabs_visible() {
+                let (top, size) = sp.slab(k);
+                let grow = ((sim.span_anim * n as f32) - k as f32).clamp(0.0, 1.0);
+                let rise = (1.0 - grow) * 2.5;
+                let m = Mat4::from_translation(top - Vec3::new(0.0, rise, 0.0)) * Mat4::from_scale(size);
+                let c = sp.color;
+                g.draw(gl, &g.prims.cube, &m, [c[0] * 0.55, c[1] * 0.55, c[2] * 0.5, 1.0], 0.8 * grow + 0.2);
+                let rim = Mat4::from_translation(top + Vec3::new(0.0, 0.2 - rise, 0.0)) * Mat4::from_scale(Vec3::new(size.x, 0.06, size.z));
+                g.draw(gl, &g.prims.cube, &rim, [c[0], c[1], c[2], 1.0], 2.0 * grow);
+            }
         }
 
         // Far landmarks: always visible, pulled inside the far plane.
@@ -247,7 +261,7 @@ impl Scene {
     }
 
     fn blob_shadow(&self, gl: &glow::Context, sim: &Sim, pos: Vec3, radius: f32) {
-        let y = sim.world.support_with(pos.x, pos.z, pos.y + 0.6, sim.lantern_lit);
+        let y = sim.world.support_with(pos.x, pos.z, pos.y + 0.6, sim.unlocked);
         let m = Mat4::from_translation(Vec3::new(pos.x, y + 0.05, pos.z)) * Mat4::from_scale(Vec3::new(radius, 0.02, radius));
         self.gfx.draw(gl, &self.gfx.prims.cylinder, &m, [0.0, 0.0, 0.0, 0.5], 0.0);
     }
@@ -284,7 +298,7 @@ impl Scene {
         g.set_fog_cap(gl, 1.0);
         let mut pp = figure_parts([0.16, 0.30, 0.36], 1.85, true);
         pp.push(part(Shape::Cone, Vec3::new(0.0, 0.7, 0.18), Quat::IDENTITY, Vec3::new(0.95, 1.4, 0.35), [0.12, 0.22, 0.27], 0.3));
-        let ground = |p: Vec3| sim.world.support_with(p.x, p.z, p.y + 0.6, sim.lantern_lit);
+        let ground = |p: Vec3| sim.world.support_with(p.x, p.z, p.y + 0.6, sim.unlocked);
         self.cast_shadow(gl, ground(sim.player.pos), &(Mat4::from_translation(sim.player.pos) * Mat4::from_rotation_y(sim.player.yaw)), &pp);
         for c in &sim.party {
             self.cast_shadow(gl, ground(c.pos), &(Mat4::from_translation(c.pos) * Mat4::from_rotation_y(c.yaw)), &c.parts(anim_time));
@@ -359,8 +373,8 @@ impl Scene {
         let u = (t / ECHO_LEN).clamp(0.0, 1.0);
         let spear = |x: f32| part(Shape::Cylinder, Vec3::new(x, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8);
         let half = std::f32::consts::FRAC_PI_2;
-        match index {
-            0 => {
+        match (sim.world.region, index) {
+            (0, 0) => {
                 // The host marches up the blade toward the kneeling giant.
                 for i in 0..14 {
                     let lane = if i % 2 == 0 { -2.4 } else { 2.4 };
@@ -370,7 +384,7 @@ impl Scene {
                 }
                 self.ghost(gl, SWORD + Vec3::new(150.0, 5.0, 0.0), -half, 46.0, 0.0, a * 0.6, None);
             }
-            1 => {
+            (0, 1) => {
                 // Ranks stand shoulder to shoulder across the blade and wait.
                 for rank in 0..3 {
                     for k in 0..5 {
@@ -388,7 +402,7 @@ impl Scene {
                 let base = Mat4::from_translation(SWORD + Vec3::new(70.0, 5.0, 0.0));
                 draw_parts(gl, g, &base, &[pole, cloth], a, 0.4);
             }
-            _ => {
+            (0, _) => {
                 // At the tip the host kneels, and so does the giant.
                 let bow = (u * 2.0).clamp(0.0, 1.0) * 0.55;
                 for k in 0..9 {
@@ -402,6 +416,40 @@ impl Scene {
                 let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.7, 120.0, 0.7), [0.6, 0.8, 1.0], 1.2);
                 draw_parts(gl, g, &Mat4::from_translation(SWORD + Vec3::new(168.0, 9.0, 0.0)), &[col], a * 0.4 * u, 0.2);
             }
+            (1, 0) => {
+                // A column of spearmen files north towards the shaft, one rank after another.
+                for i in 0..16 {
+                    let lane = if i % 2 == 0 { -1.2 } else { 1.2 };
+                    let z = 40.0 - 74.0 * ((u * 1.15) - i as f32 * 0.035).clamp(0.0, 1.0);
+                    let hop = (sim.time * 6.0 + i as f32).sin().abs() * 0.1;
+                    let shaft = part(Shape::Cylinder, Vec3::new(0.5, 1.6, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.4, 0.06), [0.7, 0.85, 1.0], 0.8);
+                    self.ghost(gl, Vec3::new(crate::regions::SPX + lane, 0.4 + hop, z), 0.0, 2.0, 0.0, a, Some(shaft));
+                }
+            }
+            (1, 1) => {
+                // They cross the shaft in file. When the shaft breaks, the rest of the file walks on into the dark.
+                for i in 0..12 {
+                    let prog = ((u * 1.3) - i as f32 * 0.05).clamp(0.0, 1.0);
+                    let z = -34.0 - 70.0 * prog;
+                    let falling = z < -58.0;
+                    let drop = if falling { ((-58.0 - z) * 0.5).powi(2).min(40.0) } else { 0.0 };
+                    let tilt = if falling { 0.25 * ((-58.0 - z) / 8.0).min(3.0) } else { 0.0 };
+                    self.ghost(gl, Vec3::new(crate::regions::SPX, 3.0 - drop, z), 0.0, 2.0, tilt, a * (1.0 - drop / 50.0).max(0.0), None);
+                }
+            }
+            (1, _) => {
+                // At the keep a giant draws the spear back to throw, and the host kneels around it.
+                for k in 0..10 {
+                    let ang = k as f32 / 10.0 * std::f32::consts::TAU;
+                    let p = Vec3::new(crate::regions::SPX + ang.cos() * 14.0, 3.0, -135.0 + ang.sin() * 14.0);
+                    self.ghost(gl, p, -ang - std::f32::consts::FRAC_PI_2, 2.0, 0.5, a, None);
+                }
+                let gy = sim.world.map.height_at(crate::regions::SPX, -160.0).max(3.0);
+                self.ghost(gl, Vec3::new(crate::regions::SPX, gy, -165.0), 0.0, 60.0, -0.25 + 0.4 * u, a * 0.75, None);
+                let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.6, 120.0, 0.6), [0.6, 0.8, 1.0], 1.2);
+                draw_parts(gl, g, &Mat4::from_translation(Vec3::new(crate::regions::SPX, 3.0, -176.0)), &[col], a * 0.4 * u, 0.2);
+            }
+            _ => {}
         }
         g.set_blend(gl, false);
     }

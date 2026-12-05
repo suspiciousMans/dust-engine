@@ -340,7 +340,7 @@ pub fn draw_pause(p: &Painter, m: &Metrics, st: &mut MenuState, night: u32, foun
     p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(INK, 0.72));
     tracked(p, Pos2::new(mg, m.h * 0.24), Align2::LEFT_CENTER, "PAUSED", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 44.0 * u), Align2::LEFT_CENTER, &format!("Night {}", roman(night + 1)), FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
-    tracked(p, Pos2::new(mg, m.h * 0.24 + 80.0 * u), Align2::LEFT_CENTER, &format!("{} OF 3 ECHOES HEARD", found), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
+    tracked(p, Pos2::new(mg, m.h * 0.24 + 80.0 * u), Align2::LEFT_CENTER, &format!("{} OF {} ECHOES HEARD", found, crate::regions::REGION_COUNT * 3), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
     let items = [("Resume", true), ("Wren's map", true), ("Settings", true), ("Save", true), ("Quit to title", true)];
     match menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.52), &items, inp) {
         Some(0) => Action::Resume,
@@ -500,7 +500,10 @@ pub struct MapModel<'a> {
     pub player: Vec2,
     pub player_yaw: f32,
     pub fire: Vec2,
-    pub sword: (Vec2, Vec2),
+    /// Centre lines of the region's great landmark, drawn like Wren's sketch.
+    pub landmark: Vec<(Vec2, Vec2)>,
+    pub gate: Option<(Vec2, bool)>,
+    pub title: String,
     pub echoes: Vec<(Vec2, bool)>,
     pub river: Vec<Vec2>,
 }
@@ -533,12 +536,23 @@ pub fn draw_map(p: &Painter, m: &Metrics, mm: &MapModel, night: u32) {
     let to_screen = |v: Vec2| Pos2::new(rect.left() + (v.x / 512.0 + 0.5) * side, rect.top() + (v.y / 512.0 + 0.5) * side);
     // The dry river.
     let pts: Vec<Pos2> = mm.river.iter().map(|&v| to_screen(v)).collect();
-    p.add(egui::Shape::line(pts, Stroke::new(1.0f32, a(DIM, 0.5))));
-    // The sword, as Wren drew it.
-    let (a0, a1) = mm.sword;
-    p.line_segment([to_screen(a0), to_screen(a1)], Stroke::new(2.0 * u.max(1.0), a(SILVER, 0.8)));
-    let g = to_screen(a0 + Vec2::new(28.0, 0.0));
-    p.line_segment([Pos2::new(g.x, g.y - 6.0 * u), Pos2::new(g.x, g.y + 6.0 * u)], Stroke::new(2.0 * u.max(1.0), a(SILVER, 0.8)));
+    if pts.len() > 1 {
+        p.add(egui::Shape::line(pts, Stroke::new(1.0f32, a(DIM, 0.5))));
+    }
+    // The landmark, as Wren drew it.
+    for (a0, a1) in &mm.landmark {
+        p.line_segment([to_screen(*a0), to_screen(*a1)], Stroke::new(2.0 * u.max(1.0), a(SILVER, 0.8)));
+        let dir = (*a1 - *a0).normalize_or_zero();
+        let g = to_screen(*a0 + dir * 28.0);
+        let n = Vec2::new(-dir.y, dir.x);
+        p.line_segment([Pos2::new(g.x - n.x * 6.0 * u, g.y - n.y * 6.0 * u), Pos2::new(g.x + n.x * 6.0 * u, g.y + n.y * 6.0 * u)], Stroke::new(2.0 * u.max(1.0), a(SILVER, 0.8)));
+    }
+    if let Some((g, open)) = mm.gate {
+        let c = to_screen(g);
+        let col = if open { EMBER } else { FAINT };
+        p.rect_stroke(Rect::from_center_size(c, egui::vec2(10.0 * u, 10.0 * u)), 0.0, Stroke::new(1.0f32, col));
+        tracked(p, c + egui::vec2(12.0 * u, 0.0), Align2::LEFT_CENTER, "GATE", FontId::new(9.5 * u, medium()), col, 2.0 * u);
+    }
     // Camp and echoes.
     diamond(p, to_screen(mm.fire), 4.0 * u, Some(EMBER), EMBER);
     tracked(p, to_screen(mm.fire) + egui::vec2(10.0 * u, 0.0), Align2::LEFT_CENTER, "CAMP", FontId::new(9.5 * u, medium()), EMBER, 2.0 * u);
@@ -558,17 +572,17 @@ pub fn draw_map(p: &Painter, m: &Metrics, mm: &MapModel, night: u32) {
     // Heading.
     let mg = m.margin();
     tracked(p, Pos2::new(mg, m.h * 0.24), Align2::LEFT_CENTER, "WREN'S MAP", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
-    tracked(p, Pos2::new(mg, m.h * 0.24 + 44.0 * u), Align2::LEFT_CENTER, "The Riverblade", FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
+    tracked(p, Pos2::new(mg, m.h * 0.24 + 44.0 * u), Align2::LEFT_CENTER, &mm.title, FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 80.0 * u), Align2::LEFT_CENTER, &format!("NIGHT {}", roman(night + 1)), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
     tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "M  OR  ESC  CLOSE", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
 }
 
-pub fn draw_end(p: &Painter, m: &Metrics, lines: &[String], found: u32, nights: u32, walked: f32, t: f32) -> bool {
+pub fn draw_end(p: &Painter, m: &Metrics, lines: &[String], found: u32, of: u32, nights: u32, walked: f32, t: f32) -> bool {
     let u = m.u;
     let alpha = (t / 2.0).clamp(0.0, 1.0);
     p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::BLACK, 0.96 * alpha));
     let c = Pos2::new(m.w * 0.5, m.h * 0.34);
-    tracked(p, c, Align2::CENTER_CENTER, "END OF THE RIVERBLADE", FontId::new(11.0 * u, medium()), a(EMBER, alpha), 5.0 * u);
+    tracked(p, c, Align2::CENTER_CENTER, "END OF THE DEMO", FontId::new(11.0 * u, medium()), a(EMBER, alpha), 5.0 * u);
     for (i, l) in lines.iter().enumerate() {
         let k = ((t - 1.5 - i as f32 * 1.2) / 1.0).clamp(0.0, 1.0);
         tracked(p, Pos2::new(c.x, c.y + 56.0 * u + i as f32 * 36.0 * u), Align2::CENTER_CENTER, l, FontId::new(20.0 * u, display()), a(SILVER, k), 0.4 * u);
@@ -580,7 +594,7 @@ pub fn draw_end(p: &Painter, m: &Metrics, lines: &[String], found: u32, nights: 
         tracked(p, Pos2::new(x, y), Align2::CENTER_CENTER, &value, FontId::new(26.0 * u, display()), a(SILVER, k), 1.0 * u);
         tracked(p, Pos2::new(x, y + 28.0 * u), Align2::CENTER_CENTER, label, FontId::new(9.5 * u, medium()), a(DIM, k), 2.6 * u);
     };
-    stat(c.x - 150.0 * u, "ECHOES", format!("{found} / 3"));
+    stat(c.x - 150.0 * u, "ECHOES", format!("{found} / {of}"));
     stat(c.x, "NIGHTS", format!("{}", nights + 1));
     stat(c.x + 150.0 * u, "WALKED", format!("{:.0} m", walked));
     let blink = 0.5 + 0.5 * (t * 2.2).sin();

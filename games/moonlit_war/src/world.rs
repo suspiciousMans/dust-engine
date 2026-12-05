@@ -77,10 +77,30 @@ pub struct EchoSite {
     pub radius: f32,
 }
 
-/// Ghost slabs of the Lantern Wizard's path up to the raised blade tip.
-pub const LANTERN_SLABS: usize = 5;
+/// A gap that one companion's ability can bridge: the slabs only exist (and
+/// can only be walked on) once `bit` is set in the unlocked mask.
+pub struct Span {
+    pub bit: u32,
+    pub ledge: Vec3,
+    pub radius: f32,
+    pub slabs: Vec<Aabb>,
+    /// Which companion lends the ability (index into the story's companions).
+    pub who: usize,
+    pub color: [f32; 3],
+    pub verb: &'static str,
+}
+
+impl Span {
+    /// Top surface of slab `k` and its size, for drawing.
+    pub fn slab(&self, k: usize) -> (Vec3, Vec3) {
+        let b = &self.slabs[k];
+        let c = (b.min + b.max) * 0.5;
+        (Vec3::new(c.x, b.max.y - 0.2, c.z), Vec3::new(b.max.x - b.min.x, 0.4, b.max.z - b.min.z))
+    }
+}
 
 pub struct World {
+    pub region: usize,
     pub map: Heightmap,
     pub chunks: TerrainChunks,
     pub platforms: Vec<Aabb>,
@@ -89,13 +109,17 @@ pub struct World {
     pub staring: Vec<Staring>,
     pub far: Vec<FarLandmark>,
     pub echoes: Vec<EchoSite>,
-    /// Where the raised ledge starts; the Wizard can light a path here.
-    pub ledge: Vec3,
-    /// Platforms that only exist once the lantern path is lit.
-    pub lantern_platforms: Vec<Aabb>,
+    pub spans: Vec<Span>,
+    /// The arch that leads on to the next region (opens when all echoes are heard).
+    pub gate: Vec3,
+    /// Landmark centre lines for the map.
+    pub landmark_line: Vec<(Vec2, Vec2)>,
+    /// Y below which a walker has fallen out of the world.
+    pub fall_y: f32,
+    pub river: bool,
 }
 
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -105,13 +129,13 @@ pub fn river_x(z: f32) -> f32 {
     62.0 + 18.0 * (z * 0.02 + 0.5).sin()
 }
 
-fn corridor_flat(x: f32, z: f32) -> f32 {
+pub(crate) fn corridor_flat(x: f32, z: f32) -> f32 {
     let dx = (-30.0 - x).max(x - 185.0).max(0.0);
     let dz = ((z - SWORD.z).abs() - 22.0).max(0.0);
     1.0 - smooth(0.0, 30.0, (dx * dx + dz * dz).sqrt())
 }
 
-pub fn terrain_height(x: f32, z: f32) -> f32 {
+pub fn terrain_height_r0(x: f32, z: f32) -> f32 {
     let n = fbm(x * 0.011, z * 0.011, 4, 3);
     let mut hills = (n - 0.42) * 30.0;
     let camp_d = Vec2::new(x, z).distance(Vec2::new(CAMP.x, CAMP.z));
@@ -127,24 +151,24 @@ pub fn terrain_height(x: f32, z: f32) -> f32 {
     hills + mount + channel + bank
 }
 
-struct Rng(u64);
+pub(crate) struct Rng(pub u64);
 impl Rng {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 40) as f32 / 16_777_216.0
     }
-    fn range(&mut self, a: f32, b: f32) -> f32 {
+    pub(crate) fn range(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.next()
     }
 }
 
-fn rot_z(deg: f32) -> Quat {
+pub(crate) fn rot_z(deg: f32) -> Quat {
     Quat::from_rotation_z(deg.to_radians())
 }
 
-fn dead_tree(rng: &mut Rng) -> (Vec<Part>, f32) {
+pub(crate) fn dead_tree(rng: &mut Rng) -> (Vec<Part>, f32) {
     let h = rng.range(4.0, 8.5);
     let bark = [0.10, 0.09, 0.12];
     let mut parts = vec![part(Shape::Cylinder, Vec3::new(0.0, h * 0.5, 0.0), Quat::IDENTITY, Vec3::new(0.7, h, 0.7), bark, 0.0)];
@@ -161,7 +185,7 @@ fn dead_tree(rng: &mut Rng) -> (Vec<Part>, f32) {
     (parts, 0.6)
 }
 
-fn rock(rng: &mut Rng) -> Vec<Part> {
+pub(crate) fn rock(rng: &mut Rng) -> Vec<Part> {
     let s = rng.range(1.2, 4.2);
     vec![part(
         Shape::Sphere,
@@ -195,14 +219,15 @@ pub fn figure_parts(robe: [f32; 3], height: f32, eyes: bool) -> Vec<Part> {
 }
 
 impl World {
-    pub fn new() -> Self {
+    pub fn new(region: usize) -> Self {
         let n = (HALF * 2.0 / CELL) as usize + 1;
-        let map = Heightmap::from_fn(n, n, CELL, Vec2::splat(-HALF), terrain_height);
+        let map = Heightmap::from_fn(n, n, CELL, Vec2::splat(-HALF), |x, z| crate::regions::terrain(region, x, z));
         let mut chunks = TerrainChunks::new(&map, 16, vec![95.0, 190.0, 380.0]);
         chunks.skirt = 3.0;
         chunks.uv_scale = 6.0;
 
         let mut w = World {
+            region,
             map,
             chunks,
             platforms: Vec::new(),
@@ -210,33 +235,51 @@ impl World {
             props: Vec::new(),
             staring: Vec::new(),
             far: Vec::new(),
-            echoes: vec![
-                EchoSite { pos: SWORD + Vec3::new(104.0, 0.0, -19.0), radius: 11.0 },
-                EchoSite { pos: SWORD + Vec3::new(60.0, 5.0, 0.0), radius: 9.0 },
-                EchoSite { pos: SWORD + Vec3::new(160.0, 9.0, 0.0), radius: 8.0 },
-            ],
-            ledge: SWORD + Vec3::new(128.0, 5.0, 0.0),
-            lantern_platforms: Vec::new(),
+            echoes: Vec::new(),
+            spans: Vec::new(),
+            gate: Vec3::ZERO,
+            landmark_line: Vec::new(),
+            fall_y: -60.0,
+            river: region == 0,
         };
-        w.build_sword();
-        w.build_lantern_slabs();
+        crate::regions::build(&mut w);
         w.build_camp();
         w.scatter();
         w.build_staring();
-        w.build_far_landmarks();
+        w.build_gate();
         w
+    }
+
+    /// The arch to the next region: two pillars and a lintel with a pale door of light.
+    fn build_gate(&mut self) {
+        let g = self.gate;
+        let id = Quat::IDENTITY;
+        let stone = [0.16, 0.17, 0.22];
+        let parts = vec![
+            part(Shape::Cube, Vec3::new(-5.0, 6.0, 0.0), id, Vec3::new(2.4, 12.0, 2.4), stone, 0.0),
+            part(Shape::Cube, Vec3::new(5.0, 6.0, 0.0), id, Vec3::new(2.4, 12.0, 2.4), stone, 0.0),
+            part(Shape::Cube, Vec3::new(0.0, 12.6, 0.0), id, Vec3::new(13.0, 2.0, 2.8), stone, 0.0),
+            part(Shape::Cube, Vec3::new(0.0, 6.0, 0.0), id, Vec3::new(7.6, 11.0, 0.1), [0.6, 0.78, 1.0], 1.4),
+        ];
+        self.props.push(Prop { pos: g, parts, cull: 900.0 });
+        self.obstacles.push(Obstacle { x: g.x - 5.0, z: g.z, r: 1.6 });
+        self.obstacles.push(Obstacle { x: g.x + 5.0, z: g.z, r: 1.6 });
     }
 
     /// Highest surface under (x, z) that a walker standing at `y` can step onto.
     pub fn support(&self, x: f32, z: f32, y: f32) -> f32 {
-        self.support_with(x, z, y, false)
+        self.support_with(x, z, y, 0)
     }
 
-    /// Like `support`, with the lantern path slabs counted when `lit`.
-    pub fn support_with(&self, x: f32, z: f32, y: f32, lit: bool) -> f32 {
+    /// Slabs of every span whose bit is set in `open`.
+    fn open_slabs(&self, open: u32) -> impl Iterator<Item = &Aabb> {
+        self.spans.iter().filter(move |s| open & s.bit != 0).flat_map(|s| s.slabs.iter())
+    }
+
+    /// Like `support`, with unlocked span slabs counted.
+    pub fn support_with(&self, x: f32, z: f32, y: f32, open: u32) -> f32 {
         let mut h = self.map.height_at(x, z);
-        let extra: &[Aabb] = if lit { &self.lantern_platforms } else { &[] };
-        for p in self.platforms.iter().chain(extra.iter()) {
+        for p in self.platforms.iter().chain(self.open_slabs(open)) {
             if x >= p.min.x && x <= p.max.x && z >= p.min.z && z <= p.max.z && p.max.y <= y + STEP_UP && p.max.y > h {
                 h = p.max.y;
             }
@@ -246,18 +289,17 @@ impl World {
 
     /// True if a walker at height `y` cannot occupy (x, z).
     pub fn blocked(&self, x: f32, z: f32, y: f32) -> bool {
-        self.blocked_with(x, z, y, false)
+        self.blocked_with(x, z, y, 0)
     }
 
-    pub fn blocked_with(&self, x: f32, z: f32, y: f32, lit: bool) -> bool {
+    pub fn blocked_with(&self, x: f32, z: f32, y: f32, open: u32) -> bool {
         if x.abs() > HALF - 6.0 || z.abs() > HALF - 6.0 {
             return true;
         }
         if self.map.height_at(x, z) > y + STEP_UP * 1.6 {
             return true;
         }
-        let extra: &[Aabb] = if lit { &self.lantern_platforms } else { &[] };
-        for p in self.platforms.iter().chain(extra.iter()) {
+        for p in self.platforms.iter().chain(self.open_slabs(open)) {
             if x >= p.min.x && x <= p.max.x && z >= p.min.z && z <= p.max.z && p.max.y > y + STEP_UP && p.min.y < y + 1.8 {
                 return true;
             }
@@ -268,7 +310,7 @@ impl World {
         })
     }
 
-    fn build_sword(&mut self) {
+    pub(crate) fn build_sword(&mut self) {
         let a = SWORD;
         let steel = [0.23, 0.27, 0.37];
         let dark = [0.08, 0.09, 0.12];
@@ -332,24 +374,6 @@ impl World {
         self.props.push(Prop { pos: a, parts: steps, cull: 260.0 });
     }
 
-    fn build_lantern_slabs(&mut self) {
-        // Five slabs climbing from the blade (y 5) to the shard (y 9), 0.8 apart.
-        for k in 0..LANTERN_SLABS {
-            let x0 = SWORD.x + 128.0 + k as f32 * 2.4;
-            self.lantern_platforms.push(Aabb {
-                min: Vec3::new(x0, 0.0, SWORD.z - 3.0),
-                max: Vec3::new(x0 + 2.4, 5.8 + k as f32 * 0.8, SWORD.z + 3.0),
-            });
-        }
-    }
-
-    /// Top surface of lantern slab `k` and its center, for drawing.
-    pub fn lantern_slab(&self, k: usize) -> (Vec3, Vec3) {
-        let b = &self.lantern_platforms[k];
-        let c = (b.min + b.max) * 0.5;
-        (Vec3::new(c.x, b.max.y - 0.2, c.z), Vec3::new(b.max.x - b.min.x, 0.4, b.max.z - b.min.z))
-    }
-
     fn build_camp(&mut self) {
         let id = Quat::IDENTITY;
         let stone = [0.22, 0.23, 0.27];
@@ -393,10 +417,13 @@ impl World {
             if self.map.slope_deg(x, z) > 32.0 || h > 22.0 {
                 continue;
             }
-            if (x - river_x(z)).abs() < 20.0 || Vec2::new(x, z).distance(Vec2::new(0.0, 5.0)) < 24.0 {
+            if Vec2::new(x, z).distance(Vec2::new(0.0, 5.0)) < 24.0 {
                 continue;
             }
-            if corridor_flat(x, z) > 0.02 {
+            if self.region == 0 && ((x - river_x(z)).abs() < 20.0 || corridor_flat(x, z) > 0.02) {
+                continue;
+            }
+            if crate::regions::keep_clear(self.region, x, z) {
                 continue;
             }
             if rng.next() < 0.5 && trees < 260 {
@@ -427,44 +454,5 @@ impl World {
                 from_night: if i < 4 { 0 } else { 1 + (i as u32 - 4) / 2 },
             });
         }
-    }
-
-    fn build_far_landmarks(&mut self) {
-        let id = Quat::IDENTITY;
-        let stone = [0.05, 0.06, 0.09];
-        let steel = [0.07, 0.08, 0.11];
-        // The Spear pinning a mountain (north-east).
-        let mut spear = vec![
-            part(Shape::Cone, Vec3::new(0.0, 280.0, 0.0), id, Vec3::new(900.0, 560.0, 700.0), stone, 0.0),
-            part(Shape::Cylinder, Vec3::new(40.0, 520.0, 0.0), rot_z(-12.0), Vec3::new(34.0, 1100.0, 34.0), steel, 0.0),
-            part(Shape::Cone, Vec3::new(160.0, 1120.0, 0.0), rot_z(-12.0), Vec3::new(70.0, 150.0, 70.0), steel, 0.0),
-            part(Shape::Cube, Vec3::new(-35.0, 90.0, 0.0), rot_z(-12.0), Vec3::new(110.0, 14.0, 14.0), steel, 0.0),
-        ];
-        spear.push(part(Shape::Sphere, Vec3::new(-20.0, 130.0, -20.0), id, Vec3::splat(10.0), [1.0, 0.7, 0.35], 2.6));
-        self.far.push(FarLandmark { landmark: Landmark::new(Vec3::new(1050.0, 0.0, -1500.0), 1.0), parts: spear, name: "Spearhold" });
-        // The Bolt Market (west): a crossbow bolt as long as a street, windows lit.
-        let mut bolt = vec![
-            part(Shape::Cylinder, Vec3::new(0.0, 70.0, 0.0), Quat::from_rotation_y(0.4) * rot_z(90.0), Vec3::new(38.0, 900.0, 38.0), steel, 0.0),
-            part(Shape::Cone, Vec3::new(-520.0 * 0.92, 70.0, 520.0 * 0.38 * -1.0), Quat::from_rotation_y(0.4) * rot_z(90.0), Vec3::new(90.0, 160.0, 90.0), steel, 0.0),
-        ];
-        for i in 0..14 {
-            let t = -380.0 + i as f32 * 54.0;
-            let (dx, dz) = (0.4f32.cos() * t, -(0.4f32.sin()) * t);
-            bolt.push(part(Shape::Cube, Vec3::new(dx, 112.0 + (i % 3) as f32 * 9.0, dz), id, Vec3::new(9.0, 8.0, 9.0), [1.0, 0.72, 0.38], 2.8));
-        }
-        self.far.push(FarLandmark { landmark: Landmark::new(Vec3::new(-1500.0, 0.0, -950.0), 1.0), parts: bolt, name: "The Bolt Market" });
-        // The Shield Lake (south-east): a rim of metal holding a second moon.
-        let shield = vec![
-            part(Shape::Cylinder, Vec3::new(0.0, 25.0, 0.0), id, Vec3::new(900.0, 60.0, 900.0), steel, 0.0),
-            part(Shape::Cylinder, Vec3::new(0.0, 56.0, 0.0), id, Vec3::new(740.0, 3.0, 740.0), [0.55, 0.65, 0.85], 1.4),
-        ];
-        self.far.push(FarLandmark { landmark: Landmark::new(Vec3::new(1000.0, 0.0, 1100.0), 1.0), parts: shield, name: "The Shield Lake" });
-        // The Crown Field helm (north-west): a broken helm where the moon sets.
-        let helm = vec![
-            part(Shape::Sphere, Vec3::new(0.0, 130.0, 0.0), id, Vec3::new(560.0, 520.0, 560.0), stone, 0.0),
-            part(Shape::Cone, Vec3::new(-250.0, 440.0, 0.0), rot_z(18.0), Vec3::new(70.0, 400.0, 70.0), steel, 0.0),
-            part(Shape::Cone, Vec3::new(250.0, 360.0, 0.0), rot_z(-26.0), Vec3::new(60.0, 260.0, 60.0), steel, 0.0),
-        ];
-        self.far.push(FarLandmark { landmark: Landmark::new(Vec3::new(-700.0, -60.0, -2000.0), 1.0), parts: helm, name: "The Crown Field" });
     }
 }

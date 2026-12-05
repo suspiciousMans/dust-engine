@@ -21,11 +21,20 @@ struct Shot {
 
 /// Puts the player at `pos`, in play, with the follow camera at the given angle.
 fn place(g: &mut Moonlit, pos: (f32, f32), yaw: f32, pitch: f32, dist: f32, night: u32) {
-    let y = g.sim.world.support(pos.0, pos.1, 200.0);
+    place_r(g, 0, pos, yaw, pitch, dist, night)
+}
+
+fn place_r(g: &mut Moonlit, region: usize, pos: (f32, f32), yaw: f32, pitch: f32, dist: f32, night: u32) {
     g.sim.restart();
+    if region != 0 {
+        g.sim.world = crate::world::World::new(region);
+        g.sim.region = region;
+    }
+    let y = g.sim.world.support(pos.0, pos.1, 200.0);
     g.sim.player.pos = Vec3::new(pos.0, y, pos.1);
+    g.sim.last_safe = g.sim.player.pos;
     g.sim.phase = Phase::Play;
-    g.sim.phase_t = 0.0;
+    g.sim.phase_t = 2.0;
     g.sim.night = night;
     g.sim.cam_yaw = yaw;
     g.sim.cam_pitch = pitch;
@@ -121,11 +130,41 @@ impl Tour {
                 echo(g, 2, 12.0);
             } },
             Shot { name: "13_lantern_path", settle: 40, setup: |g| {
-                let l = g.sim.world.ledge;
+                let l = g.sim.world.spans[0].ledge;
                 place(g, (l.x - 2.0, l.z), -1.5708, 0.18, 11.0, 1);
                 g.sim.found = 0b011;
-                g.sim.lantern_lit = true;
-                g.sim.lantern_anim = 0.7;
+                g.sim.unlocked = 1;
+                g.sim.span_anim = 0.7;
+            } },
+            Shot { name: "21_spear_approach", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, 8.0), 0.0, 0.14, 13.0, 0);
+                g.sim.found = 0;
+            } },
+            Shot { name: "22_spear_ravine", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, -40.0), 0.0, 0.2, 12.0, 0);
+                free(g, [18.0, 14.0, -22.0], [34.0, 2.0, -80.0]);
+            } },
+            Shot { name: "23_spear_shield_wall", settle: 40, setup: |g| {
+                place_r(g, 1, (30.0, -54.0), 0.0, 0.2, 12.0, 1);
+                g.sim.unlocked = 1 << 2;
+                g.sim.span_anim = 0.8;
+                g.sim.found = 0b1000;
+            } },
+            Shot { name: "24_spear_keep", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, -120.0), 0.0, 0.16, 14.0, 1);
+                g.sim.unlocked = 1 << 2;
+                g.sim.span_anim = 1.0;
+                free(g, [10.0, 16.0, -92.0], [30.0, 8.0, -170.0]);
+            } },
+            Shot { name: "25_spear_echo", settle: 8, setup: |g| {
+                place_r(g, 1, (30.0, -46.0), 0.0, 0.2, 12.0, 0);
+                free(g, [44.0, 9.0, -30.0], [30.0, 3.0, -62.0]);
+                g.sim.echo = Some(EchoPlay { index: 1, t: 12.0 });
+            } },
+            Shot { name: "26_gate_open", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, -205.0), 0.0, 0.14, 13.0, 1);
+                g.sim.found = 0b111000;
+                g.sim.gate_open = true;
             } },
             Shot { name: "14_staring_figures", settle: 24, setup: |g| {
                 place(g, (-45.0, 60.0), 2.16, 0.08, 6.0, 3);

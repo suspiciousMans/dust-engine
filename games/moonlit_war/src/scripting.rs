@@ -16,9 +16,9 @@ pub fn fallback_flicker(t: f32) -> f32 {
     0.82 + 0.12 * (t * 11.0).sin() + 0.08 * (t * 23.0 + 1.3).sin() + 0.05 * (t * 41.0).sin()
 }
 
-pub fn fallback_fog(night: u32) -> [f32; 3] {
+pub fn fallback_fog(night: u32, base: [f32; 3]) -> [f32; 3] {
     let n = (night as f32).min(6.0);
-    [0.032 + n * 0.006, 0.048, 0.092 - n * 0.006]
+    [base[0] + n * 0.006, base[1], base[2] - n * 0.006]
 }
 
 pub const NAMES: [&str; 4] = ["campfire", "mood", "lantern", "echo"];
@@ -40,8 +40,8 @@ pub fn fallback_echo_alpha(t: f32, len: f32) -> f32 {
     (t / 2.5).clamp(0.0, 1.0).min(((len - t) / 2.5).clamp(0.0, 1.0))
 }
 
-pub fn fallback(time: f32, night: u32, echo_t: f32, echo_len: f32) -> Mood {
-    Mood { flicker: fallback_flicker(time), fog: fallback_fog(night), lantern: fallback_lantern(time), echo_alpha: fallback_echo_alpha(echo_t, echo_len) }
+pub fn fallback(time: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Mood {
+    Mood { flicker: fallback_flicker(time), fog: fallback_fog(night, base), lantern: fallback_lantern(time), echo_alpha: fallback_echo_alpha(echo_t, echo_len) }
 }
 
 pub struct Live {
@@ -59,9 +59,12 @@ impl Live {
         Some(Self { _rt: rt, b, api: HeadlessApi::default() })
     }
 
-    fn run(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32) -> Option<Mood> {
+    fn run(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Option<Mood> {
         self.api.elapsed = time;
         self.b[1].state.tunables.insert("night".into(), night as f64);
+        for (k, v) in ["base_r", "base_g", "base_b"].iter().zip(base) {
+            self.b[1].state.tunables.insert((*k).into(), v as f64);
+        }
         self.b[3].state.tunables.insert("t".into(), echo_t as f64);
         self.b[3].state.tunables.insert("len".into(), echo_len as f64);
         for b in self.b.iter_mut() {
@@ -129,12 +132,12 @@ impl Scripts {
     }
 
     /// Runs the scripts for this frame.
-    pub fn tick(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32) -> Mood {
+    pub fn tick(&mut self, time: f32, dt: f32, night: u32, echo_t: f32, echo_len: f32, base: [f32; 3]) -> Mood {
         self.poll();
-        if let Some(m) = self.live.as_mut().and_then(|l| l.run(time, dt, night, echo_t, echo_len)) {
+        if let Some(m) = self.live.as_mut().and_then(|l| l.run(time, dt, night, echo_t, echo_len, base)) {
             return m;
         }
-        fallback(time, night, echo_t, echo_len)
+        fallback(time, night, echo_t, echo_len, base)
     }
 }
 
@@ -152,8 +155,9 @@ mod tests {
             let f = fallback_flicker(i as f32 * 0.037);
             assert!((0.5..=1.2).contains(&f), "flicker {f}");
         }
-        assert!(fallback_fog(0)[2] > fallback_fog(5)[2]);
-        assert_eq!(fallback_fog(99), fallback_fog(6));
+        let b = [0.032, 0.048, 0.092];
+        assert!(fallback_fog(0, b)[2] > fallback_fog(5, b)[2]);
+        assert_eq!(fallback_fog(99, b), fallback_fog(6, b));
         assert_eq!(fallback_echo_alpha(0.0, 24.0), 0.0);
         assert_eq!(fallback_echo_alpha(12.0, 24.0), 1.0);
         assert_eq!(fallback_echo_alpha(24.0, 24.0), 0.0);
@@ -177,8 +181,9 @@ mod tests {
             let t = i as f32 * 0.061;
             let night = (i / 40) as u32;
             let echo_t = (i as f32 * 0.07) % 26.0;
-            let got = live.run(t, 0.016, night, echo_t, 24.0).expect("outputs");
-            let want = fallback(t, night, echo_t, 24.0);
+            let base = crate::regions::INFO[(i / 100) % 5].fog;
+            let got = live.run(t, 0.016, night, echo_t, 24.0, base).expect("outputs");
+            let want = fallback(t, night, echo_t, 24.0, base);
             assert!(near(got.flicker, want.flicker), "flicker t={t}: {} vs {}", got.flicker, want.flicker);
             assert!(near(got.lantern, want.lantern), "lantern t={t}");
             assert!(near(got.echo_alpha, want.echo_alpha), "echo alpha t={echo_t}: {} vs {}", got.echo_alpha, want.echo_alpha);

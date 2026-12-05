@@ -64,6 +64,8 @@ pub struct Story {
     pub stranger_lines: Vec<String>,
     /// What the Wizard says when the lantern path is lit.
     pub path_line: String,
+    /// One line per region, said when that region's ability is used.
+    pub ability_lines: Vec<String>,
     /// One short objective per stage (journal line at the top of the screen).
     pub objectives: Vec<String>,
     /// Shown on the closing card of the demo.
@@ -81,6 +83,7 @@ impl Default for Story {
             dreams: vec!["[STORY HOOK] The Dream, night one.".into()],
             stranger_lines: vec!["[STORY HOOK] ...".into()],
             path_line: "[STORY HOOK] The Wizard lifts the lantern; a path of light answers.".into(),
+            ability_lines: Vec::new(),
             objectives: vec![
                 "[STORY HOOK] objective 1: walk toward the sword".into(),
                 "[STORY HOOK] objective 2: cross the blade".into(),
@@ -109,6 +112,11 @@ impl Story {
                 Story::default()
             }
         }
+    }
+
+    /// What a companion says when their ability opens the way in `region`.
+    pub fn ability_line(&self, region: usize) -> String {
+        self.ability_lines.get(region).cloned().unwrap_or_else(|| self.path_line.clone())
     }
 
     pub fn companion_line(&self, idx: usize, night: u32) -> Option<(&str, &str)> {

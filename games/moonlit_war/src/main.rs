@@ -8,6 +8,7 @@
 mod audio;
 mod gfx;
 mod party;
+mod regions;
 mod scene;
 mod scripting;
 mod settings;
@@ -280,7 +281,16 @@ impl Moonlit {
                 }
                 Event::EchoEnd(_) => self.set_banner("", "Echo heard", 3.0),
                 Event::NightPassed(n) => self.set_banner("", &format!("Night {}", ui::roman(n)), 4.0),
-                Event::PathLit => self.set_banner("", "The path is lit", 3.5),
+                Event::PathLit => {
+                    let v = self.sim.world.spans.first().map(|s| s.verb).unwrap_or("");
+                    self.set_banner("", v, 3.5)
+                }
+                Event::GateOpened => self.set_banner("", "The way on is open", 4.0),
+                Event::Travel(r) => {
+                    let info = &regions::INFO[r.min(4)];
+                    self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
+                }
+                Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
                 Event::EndingStart | Event::Footstep { .. } => {}
             }
         }
@@ -313,7 +323,7 @@ impl Moonlit {
     fn hud_model(&self) -> HudModel {
         let s = &self.sim;
         let obj = s.objective();
-        let objective = s.story.objectives.get(obj.min(3)).cloned().unwrap_or_default();
+        let objective = s.story.objectives.get(obj).or(s.story.objectives.last()).cloned().unwrap_or_default();
         let letter = match s.phase {
             Phase::Intro => 1.0 - (s.phase_t / 1.2).clamp(0.0, 1.0) * 0.0,
             Phase::Ending => (s.phase_t / 2.0).clamp(0.0, 1.0),
@@ -322,10 +332,11 @@ impl Moonlit {
         let fade = match s.phase {
             Phase::Intro => (1.0 - s.phase_t / 1.6).clamp(0.0, 1.0).max(((s.phase_t - (INTRO_LEN - 1.2)) / 1.2).clamp(0.0, 1.0) * 0.0),
             Phase::Ending => ((s.phase_t - (ENDING_LEN - 2.5)) / 2.5).clamp(0.0, 1.0),
+            Phase::Travel => (s.phase_t / (sim::TRAVEL_LEN * 0.8)).clamp(0.0, 1.0),
             _ => match s.rest {
                 Some(t) if t < 2.0 => (t / 2.0).clamp(0.0, 1.0),
                 Some(t) => ((REST_LEN - t) / 3.0).clamp(0.0, 1.0),
-                None => 0.0,
+                None => (1.0 - s.phase_t / 1.4).clamp(0.0, 1.0).max(if s.fall_t > 0.0 { (s.fall_t / 1.2).min(1.0) * 0.7 } else { 0.0 }),
             },
         };
         let banner = self.banner.as_ref().map(|(k, t, left, total)| {
@@ -461,7 +472,7 @@ impl Game for Moonlit {
         let internal = ((size.0 as f32 * res).round(), (size.1 as f32 * res).round());
 
         let echo_t = scene::echo_clock(&self.sim).map(|(_, t)| t).unwrap_or(0.0);
-        let mood = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night, echo_t, sim::ECHO_LEN);
+        let mood = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night, echo_t, sim::ECHO_LEN, self.sim.region_info().fog);
         self.scene.as_mut().unwrap().mood = mood;
         let mut renderer = self.renderer.take().unwrap();
         renderer.resize_if_needed(gl, size)?;
@@ -519,7 +530,7 @@ impl Game for Moonlit {
                 Screen::Playing => ui::draw_hud(&p, &m, &hud),
                 Screen::Paused => {
                     ui::draw_hud(&p, &m, &hud);
-                    action = ui::draw_pause(&p, &m, &mut menu, s.night, s.found.count_ones(), &ui_in);
+                    action = ui::draw_pause(&p, &m, &mut menu, s.night, s.total_found(), &ui_in);
                 }
                 Screen::Settings { from_pause } => {
                     action = ui::draw_settings(&p, &m, &mut smenu, &mut settings, &ui_in, from_pause);
@@ -531,12 +542,14 @@ impl Game for Moonlit {
                         player: Vec2::new(s.player.pos.x, s.player.pos.z),
                         player_yaw: s.player.yaw,
                         fire,
-                        sword: (Vec2::new(SWORD.x, SWORD.z) + Vec2::new(-32.0, 0.0), Vec2::new(SWORD.x, SWORD.z) + Vec2::new(168.0, 0.0)),
+                        landmark: s.world.landmark_line.clone(),
+                        gate: Some((Vec2::new(s.world.gate.x, s.world.gate.z), s.gate_open)),
+                        title: s.region_info().name.to_string(),
                         echoes: s.world.echoes.iter().enumerate().map(|(i, e)| (Vec2::new(e.pos.x, e.pos.z), s.has_echo(i))).collect(),
-                        river: (0..40).map(|i| {
+                        river: if s.world.river { (0..40).map(|i| {
                             let z = -HALF + i as f32 * (HALF * 2.0 / 39.0);
                             Vec2::new(world::river_x(z), z)
-                        }).collect(),
+                        }).collect() } else { Vec::new() },
                     };
                     ui::draw_map(&p, &m, &mm, s.night);
                     if ui_in.back || ui_in.confirm {
@@ -544,7 +557,7 @@ impl Game for Moonlit {
                     }
                 }
                 Screen::End => {
-                    let ready = ui::draw_end(&p, &m, &ending_lines, s.found.count_ones(), s.night, s.walked, screen_t);
+                    let ready = ui::draw_end(&p, &m, &ending_lines, s.total_found(), (regions::REGION_COUNT * 3) as u32, s.night, s.walked, screen_t);
                     if ready && ui_in.confirm {
                         action = Action::ToTitle;
                     }
@@ -581,9 +594,9 @@ impl Moonlit {
         if s.echo.is_some() {
             return None;
         }
-        if s.can_light_path() {
+        if let Some(k) = s.span_here() {
             let at = self.project(cam, s.player.pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
-            return Some(Prompt { at, key: "Q", label: "Light the path".into() });
+            return Some(Prompt { at, key: "Q", label: s.world.spans[k].verb.into() });
         }
         if s.near_fire() && s.rest.is_none() {
             let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
