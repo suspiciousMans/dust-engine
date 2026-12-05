@@ -1,3 +1,4 @@
+mod bloom;
 mod framebuffer;
 mod grid;
 mod particles;
@@ -7,6 +8,7 @@ mod shadow_math;
 mod shadow_shader;
 mod skybox;
 
+pub use bloom::{BloomPass, BloomSettings};
 pub use framebuffer::{OffscreenFramebuffer, TargetOptions};
 pub use grid::GridPass;
 pub use particles::ParticlePass;
@@ -53,6 +55,9 @@ pub struct Renderer {
     shadow_settings: ShadowSettings,
     /// True between `begin_shadow_pass` and `end_shadow_pass`.
     shadow_open: bool,
+    /// Opt-in bloom (see `set_bloom`). `None` = off, nothing allocated.
+    bloom_settings: Option<BloomSettings>,
+    bloom: Option<BloomPass>,
 }
 
 /// Texture unit the shadow map is bound to by `Renderer::bind_shadows`.
@@ -89,6 +94,8 @@ impl Renderer {
             shadow: None,
             shadow_settings: ShadowSettings::default(),
             shadow_open: false,
+            bloom_settings: None,
+            bloom: None,
         })
     }
 
@@ -244,6 +251,7 @@ impl Renderer {
         let mut composite = CompositePass::new(gl, post_fragment_src)?;
         composite.grain_tex = self.composite.grain_tex.take();
         composite.exposure = self.composite.exposure;
+        composite.time = self.composite.time;
         unsafe {
             self.composite.destroy(gl);
         }
@@ -266,6 +274,30 @@ impl Renderer {
     /// Uploads the film-grain tile (premultiplied RGBA8, `size` x `size`).
     pub fn set_grain_texture(&mut self, gl: &glow::Context, size: u32, rgba: &[u8]) {
         self.composite.set_grain_texture(gl, size, rgba);
+    }
+
+    /// Turns bloom on (`Some`) or off (`None`). Takes effect on the next
+    /// `present`. The composite shader must declare `uBloomTex` and
+    /// `uBloomStrength` (see `shader::MOONLIT_COMPOSITE_FRAG`-style shaders);
+    /// shaders without them ignore it, so enabling bloom is always safe.
+    pub fn set_bloom(&mut self, gl: &glow::Context, settings: Option<BloomSettings>) {
+        self.bloom_settings = settings;
+        if settings.is_none() {
+            if let Some(b) = self.bloom.take() {
+                unsafe { b.destroy(gl) };
+            }
+            self.composite.bloom = None;
+        }
+    }
+
+    pub fn bloom_settings(&self) -> Option<BloomSettings> {
+        self.bloom_settings
+    }
+
+    /// Seconds since start for composite shaders that declare `uniform float uTime`
+    /// (animated film grain, flicker). Shaders without it ignore this.
+    pub fn set_time(&mut self, seconds: f32) {
+        self.composite.time = seconds;
     }
 
     pub fn set_resolution_scale(&mut self, scale: f32) {
@@ -369,6 +401,7 @@ impl Renderer {
     ) {
         self.offscreen.resolve(gl);
         let source = self.apply_trails(gl);
+        self.run_bloom(gl, source);
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, target.map(|t| t.raw()));
             gl.viewport(
@@ -385,6 +418,35 @@ impl Renderer {
             self.overlay.as_ref(),
             window_drawable_size.1 as f32,
         );
+    }
+
+    /// Runs the bloom chain (if enabled) and hands its texture to the
+    /// composite pass. A GL failure is logged once and turns bloom off.
+    fn run_bloom(&mut self, gl: &glow::Context, source: glow::Texture) {
+        let Some(settings) = self.bloom_settings else {
+            self.composite.bloom = None;
+            return;
+        };
+        let size = (self.offscreen.width, self.offscreen.height);
+        let hdr = self.offscreen.is_hdr();
+        if !self.bloom.as_ref().is_some_and(|b| b.matches(size, hdr)) {
+            if let Some(old) = self.bloom.take() {
+                unsafe { old.destroy(gl) };
+            }
+            match BloomPass::new(gl, size, hdr) {
+                Ok(b) => self.bloom = Some(b),
+                Err(e) => {
+                    log::error!("bloom disabled: {e}");
+                    self.bloom_settings = None;
+                    self.composite.bloom = None;
+                    return;
+                }
+            }
+        }
+        if let Some(b) = &self.bloom {
+            let tex = b.run(gl, source, &settings);
+            self.composite.bloom = Some((tex, settings.intensity));
+        }
     }
 
     /// Blends the frame into the tracer ping-pong targets and returns the

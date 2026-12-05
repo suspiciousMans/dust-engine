@@ -41,6 +41,13 @@ pub struct CompositePass {
     uniform_exposure: Option<glow::UniformLocation>,
     /// Uploaded to `uExposure` when the shader declares it.
     pub(crate) exposure: f32,
+    uniform_time: Option<glow::UniformLocation>,
+    /// Seconds, uploaded to `uTime` when the shader declares it (animated grain).
+    pub(crate) time: f32,
+    uniform_bloom_tex: Option<glow::UniformLocation>,
+    uniform_bloom_strength: Option<glow::UniformLocation>,
+    /// Bloom glow texture + strength for the next draw (see `Renderer::set_bloom`).
+    pub(crate) bloom: Option<(glow::Texture, f32)>,
 }
 
 /// Uniform locations of the optional overlay (all `None` in shaders without it).
@@ -129,6 +136,11 @@ impl CompositePass {
             grain_tex: None,
             uniform_exposure: loc("uExposure"),
             exposure: 1.0,
+            uniform_time: loc("uTime"),
+            time: 0.0,
+            uniform_bloom_tex: loc("uBloomTex"),
+            uniform_bloom_strength: loc("uBloomStrength"),
+            bloom: None,
             program,
             empty_vao,
             uniform_source_tex,
@@ -200,6 +212,19 @@ impl CompositePass {
             );
             gl.uniform_1_f32(self.uniform_tint_strength.as_ref(), params.tint_strength);
             gl.uniform_1_f32(self.uniform_exposure.as_ref(), self.exposure);
+            gl.uniform_1_f32(self.uniform_time.as_ref(), self.time);
+            if self.uniform_bloom_tex.is_some() {
+                match self.bloom {
+                    Some((tex, strength)) => {
+                        gl.active_texture(glow::TEXTURE2);
+                        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                        gl.uniform_1_i32(self.uniform_bloom_tex.as_ref(), 2);
+                        gl.uniform_1_f32(self.uniform_bloom_strength.as_ref(), strength);
+                        gl.active_texture(glow::TEXTURE0);
+                    }
+                    None => gl.uniform_1_f32(self.uniform_bloom_strength.as_ref(), 0.0),
+                }
+            }
             let o = &self.overlay;
             match overlay.filter(|_| o.on.is_some()) {
                 Some(ov) => {
