@@ -722,6 +722,39 @@
     // ----------------------------------------------------------------- ENDINGS
     // The first ending whose `if_all` / `if_none` match is shown. `extras` adds a
     // paragraph for each flag that is set.
+    // ---------------------------------------------------------------- NOTEBOOK
+    // The keeper's open questions. `ask` 40 characters at most, `answer` 92.
+    // Flags: read_<thread> is set when a message is opened.
+    questions: [
+        (ask: "WHAT IS THE DISH HEARING?",
+         answer: "VOICES. SHIPS LOST IN THE DRIFT, PLAYED BACK. EACH ONE CARRIES A TONE.",
+         open_any: ["read_doc_hiss", "read_varga_survey"], close_any: ["read_frag_1", "read_frag_2"]),
+        (ask: "WHY DID VARGA READ YOUR FILE?",
+         answer: "YOU ARE RESONANCE ASSET 07. THEY CHOSE YOU BECAUSE YOU LOST MARA.",
+         open_any: ["read_varga_welcome"], close_any: ["knows_asset"]),
+        (ask: "WHY DOES THE RELAY ROOM RUN COLD?",
+         answer: "ANSELM NEVER LEFT IT.",
+         open_any: ["read_anselm_note"], close_any: ["found_anselm"]),
+        (ask: "WHO IS DEZ-9, REALLY?",
+         answer: "DEZ OKAFOR DIED WITH MARA. WHAT FLIES AS DEZ-9 IS AN ECHO.",
+         open_any: ["read_dez_hello"], close_any: ["read_hale_dez", "read_dez_truth"]),
+        (ask: "HOW IS WREN-4 CALLING AFTER 14 MONTHS?",
+         answer: "THE DRIFT'S LATTICE KEEPS THE LOST AND PLAYS THEM BACK. THEY ARE WAITING FOR A LANE.",
+         open_any: ["read_mara_call"], close_any: ["found_anselm"]),
+        (ask: "WHAT IS THE SONG THE CREWS HUM?",
+         answer: "THE KEY. SEVEN TONES. SING IT ON THE BEACON AND THE LATTICE LETS THEM GO.",
+         open_any: ["read_frag_3"], close_any: ["found_anselm"]),
+        (ask: "WHY ELEVEN MINUTES?",
+         answer: "THE BEACON WENT DARK FOR ELEVEN MINUTES THE NIGHT MARA DIED. ON PURPOSE.",
+         open_any: ["read_frag_4", "read_kestrel_call"], close_any: ["read_dez_night", "found_anselm"]),
+        (ask: "WHO TURNED THE LIGHT DOWN?",
+         answer: "THE AUTHORITY. A 'POWER TEST' FOR THE DISH. ANSELM WAS ORDERED TO LOG IT AS A FAULT.",
+         open_any: ["ch9_turned", "read_ch9_again", "read_dez_night"], close_any: ["found_anselm", "knows_asset"]),
+        (ask: "WHAT WILL CLEARWATER DO TO THEM?",
+         answer: "ERASE THEM. MARA: IT WILL TAKE THE ONLY PART OF US THAT'S LEFT.",
+         open_any: ["read_varga_clearwater"], close_any: ["read_mara_last"]),
+    ],
+
     endings: [
         (
             id: "next_keeper", title: "THE NEXT KEEPER", if_all: ["missed_final_call"],

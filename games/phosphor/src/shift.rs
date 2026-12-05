@@ -90,6 +90,10 @@ pub struct Shift {
     pub purr: f32,
     calm: f32,
     pending_line: Option<String>,
+    /// The notebook is open over the view.
+    pub notebook: bool,
+    notebook_sel: usize,
+    questions: Vec<crate::notebook::Q>,
     /// Credits as of last frame, and the latest gain with seconds left to show it.
     seen_credits: u32,
     gain: (u32, f32),
@@ -162,6 +166,9 @@ impl Shift {
             purr: 0.0,
             calm: 0.0,
             pending_line: None,
+            notebook: false,
+            notebook_sel: 0,
+            questions: crate::notebook::states(story, &save.flags),
             seen_credits: save.credits,
             gain: (0, 0.0),
             console: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
@@ -242,8 +249,33 @@ impl Shift {
             self.t += dt;
         }
 
-        self.handle_view(dt, input, &mut sfx);
-        if self.view == View::Console && self.lean > 0.85 {
+        if self.notebook {
+            let n = crate::notebook::listed(story, &self.flags).len().max(1);
+            if input.pressed(Key::Down) {
+                self.notebook_sel = (self.notebook_sel + 1) % n;
+                sfx.push(Sfx::Select);
+            }
+            if input.pressed(Key::Up) {
+                self.notebook_sel = (self.notebook_sel + n - 1) % n;
+                sfx.push(Sfx::Select);
+            }
+            if input.pressed(Key::N) || input.pressed(Key::Esc) || input.click || input.rclick {
+                self.notebook = false;
+                sfx.push(Sfx::Lean);
+            }
+        } else if input.pressed(Key::N)
+            || (input.click
+                && self.view == View::Desk
+                && self.lean <= 0.0
+                && input.mouse.is_some_and(desk::notebook_hit))
+        {
+            self.notebook = true;
+            self.notebook_sel = 0;
+            sfx.push(Sfx::Lean);
+        } else {
+            self.handle_view(dt, input, &mut sfx);
+        }
+        if self.view == View::Console && self.lean > 0.85 && !self.notebook {
             self.handle_console(dt, input, &mut sfx);
         }
         if self.autopilot {
@@ -309,6 +341,7 @@ impl Shift {
         self.survey.speed = self.station.dish_speed();
 
         self.run_director(story, &mut sfx);
+        self.track_questions(story, &mut sfx);
         if let Some(key) = self.pending_line.take() {
             let line = story.line(&key);
             if !line.is_empty() {
@@ -844,12 +877,42 @@ impl Shift {
             home: self.nav.stats.home,
             lost: self.nav.stats.lost,
             purr: self.purr,
+            questions: self
+                .questions
+                .iter()
+                .filter(|q| **q == crate::notebook::Q::Open)
+                .count(),
             console: &self.console,
         };
         desk::draw(out, &v, self.lean);
         if self.lean <= 0.0 {
             self.title_card(out);
         }
+        if self.notebook {
+            crate::notebook::draw(out, story, &self.flags, self.notebook_sel, self.time);
+        }
+    }
+
+    /// Notes new and answered questions on the radio as the flags change.
+    fn track_questions(&mut self, story: &Story, sfx: &mut Vec<Sfx>) {
+        use crate::notebook::Q;
+        let now = crate::notebook::states(story, &self.flags);
+        for (i, q) in now.iter().enumerate() {
+            let was = self.questions.get(i).copied().unwrap_or(Q::Hidden);
+            if *q == was {
+                continue;
+            }
+            let ask = &story.questions[i].ask;
+            match q {
+                Q::Open => self.log.push(format!("NOTEBOOK: NEW QUESTION. {ask}")),
+                Q::Answered => {
+                    self.log.push(format!("NOTEBOOK: ANSWERED. {ask}"));
+                    sfx.push(Sfx::Confirm);
+                }
+                Q::Hidden => {}
+            }
+        }
+        self.questions = now;
     }
 
     /// The night's name and handover, typed over the window as the shift opens.

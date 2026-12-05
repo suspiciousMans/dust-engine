@@ -251,6 +251,19 @@ fn record(c: &mut PixelCanvas, story: &Story, save: &Save, inner: Rect, time: f3
             MID,
         );
     }
+    y += LINE;
+    if show(&mut row) {
+        let (_, done) = crate::notebook::counts(story, &save.flags);
+        kit::kv(
+            c,
+            inner.x,
+            y,
+            half,
+            "QUESTIONS",
+            &format!("{done}/{} ANSWERED", story.questions.len()),
+            MID,
+        );
+    }
     y += LINE + 3;
     c.hline(inner.x, inner.right() - 1, y - 2, DIM);
     y += 2;
