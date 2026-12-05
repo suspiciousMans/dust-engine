@@ -96,7 +96,24 @@ pub fn draw(
     let drift = (time * 4.0) as i32 % 120;
     art::ship(c, 200 + drift / 2, 150 - drift / 6, time, MID);
     // Name plate over a black box so the radar never fights the letters.
+    // Feathered: solid core, ordered-dither falloff over 10px so beams and the
+    // radar fade out behind the title instead of ending on a hard edge.
+    const FEATHER: i32 = 10;
+    const BAYER: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
     c.fill_rect(56, 36, 208, 66, BLACK);
+    for y in 36 - FEATHER..102 + FEATHER {
+        for x in 56 - FEATHER..264 + FEATHER {
+            let dx = (56 - x).max(x - 263).max(0);
+            let dy = (36 - y).max(y - 101).max(0);
+            let d = dx.max(dy);
+            if d > 0 && d <= FEATHER {
+                let keep = (FEATHER - d + 1) * 16 / (FEATHER + 1);
+                if BAYER[((y & 3) * 4 + (x & 3)) as usize] < keep {
+                    c.set(x, y, BLACK);
+                }
+            }
+        }
+    }
     let logo = "PHOSPHOR";
     let w = PixelCanvas::text_width_scaled(logo, 4);
     let x = 160 - w / 2;
