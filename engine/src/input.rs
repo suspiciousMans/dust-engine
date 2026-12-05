@@ -10,6 +10,52 @@ use sdl2::GameControllerSubsystem;
 /// zero — cheap analog sticks rarely rest at exactly 0, so without a
 /// deadzone a "centered" stick would still drive slow drift.
 const STICK_DEADZONE: f32 = 0.15;
+/// How far the left stick must lean to count as a d-pad press for menus.
+const STICK_DIGITAL: f32 = 0.55;
+/// Stick travel that marks the controller as the device in use.
+const STICK_ACTIVE: f32 = 0.35;
+
+/// Which kind of device the player touched last: games use it to switch
+/// on-screen button prompts between keyboard keys and controller buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    #[default]
+    KeyboardMouse,
+    Controller,
+}
+
+/// A direction for menu navigation; see [`Input::nav_held`] and [`Input::nav_just_pressed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavDir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl NavDir {
+    pub const ALL: [NavDir; 4] = [NavDir::Up, NavDir::Down, NavDir::Left, NavDir::Right];
+    fn idx(self) -> usize {
+        self as usize
+    }
+}
+
+/// One connected controller's own state.
+struct Pad {
+    ctrl: GameController,
+    id: u32,
+    down: HashSet<Button>,
+    pressed: HashSet<Button>,
+    left: (f32, f32),
+    right: (f32, f32),
+    triggers: (f32, f32),
+}
+
+impl Pad {
+    fn index_of(pads: &[Pad], id: u32) -> Option<usize> {
+        pads.iter().position(|p| p.id == id)
+    }
+}
 
 #[derive(Default)]
 pub struct Input {
@@ -31,23 +77,10 @@ pub struct Input {
     left_stick: (f32, f32),
     right_stick: (f32, f32),
     triggers: (f32, f32),
-}
-
-/// One connected controller's own state.
-struct Pad {
-    ctrl: GameController,
-    id: u32,
-    down: HashSet<Button>,
-    pressed: HashSet<Button>,
-    left: (f32, f32),
-    right: (f32, f32),
-    triggers: (f32, f32),
-}
-
-impl Pad {
-    fn index_of(pads: &[Pad], id: u32) -> Option<usize> {
-        pads.iter().position(|p| p.id == id)
-    }
+    last_device: Device,
+    /// The left stick read as four digital directions, held and this frame's edges.
+    stick_dirs: [bool; 4],
+    stick_dirs_pressed: [bool; 4],
 }
 
 impl Input {
@@ -65,6 +98,7 @@ impl Input {
         for p in &mut self.pads {
             p.pressed.clear();
         }
+        self.stick_dirs_pressed = [false; 4];
         self.mouse_delta = (0, 0);
     }
 
@@ -76,6 +110,19 @@ impl Input {
         self.left_stick = pick(|p| p.left, &self.pads);
         self.right_stick = pick(|p| p.right, &self.pads);
         self.triggers = pick(|p| p.triggers, &self.pads);
+        self.update_stick_dirs();
+    }
+
+    /// Re-derives the stick's digital directions after it moved, recording new presses.
+    fn update_stick_dirs(&mut self) {
+        let (x, y) = self.left_stick;
+        let now = [y < -STICK_DIGITAL, y > STICK_DIGITAL, x < -STICK_DIGITAL, x > STICK_DIGITAL];
+        for i in 0..4 {
+            if now[i] && !self.stick_dirs[i] {
+                self.stick_dirs_pressed[i] = true;
+            }
+        }
+        self.stick_dirs = now;
     }
 
     fn normalize_axis(raw: i16) -> f32 {
@@ -99,6 +146,7 @@ impl Input {
             } => {
                 self.keys_down.insert(k);
                 self.keys_pressed.insert(k);
+                self.last_device = Device::KeyboardMouse;
             }
             Event::KeyUp {
                 keycode: Some(k), ..
@@ -109,6 +157,7 @@ impl Input {
             Event::MouseButtonDown { mouse_btn, .. } => {
                 self.buttons_down.insert(mouse_btn);
                 self.buttons_pressed.insert(mouse_btn);
+                self.last_device = Device::KeyboardMouse;
             }
             Event::MouseButtonUp { mouse_btn, .. } => {
                 self.buttons_down.remove(&mouse_btn);
@@ -119,6 +168,9 @@ impl Input {
                 self.mouse_pos = (x, y);
                 self.mouse_delta.0 += xrel;
                 self.mouse_delta.1 += yrel;
+                if xrel.abs() + yrel.abs() > 2 {
+                    self.last_device = Device::KeyboardMouse;
+                }
             }
             Event::ControllerDeviceAdded { which, .. } => match controller_subsystem.open(which) {
                 Ok(ctrl) => {
@@ -126,6 +178,7 @@ impl Input {
                     if Pad::index_of(&self.pads, id).is_none() {
                         log::info!("controller connected: {}", ctrl.name());
                         self.pads.push(Pad { ctrl, id, down: HashSet::new(), pressed: HashSet::new(), left: (0.0, 0.0), right: (0.0, 0.0), triggers: (0.0, 0.0) });
+                        self.last_device = Device::Controller;
                     }
                 }
                 Err(err) => log::warn!("failed to open controller {which}: {err}"),
@@ -135,6 +188,10 @@ impl Input {
                     log::info!("controller disconnected: {}", self.pads[i].ctrl.name());
                     self.pads.remove(i);
                     self.merge_pads();
+                    if self.pads.is_empty() {
+                        self.stick_dirs = [false; 4];
+                        self.last_device = Device::KeyboardMouse;
+                    }
                 }
             }
             Event::ControllerAxisMotion { which, axis, value, .. } => {
@@ -149,6 +206,9 @@ impl Input {
                         Axis::TriggerLeft => pad.triggers.0 = normalized.max(0.0),
                         Axis::TriggerRight => pad.triggers.1 = normalized.max(0.0),
                     }
+                    if normalized.abs() > STICK_ACTIVE {
+                        self.last_device = Device::Controller;
+                    }
                     self.merge_pads();
                 }
             }
@@ -157,6 +217,7 @@ impl Input {
                     self.pads[i].down.insert(button);
                     self.pads[i].pressed.insert(button);
                     self.controller_buttons_pressed.insert(button);
+                    self.last_device = Device::Controller;
                     self.merge_pads();
                 }
             }
@@ -189,6 +250,8 @@ impl Input {
                 self.left_stick = (0.0, 0.0);
                 self.right_stick = (0.0, 0.0);
                 self.triggers = (0.0, 0.0);
+                self.stick_dirs = [false; 4];
+                self.stick_dirs_pressed = [false; 4];
                 self.mouse_delta = (0, 0);
             }
             _ => {}
@@ -251,6 +314,45 @@ impl Input {
             Axis::TriggerLeft => self.triggers.0,
             Axis::TriggerRight => self.triggers.1,
         }
+    }
+
+    /// The device the player used most recently (for button prompts).
+    pub fn last_device(&self) -> Device {
+        self.last_device
+    }
+
+    /// True while a controller is connected.
+    pub fn controller_connected(&self) -> bool {
+        !self.pads.is_empty()
+    }
+
+    /// Menu direction held on the d-pad or the left stick.
+    pub fn nav_held(&self, dir: NavDir) -> bool {
+        self.stick_dirs[dir.idx()] || self.controller_buttons_down.contains(&Self::dpad(dir))
+    }
+
+    /// Menu direction pressed this frame on the d-pad or the left stick
+    /// (the stick counts once per push past its threshold, like a key).
+    pub fn nav_just_pressed(&self, dir: NavDir) -> bool {
+        self.stick_dirs_pressed[dir.idx()] || self.controller_buttons_pressed.contains(&Self::dpad(dir))
+    }
+
+    fn dpad(dir: NavDir) -> Button {
+        match dir {
+            NavDir::Up => Button::DPadUp,
+            NavDir::Down => Button::DPadDown,
+            NavDir::Left => Button::DPadLeft,
+            NavDir::Right => Button::DPadRight,
+        }
+    }
+
+    /// Test and replay hook: feed a stick position as if SDL reported it.
+    pub fn set_left_stick(&mut self, x: f32, y: f32) {
+        self.left_stick = (x, y);
+        if x.abs().max(y.abs()) > STICK_ACTIVE {
+            self.last_device = Device::Controller;
+        }
+        self.update_stick_dirs();
     }
 
     /// Number of connected controllers.
@@ -318,5 +420,30 @@ impl Input {
     }
     pub fn controller_buttons_just_pressed(&self) -> impl Iterator<Item = Button> + '_ {
         self.controller_buttons_pressed.iter().copied()
+    }
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::*;
+
+    #[test]
+    fn stick_reads_as_digital_presses_once_per_push() {
+        let mut i = Input::new();
+        i.begin_frame();
+        i.set_left_stick(0.0, 0.9);
+        assert!(i.nav_just_pressed(NavDir::Down) && i.nav_held(NavDir::Down));
+        assert_eq!(i.last_device(), Device::Controller);
+        i.begin_frame();
+        i.set_left_stick(0.0, 0.95);
+        assert!(!i.nav_just_pressed(NavDir::Down), "holding is not a new press");
+        assert!(i.nav_held(NavDir::Down));
+        i.begin_frame();
+        i.set_left_stick(0.0, 0.0);
+        assert!(!i.nav_held(NavDir::Down));
+        i.begin_frame();
+        i.set_left_stick(-0.8, 0.0);
+        assert!(i.nav_just_pressed(NavDir::Left));
+        assert!(!i.nav_just_pressed(NavDir::Up));
     }
 }

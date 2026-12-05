@@ -690,7 +690,10 @@ impl Shift {
                     .position(|k| input.pressed(*k))
                     .filter(|i| !self.tab_locked(Tab::ALL[*i]));
                 let click_monitor = input.click && input.mouse.is_some_and(desk::monitor_hit);
-                if input.pressed(Key::Enter)
+                if input.pressed(Key::PrevTab) || input.pressed(Key::NextTab) {
+                    self.view = View::Console;
+                    sfx.push(Sfx::Lean);
+                } else if input.pressed(Key::Enter)
                     || input.pressed(Key::Space)
                     || click_monitor
                     || fkey.is_some()
@@ -712,7 +715,28 @@ impl Shift {
         }
     }
 
+    /// The next unlocked tab `step` places along (shoulder buttons).
+    fn step_tab(&self, step: i32) -> Tab {
+        let i = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0) as i32;
+        for k in 1..=4 {
+            let t = Tab::ALL[(i + step * k).rem_euclid(4) as usize];
+            if !self.tab_locked(t) {
+                return t;
+            }
+        }
+        self.tab
+    }
+
     fn handle_console(&mut self, dt: f32, input: &Input, sfx: &mut Vec<Sfx>) {
+        for (k, step) in [(Key::PrevTab, -1), (Key::NextTab, 1)] {
+            if input.pressed(k) {
+                let t = self.step_tab(step);
+                if t != self.tab {
+                    self.tab = t;
+                    sfx.push(Sfx::Select);
+                }
+            }
+        }
         for (i, k) in [Key::F1, Key::F2, Key::F3, Key::F4].iter().enumerate() {
             if input.pressed(*k) && self.tab != Tab::ALL[i] {
                 if self.tab_locked(Tab::ALL[i]) {
@@ -740,7 +764,8 @@ impl Shift {
             input.axis(Key::Up, Key::Down),
         );
         if d != Vec2::ZERO {
-            d = d.normalize() * if input.held(Key::Shift) { 130.0 } else { 70.0 } * dt;
+            // Keys give full speed; a stick gives as much as it is pushed.
+            d = d.clamp_length_max(1.0) * if input.held(Key::Shift) { 130.0 } else { 70.0 } * dt;
             let cur = self.cursor.unwrap_or(Vec2::new(110.0, nav::PLOT_H / 2.0));
             self.cursor =
                 Some((cur + d).clamp(Vec2::ZERO, Vec2::new(nav::PLOT_W - 1.0, nav::PLOT_H - 1.0)));
@@ -935,8 +960,19 @@ impl Shift {
         if open < 1.0 {
             return;
         }
-        let head = format!("NIGHT {:02}", self.night + 1);
+        let head = format!(
+            "NIGHT {:02}  {}",
+            self.night + 1,
+            chrome::clock_text(self.clock_min())
+        );
         c.text(r.x + 8, r.y + 5, &head, MID);
+        crate::art::portrait(
+            c,
+            r.right() - 28,
+            r.y + 5,
+            crate::art::Who::Vesper,
+            self.time,
+        );
         let typed = ((t - 0.4) * 30.0).max(0.0) as usize;
         let title: String = self.plan.title.chars().take(typed).collect();
         c.text_scaled(r.x + 8, r.y + 15, &title, BRIGHT, 2);
@@ -955,8 +991,6 @@ impl Shift {
             left = left.saturating_sub(n);
             c.text(r.x + 8, r.y + 36 + i as i32 * 9, &shown, MID);
         }
-        let clock = chrome::clock_text(self.clock_min());
-        c.text_right(r.right() - 8, r.y + 5, &clock, DIM);
     }
 
     /// Layout tests: record every label the console draws.
@@ -1134,5 +1168,44 @@ mod tests {
             s.console_canvas().pixels(),
             "fully leaned in shows exactly the console"
         );
+    }
+
+    #[test]
+    fn shoulder_buttons_step_through_unlocked_tabs_and_lean_in_from_the_desk() {
+        let (mut s, story) = fresh(0); // night 1: SURVEY and STATION locked
+        s.update(0.016, &Input::with_pressed(&[Key::NextTab]), &story);
+        assert_eq!(s.view, View::Console);
+        for _ in 0..40 {
+            s.update(0.02, &Input::default(), &story);
+        }
+        assert_eq!(s.tab, Tab::Nav);
+        s.update(0.016, &Input::with_pressed(&[Key::NextTab]), &story);
+        assert_eq!(s.tab, Tab::Comms, "locked tabs are skipped");
+        s.update(0.016, &Input::with_pressed(&[Key::NextTab]), &story);
+        assert_eq!(s.tab, Tab::Nav, "wraps around");
+        s.update(0.016, &Input::with_pressed(&[Key::PrevTab]), &story);
+        assert_eq!(s.tab, Tab::Comms);
+    }
+
+    #[test]
+    fn the_stick_steers_the_radar_cursor_in_proportion() {
+        let (mut s, story) = fresh(0);
+        s.update(0.016, &Input::with_pressed(&[Key::Enter]), &story);
+        for _ in 0..40 {
+            s.update(0.02, &Input::default(), &story);
+        }
+        let start = Vec2::new(110.0, nav::PLOT_H / 2.0);
+        let mut half = Input::default();
+        half.stick = Vec2::new(0.5, 0.0);
+        s.update(0.1, &half, &story);
+        let a = s.cursor.unwrap();
+        assert!(
+            (a.x - start.x - 3.5).abs() < 0.01 && (a.y - start.y).abs() < 0.01,
+            "{a:?}"
+        );
+        let mut full = Input::default();
+        full.stick = Vec2::new(1.0, 0.0);
+        s.update(0.1, &full, &story);
+        assert!((s.cursor.unwrap().x - a.x - 7.0).abs() < 0.01);
     }
 }

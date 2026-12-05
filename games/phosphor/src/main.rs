@@ -1,5 +1,6 @@
 //! PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt.
 
+mod art;
 mod audio;
 mod chrome;
 mod comms;
@@ -34,8 +35,10 @@ mod __oxidized_natives {
 use std::path::PathBuf;
 
 use dust_engine::app::{App, Context, Game as EngineGame};
+use dust_engine::input::{Device, NavDir};
 use dust_engine::pixel::{save_screenshot, CrtParams, CrtPass, PixelCanvas};
 use glam::Vec2;
+use sdl2::controller::{Axis, Button};
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::mouse::MouseButton;
@@ -125,6 +128,8 @@ struct App2 {
     audio: AudioOut,
     frame: u32,
     time: f32,
+    /// Right trigger was past its threshold last frame (pulls fire once).
+    rt_was: bool,
 }
 
 fn map_key(k: Keycode) -> Option<Key> {
@@ -201,8 +206,82 @@ const ALL_KEYS: [Keycode; 39] = [
     Keycode::RShift,
 ];
 
+/// Controller layout. A confirms, B backs out, X undoes (and pets the cat),
+/// Y cycles (ship, source, reply, camera), RT pulses, LT is the fine/fast
+/// modifier, LB/RB change tab, VIEW opens the notebook, START pauses, R3 autoplots.
+const PAD_BUTTONS: [(Button, &[Key]); 9] = [
+    (Button::A, &[Key::Enter]),
+    (Button::B, &[Key::Esc]),
+    (Button::X, &[Key::Back, Key::C]),
+    (Button::Y, &[Key::Tab]),
+    (Button::LeftShoulder, &[Key::PrevTab]),
+    (Button::RightShoulder, &[Key::NextTab]),
+    (Button::Back, &[Key::N]),
+    (Button::Start, &[Key::Esc]),
+    (Button::RightStick, &[Key::P]),
+];
+
 impl App2 {
-    fn gather(&self, ctx: &Context) -> Input {
+    fn gather_pad(&mut self, ctx: &Context, inp: &mut Input) {
+        let i = &ctx.input;
+        inp.pad = i.last_device() == Device::Controller;
+        if !i.controller_connected() {
+            self.rt_was = false;
+            return;
+        }
+        let push = |v: &mut Vec<Key>, k: Key| {
+            if !v.contains(&k) {
+                v.push(k);
+            }
+        };
+        for (b, keys) in PAD_BUTTONS {
+            for k in keys {
+                if i.controller_just_pressed(b) {
+                    push(&mut inp.pressed, *k);
+                }
+                if i.controller_button_down(b) {
+                    push(&mut inp.held, *k);
+                }
+            }
+        }
+        // Directions: the d-pad holds like arrow keys; the stick presses like
+        // them for menus and steers analog wherever arrows steer.
+        for (d, k) in [
+            (NavDir::Up, Key::Up),
+            (NavDir::Down, Key::Down),
+            (NavDir::Left, Key::Left),
+            (NavDir::Right, Key::Right),
+        ] {
+            if i.nav_just_pressed(d) {
+                push(&mut inp.pressed, k);
+            }
+            let dpad = match d {
+                NavDir::Up => Button::DPadUp,
+                NavDir::Down => Button::DPadDown,
+                NavDir::Left => Button::DPadLeft,
+                NavDir::Right => Button::DPadRight,
+            };
+            if i.controller_button_down(dpad) {
+                push(&mut inp.held, k);
+            }
+        }
+        let (sx, sy) = i.left_stick();
+        inp.stick = Vec2::new(sx, sy);
+        // Triggers: RT fires the pulse once per pull; LT held is SHIFT.
+        let rt = i.pad_axis(Axis::TriggerRight) > 0.5;
+        if rt && !self.rt_was {
+            push(&mut inp.pressed, Key::Space);
+        }
+        if rt {
+            push(&mut inp.held, Key::Space);
+        }
+        self.rt_was = rt;
+        if i.pad_axis(Axis::TriggerLeft) > 0.4 {
+            push(&mut inp.held, Key::Shift);
+        }
+    }
+
+    fn gather(&mut self, ctx: &Context) -> Input {
         let mut inp = Input::default();
         for k in ALL_KEYS {
             if let Some(m) = map_key(k) {
@@ -223,6 +302,7 @@ impl App2 {
                 .window_to_canvas(dw, dh, mx as f32 * sx, my as f32 * sy)
                 .map(|(x, y)| Vec2::new(x, y));
         }
+        self.gather_pad(ctx, &mut inp);
         inp.mouse_moved = ctx.input.mouse_delta() != (0, 0);
         inp.click = ctx.input.button_just_pressed(MouseButton::Left);
         inp.rclick = ctx.input.button_just_pressed(MouseButton::Right);
@@ -355,6 +435,7 @@ fn main() -> anyhow::Result<()> {
         audio,
         frame: 0,
         time: 0.0,
+        rt_was: false,
         opts,
     };
     App::run("PHOSPHOR", 1280, 800, app)

@@ -3,6 +3,7 @@
 use dust_engine::pixel::PixelCanvas;
 use glam::Vec2;
 
+use crate::art;
 use crate::kit::{self, Rect};
 use crate::palette::*;
 use crate::story::Story;
@@ -68,8 +69,33 @@ pub fn draw(
         }
     }
 
+    // The lighthouse on its rock, lower left, throwing its beam up across the sky;
+    // a few rocks and a late ship on the right.
+    let full = Rect::new(0, 0, 320, 200);
+    let (lx, ly) = art::lighthouse(c, 44, 188, 62, time);
+    art::beam(
+        c,
+        lx,
+        ly,
+        -0.42 + (time * 0.35).sin() * 0.1,
+        130,
+        0.55,
+        full,
+    );
+    for (x, y, r) in [(262, 140, 6), (284, 160, 4), (240, 168, 3)] {
+        let pts: Vec<(i32, i32)> = (0..9)
+            .map(|k| {
+                let a = k as f32 * 0.7;
+                let rr = r as f32 + ((k * 7) % 3) as f32 - 1.0;
+                (x + (a.cos() * rr) as i32, y + (a.sin() * rr) as i32)
+            })
+            .collect();
+        c.polygon(&pts, DIM);
+    }
+    let drift = (time * 4.0) as i32 % 120;
+    art::ship(c, 200 + drift / 2, 150 - drift / 6, time, MID);
     // Name plate over a black box so the radar never fights the letters.
-    c.fill_rect(30, 36, 260, 66, BLACK);
+    c.fill_rect(56, 36, 208, 66, BLACK);
     let logo = "PHOSPHOR";
     let w = PixelCanvas::text_width_scaled(logo, 4);
     let x = 160 - w / 2;

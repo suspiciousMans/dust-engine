@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::art;
 use crate::audio::Sfx;
 use crate::chrome;
 use crate::input::{Input, Key};
@@ -322,6 +323,13 @@ impl Report {
         match self.stage {
             Stage::Log => {
                 let inner = kit::panel(c, right, "WRITE YOUR LOG", true);
+                art::dawn(
+                    c,
+                    Rect::new(inner.x, inner.bottom() - 46, inner.w, 46),
+                    self.time,
+                    r.home,
+                    r.lost,
+                );
                 let n = story.night(r.night);
                 let mut y = inner.y + 2;
                 for line in kit::wrap(&n.log_prompt, 24) {
@@ -369,7 +377,10 @@ impl Report {
                     } else {
                         DIM
                     };
-                    for (k, l) in kit::wrap(u.blurb, 24).iter().enumerate() {
+                    let blurb = u
+                        .blurb
+                        .replace("[P]", &format!("[{}]", kit::key_label("P")));
+                    for (k, l) in kit::wrap(&blurb, 24).iter().enumerate() {
                         c.text(
                             inner.x + 3,
                             y + 12 + k as i32 * 8,
@@ -377,7 +388,7 @@ impl Report {
                             if sel { BRIGHT } else { dim },
                         );
                     }
-                    y += 12 + kit::wrap(u.blurb, 24).len() as i32 * 8 + 5;
+                    y += 12 + kit::wrap(&blurb, 24).len() as i32 * 8 + 5;
                 }
                 let go = Rect::new(inner.x, inner.bottom() - 13, inner.w, 12);
                 let last = self.last_night(story);
