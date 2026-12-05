@@ -1,0 +1,338 @@
+//! CRT presentation for a [`PixelCanvas`]: uploads the canvas as a texture,
+//! runs a phosphor-persistence feedback pass (moving things leave fading
+//! trails), then composites to the window with scanlines, barrel curvature,
+//! bloom, a faint aperture mask, vignette, noise and flicker.
+//!
+//! The canvas keeps its own low resolution; the window just scales it with
+//! the aspect ratio preserved (letterboxed in black).
+
+use glow::HasContext;
+
+use super::canvas::PixelCanvas;
+use crate::shader::link_program;
+
+const VERTEX_SRC: &str = r#"
+#version 330 core
+out vec2 vUV;
+void main() {
+    vec2 positions[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    vec2 uvs[3] = vec2[3](vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 2.0));
+    gl_Position = vec4(positions[gl_VertexID], 0.0, 1.0);
+    vUV = uvs[gl_VertexID];
+}
+"#;
+
+const PERSIST_FRAG: &str = r#"
+#version 330 core
+in vec2 vUV;
+out vec4 FragColor;
+uniform sampler2D uCurrent;
+uniform sampler2D uPrevious;
+uniform float uDecay;
+void main() {
+    vec3 now = texture(uCurrent, vUV).rgb;
+    vec3 before = texture(uPrevious, vUV).rgb;
+    // Old light fades multiplicatively, then by a small constant so 8-bit
+    // targets reach true black instead of stalling on faint ghosts.
+    vec3 faded = max(before * uDecay - vec3(1.5 / 255.0), vec3(0.0));
+    FragColor = vec4(max(now, faded), 1.0);
+}
+"#;
+
+/// Fragment shader for the CRT composite. Exposed so a game can start from it.
+pub const CRT_FRAG: &str = r#"
+#version 330 core
+in vec2 vUV;
+out vec4 FragColor;
+uniform sampler2D uTex;
+uniform vec2 uCanvas;
+uniform vec2 uView;
+uniform float uTime;
+uniform float uScan;
+uniform float uCurve;
+uniform float uBloom;
+uniform float uVignette;
+uniform float uNoise;
+uniform float uFlicker;
+uniform float uMask;
+uniform vec3 uTint;
+
+float hash(vec2 p) {
+    p = fract(p * vec2(443.897, 441.423));
+    p += dot(p, p.yx + 19.19);
+    return fract((p.x + p.y) * p.x);
+}
+
+void main() {
+    vec2 uv = vec2(vUV.x, 1.0 - vUV.y); // canvas row 0 is the top row
+    vec2 c = uv * 2.0 - 1.0;
+    c *= 1.0 + uCurve * vec2(c.y * c.y, c.x * c.x);
+    c /= 1.0 + uCurve * 0.45;
+    uv = c * 0.5 + 0.5;
+
+    // Rounded, softly feathered screen edge.
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.012), uv) * smoothstep(vec2(0.0), vec2(0.012), 1.0 - uv);
+    float inside = edge.x * edge.y;
+    if (inside <= 0.0) { FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+
+    vec2 px = uv * uCanvas;
+    vec2 snapped = (floor(px) + 0.5) / uCanvas;
+    vec3 col = texture(uTex, snapped).rgb;
+
+    // Bloom: 12-tap spiral over the (linear-filtered) canvas, soft knee on the highlights.
+    vec3 glow = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.39996;
+        float r = sqrt((float(i) + 0.5) / 12.0) * 3.5;
+        vec3 s = texture(uTex, uv + vec2(cos(a), sin(a)) * r / uCanvas).rgb;
+        glow += s * s;
+    }
+    col += (glow / 12.0) * uBloom * 2.2;
+
+    // Scanlines (dark gap between canvas rows) and a faint aperture mask.
+    vec2 f = fract(px);
+    col *= 1.0 - uScan * pow(abs(f.y - 0.5) * 2.0, 3.0);
+    col *= 1.0 - uMask * pow(abs(f.x - 0.5) * 2.0, 3.0);
+
+    // Slow rolling brightness band + fast flicker.
+    float band = 0.5 + 0.5 * sin(uv.y * 6.2831 * 1.5 - uTime * 0.9);
+    col *= 1.0 - uFlicker * (0.35 * band + 0.65 * (0.5 + 0.5 * sin(uTime * 61.0 + sin(uTime * 7.3) * 3.0)));
+
+    // Sensor noise, strongest on dark areas, tinted like the phosphor.
+    float n = hash(floor(uv * uView * 0.5) + fract(uTime) * 91.7) - 0.5;
+    col += uNoise * n * (0.25 + 0.75 * (1.0 - max(col.r, max(col.g, col.b))));
+
+    col *= uTint;
+    col *= 1.0 - uVignette * dot(c, c) * 0.5;
+    FragColor = vec4(max(col, vec3(0.0)) * inside, 1.0);
+}
+"#;
+
+/// Look of the CRT composite. [`CrtParams::default`] is a tasteful green-screen terminal.
+#[derive(Clone, Copy, Debug)]
+pub struct CrtParams {
+    /// Seconds, drives flicker and noise.
+    pub time: f32,
+    /// Darkness of the gap between scanlines, 0..1.
+    pub scanline: f32,
+    /// Barrel distortion, 0 = flat, ~0.1 = a real tube.
+    pub curvature: f32,
+    pub bloom: f32,
+    pub vignette: f32,
+    pub noise: f32,
+    pub flicker: f32,
+    /// Vertical aperture-mask darkening between pixel columns.
+    pub mask: f32,
+    /// Multiplied onto the final colour.
+    pub tint: [f32; 3],
+    /// Fraction of the previous frame's light kept each 1/60 s: 0 = none, 0.85 = long trails.
+    pub persistence: f32,
+}
+
+impl Default for CrtParams {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            scanline: 0.45,
+            curvature: 0.08,
+            bloom: 0.55,
+            vignette: 0.55,
+            noise: 0.06,
+            flicker: 0.025,
+            mask: 0.12,
+            tint: [1.0, 1.0, 1.0],
+            persistence: 0.86,
+        }
+    }
+}
+
+struct Target {
+    fbo: glow::Framebuffer,
+    tex: glow::Texture,
+}
+
+pub struct CrtPass {
+    w: i32,
+    h: i32,
+    canvas_tex: glow::Texture,
+    targets: [Target; 2],
+    /// Index of the target that holds the latest persisted frame.
+    latest: usize,
+    persist: glow::Program,
+    composite: glow::Program,
+    vao: glow::VertexArray,
+    primed: bool,
+}
+
+fn make_texture(gl: &glow::Context, w: i32, h: i32, filter: u32) -> anyhow::Result<glow::Texture> {
+    unsafe {
+        let tex = gl.create_texture().map_err(anyhow::Error::msg)?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, None);
+        for (p, v) in [
+            (glow::TEXTURE_MIN_FILTER, filter),
+            (glow::TEXTURE_MAG_FILTER, filter),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
+        }
+        Ok(tex)
+    }
+}
+
+impl CrtPass {
+    pub fn new(gl: &glow::Context, canvas_w: u32, canvas_h: u32) -> anyhow::Result<Self> {
+        let (w, h) = (canvas_w.max(1) as i32, canvas_h.max(1) as i32);
+        let canvas_tex = make_texture(gl, w, h, glow::NEAREST)?;
+        let mut targets = Vec::new();
+        for _ in 0..2 {
+            let tex = make_texture(gl, w, h, glow::LINEAR)?;
+            unsafe {
+                let fbo = gl.create_framebuffer().map_err(anyhow::Error::msg)?;
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+                gl.clear_color(0.0, 0.0, 0.0, 1.0);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                targets.push(Target { fbo, tex });
+            }
+        }
+        let [a, b]: [Target; 2] = targets.try_into().ok().expect("two targets");
+        Ok(Self {
+            w,
+            h,
+            canvas_tex,
+            targets: [a, b],
+            latest: 0,
+            persist: link_program(gl, VERTEX_SRC, PERSIST_FRAG)?,
+            composite: link_program(gl, VERTEX_SRC, CRT_FRAG)?,
+            vao: unsafe { gl.create_vertex_array().map_err(anyhow::Error::msg)? },
+            primed: false,
+        })
+    }
+
+    pub fn canvas_size(&self) -> (i32, i32) {
+        (self.w, self.h)
+    }
+
+    /// Uploads `canvas` and folds it into the phosphor-persistence buffer.
+    /// Call once per frame with the frame's `dt`; `persistence` is the
+    /// per-1/60 s retention from [`CrtParams`].
+    pub fn update(&mut self, gl: &glow::Context, canvas: &PixelCanvas, dt: f32, persistence: f32) {
+        assert_eq!((canvas.width(), canvas.height()), (self.w, self.h), "canvas size changed");
+        let decay = if self.primed { persistence.clamp(0.0, 0.999).powf(dt.max(0.0) * 60.0) } else { 0.0 };
+        self.primed = true;
+        let (prev, next) = (self.latest, 1 - self.latest);
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.canvas_tex));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_sub_image_2d(
+                glow::TEXTURE_2D, 0, 0, 0, self.w, self.h, glow::RGBA, glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(canvas.pixels()),
+            );
+
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.targets[next].fbo));
+            gl.viewport(0, 0, self.w, self.h);
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.use_program(Some(self.persist));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.canvas_tex));
+            gl.uniform_1_i32(gl.get_uniform_location(self.persist, "uCurrent").as_ref(), 0);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.targets[prev].tex));
+            gl.uniform_1_i32(gl.get_uniform_location(self.persist, "uPrevious").as_ref(), 1);
+            gl.uniform_1_f32(gl.get_uniform_location(self.persist, "uDecay").as_ref(), decay);
+            gl.bind_vertex_array(Some(self.vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+        self.latest = next;
+    }
+
+    /// Draws the persisted frame to the window (default framebuffer), aspect
+    /// fitted and letterboxed in black.
+    pub fn present(&self, gl: &glow::Context, win_w: u32, win_h: u32, p: &CrtParams) {
+        let (ww, wh) = (win_w.max(1) as f32, win_h.max(1) as f32);
+        let scale = (ww / self.w as f32).min(wh / self.h as f32);
+        let (vw, vh) = ((self.w as f32 * scale).floor(), (self.h as f32 * scale).floor());
+        let (vx, vy) = (((ww - vw) / 2.0).floor(), ((wh - vh) / 2.0).floor());
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.viewport(0, 0, win_w as i32, win_h as i32);
+            gl.clear_color(0.0, 0.0, 0.0, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.viewport(vx as i32, vy as i32, vw as i32, vh as i32);
+            gl.use_program(Some(self.composite));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.targets[self.latest].tex));
+            let u = |n: &str| gl.get_uniform_location(self.composite, n);
+            gl.uniform_1_i32(u("uTex").as_ref(), 0);
+            gl.uniform_2_f32(u("uCanvas").as_ref(), self.w as f32, self.h as f32);
+            gl.uniform_2_f32(u("uView").as_ref(), vw, vh);
+            gl.uniform_1_f32(u("uTime").as_ref(), p.time);
+            gl.uniform_1_f32(u("uScan").as_ref(), p.scanline);
+            gl.uniform_1_f32(u("uCurve").as_ref(), p.curvature);
+            gl.uniform_1_f32(u("uBloom").as_ref(), p.bloom);
+            gl.uniform_1_f32(u("uVignette").as_ref(), p.vignette);
+            gl.uniform_1_f32(u("uNoise").as_ref(), p.noise);
+            gl.uniform_1_f32(u("uFlicker").as_ref(), p.flicker);
+            gl.uniform_1_f32(u("uMask").as_ref(), p.mask);
+            gl.uniform_3_f32(u("uTint").as_ref(), p.tint[0], p.tint[1], p.tint[2]);
+            gl.bind_vertex_array(Some(self.vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.viewport(0, 0, win_w as i32, win_h as i32);
+        }
+    }
+
+    /// Window-space position of a window pixel inside the canvas, accounting
+    /// for the letterbox (curvature is ignored). `None` outside the picture.
+    pub fn window_to_canvas(&self, win_w: u32, win_h: u32, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (ww, wh) = (win_w.max(1) as f32, win_h.max(1) as f32);
+        let scale = (ww / self.w as f32).min(wh / self.h as f32);
+        let (vw, vh) = ((self.w as f32 * scale).floor(), (self.h as f32 * scale).floor());
+        let (vx, vy) = (((ww - vw) / 2.0).floor(), ((wh - vh) / 2.0).floor());
+        let (cx, cy) = ((x - vx) / vw * self.w as f32, (y - vy) / vh * self.h as f32);
+        (cx >= 0.0 && cy >= 0.0 && cx < self.w as f32 && cy < self.h as f32).then_some((cx, cy))
+    }
+
+    /// # Safety
+    /// The pass must not be used after this call.
+    pub unsafe fn destroy(&self, gl: &glow::Context) {
+        gl.delete_texture(self.canvas_tex);
+        for t in &self.targets {
+            gl.delete_texture(t.tex);
+            gl.delete_framebuffer(t.fbo);
+        }
+        gl.delete_program(self.persist);
+        gl.delete_program(self.composite);
+        gl.delete_vertex_array(self.vao);
+    }
+}
+
+/// Reads the current default framebuffer back and writes it as a PNG
+/// (handy for screenshots and golden-image tests). Call before swapping.
+pub fn save_screenshot(gl: &glow::Context, w: u32, h: u32, path: &std::path::Path) -> anyhow::Result<()> {
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    unsafe {
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+        gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut buf));
+    }
+    let row = (w * 4) as usize;
+    let mut flipped = vec![0u8; buf.len()];
+    for y in 0..h as usize {
+        flipped[y * row..(y + 1) * row].copy_from_slice(&buf[(h as usize - 1 - y) * row..(h as usize - y) * row]);
+    }
+    for px in flipped.chunks_exact_mut(4) {
+        px[3] = 255;
+    }
+    image::save_buffer(path, &flipped, w, h, image::ColorType::Rgba8)?;
+    Ok(())
+}

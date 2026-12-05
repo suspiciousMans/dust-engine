@@ -1,0 +1,70 @@
+// PHOSPHOR story data. Edit freely: the game reads this file at startup
+// (press F5 in-game to reload it while running). Anything the game cannot
+// parse falls back to the built-in copy, and the error is printed to the log.
+//
+// Every line marked STORY is placeholder filler so the station feels alive.
+// Replace it with your own writing. Nothing here affects gameplay numbers
+// except `skill` and `nerve` (0.0 to 1.0) on pilots.
+(
+    // STORY: the station and the belt. Shown in the header and the boot screen.
+    station: "VESPER-7",
+    belt: "HALDEN DRIFT",
+
+    // STORY: lines typed out on the boot screen, one per line.
+    boot_lines: [
+        "VESPER-7 SIGNAL TERMINAL",
+        "MEMORY CHECK .......... OK",
+        "BEACON RELAY .......... OK",
+        "LINK TO HALDEN DRIFT .. OK",
+        "",
+        "SIGNAL TECHNICIAN ON SHIFT.",
+    ],
+
+    // STORY: the handover log shown at the start of each night (index 0 = night 1).
+    // Add as many nights as you like; the last entry repeats if the game runs longer.
+    nights: [
+        (
+            handover: "NIGHT 01. QUIET BELT. LOG EVERY SHIP HOME.",
+            // STORY: first line of the dead hours after the last ship.
+            dead_hour: "NOTHING ON THE SCOPE. THE FANS HUM.",
+        ),
+    ],
+
+    // STORY: the regulars and the nervous newcomers who call in.
+    // skill: how steadily they fly. nerve: how willing they are to push into unseen rock.
+    pilots: [
+        (
+            callsign: "DEZ-9", name: "Dez", skill: 0.92, nerve: 0.85,
+            greeting: "DEZ-9 INBOUND. EVENING, TECHNICIAN.",   // STORY
+            thanks: "DEZ-9 DOCKED. THANKS FOR THE LIGHT.",     // STORY
+            lost: "DEZ-9 ... DEZ-9 ... NO SIGNAL.",            // STORY
+        ),
+        (
+            callsign: "HALE-2", name: "Hale", skill: 0.70, nerve: 0.55,
+            greeting: "HALE-2 REQUESTING A CORRIDOR.",
+            thanks: "HALE-2 HOME. KETTLE'S ON.",
+            lost: "HALE-2 LOST FROM THE PLOT.",
+        ),
+        (
+            callsign: "ORRIN-5", name: "Orrin", skill: 0.55, nerve: 0.30,
+            greeting: "ORRIN-5 HERE. FIRST RUN THIS FAR OUT.",
+            thanks: "ORRIN-5 DOCKED. HANDS STILL SHAKING.",
+            lost: "ORRIN-5 TRANSPONDER DEAD.",
+        ),
+        (
+            callsign: "PIKE-1", name: "Pike", skill: 0.80, nerve: 0.70,
+            greeting: "PIKE-1 TO VESPER. READY WHEN YOU ARE.",
+            thanks: "PIKE-1 DOCKED. SEE YOU TOMORROW.",
+            lost: "PIKE-1 GONE FROM THE SCOPE.",
+        ),
+        (
+            callsign: "TAM-7", name: "Tam", skill: 0.62, nerve: 0.45,
+            greeting: "TAM-7, FREIGHT, ONE DAY LATE.",
+            thanks: "TAM-7 DOCKED. LONG ONE.",
+            lost: "TAM-7 HAS LEFT THE LANE.",
+        ),
+    ],
+
+    // STORY: shown if no night entry matches (should not normally appear).
+    fallback_line: "STANDING BY.",
+)
