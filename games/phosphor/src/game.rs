@@ -126,6 +126,7 @@ impl Game {
 
     pub fn update(&mut self, dt: f32, input: &Input) -> Vec<Sfx> {
         self.time += dt;
+        kit::set_pad_prompts(input.pad);
         let mut sfx = Vec::new();
         if input.pressed(Key::F5) {
             if let Some(root) = &self.story_root {

@@ -69,6 +69,16 @@ fn box_rect(i: usize) -> Rect {
 pub fn draw(c: &mut PixelCanvas, time: f32) {
     c.clear(BLACK);
     c.text(5, 2, "CONTROLS", BRIGHT);
+    c.text_right(
+        chrome::W - 5,
+        2,
+        if kit::pad_prompts() {
+            "CONTROLLER"
+        } else {
+            "KEYBOARD AND MOUSE"
+        },
+        MID,
+    );
     c.hline(3, chrome::W - 4, 11, DIM);
     for (i, (name, rows)) in SECTIONS.iter().enumerate() {
         let r = box_rect(i);
@@ -76,7 +86,7 @@ pub fn draw(c: &mut PixelCanvas, time: f32) {
         for (k, (key, what)) in rows.iter().enumerate() {
             let y = inner.y + 3 + k as i32 * 8;
             if !key.is_empty() {
-                c.text(inner.x, y, key, BRIGHT);
+                c.text(inner.x, y, kit::key_label(key), BRIGHT);
             }
             c.text_right(inner.right(), y, what, MID);
         }
@@ -99,10 +109,10 @@ pub fn draw(c: &mut PixelCanvas, time: f32) {
             if k == 3 { BRIGHT } else { MID },
         );
     }
-    if (time * 2.0) as i32 % 2 == 0 {
-        kit::hint(c, 8, 189, "ENTER", "BACK");
-    } else {
-        kit::hint(c, 8, 189, "ENTER", "BACK");
+    let _ = time;
+    let x = kit::hint(c, 8, 189, "ENTER", "BACK");
+    if !kit::pad_prompts() {
+        c.text(x + 8, 189, "A CONTROLLER WORKS TOO", DIM);
     }
 }
 
@@ -130,8 +140,10 @@ mod tests {
     fn every_line_fits_its_box() {
         for (name, rows) in SECTIONS {
             for (key, what) in rows {
-                let w = PixelCanvas::text_width(key) + PixelCanvas::text_width(what) + 6;
-                assert!(w <= 148 - 8, "{name}: '{key}' + '{what}' is too wide ({w})");
+                for k in [key, kit::pad_label(key)] {
+                    let w = PixelCanvas::text_width(k) + PixelCanvas::text_width(what) + 6;
+                    assert!(w <= 148 - 8, "{name}: '{k}' + '{what}' is too wide ({w})");
+                }
             }
         }
     }

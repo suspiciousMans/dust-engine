@@ -30,6 +30,9 @@ pub enum Key {
     P,
     C,
     N,
+    /// Controller shoulder buttons: previous / next console tab.
+    PrevTab,
+    NextTab,
     Shift,
 }
 
@@ -43,6 +46,10 @@ pub struct Input {
     pub rclick: bool,
     /// True if the mouse moved this frame (to decide who owns the cursor).
     pub mouse_moved: bool,
+    /// Left stick, deadzoned, y down. Adds analog control wherever arrows steer.
+    pub stick: Vec2,
+    /// The controller is the device in use: show its button prompts.
+    pub pad: bool,
 }
 
 impl Input {
@@ -54,7 +61,14 @@ impl Input {
     }
     /// -1, 0 or 1 from a pair of held keys.
     pub fn axis(&self, neg: Key, pos: Key) -> f32 {
-        (self.held(pos) as i32 - self.held(neg) as i32) as f32
+        let keys = (self.held(pos) as i32 - self.held(neg) as i32) as f32;
+        let stick = match (neg, pos) {
+            (Key::Left, Key::Right) => self.stick.x,
+            (Key::Up, Key::Down) => self.stick.y,
+            (Key::Down, Key::Up) => -self.stick.y,
+            _ => 0.0,
+        };
+        (keys + stick).clamp(-1.0, 1.0)
     }
     /// Any key, click or tap this frame.
     pub fn any(&self) -> bool {
