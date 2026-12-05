@@ -63,6 +63,12 @@ pub fn listed(story: &Story, flags: &BTreeSet<String>) -> Vec<(usize, Q)> {
 
 /// Draws the notebook over whatever is behind it; `sel` picks the row whose
 /// answer shows at the foot of the page.
+/// The question row under `p`, if any (rows are drawn from the top of the panel).
+pub fn row_at(p: glam::Vec2, count: usize) -> Option<usize> {
+    let inner = PANEL.inset(4);
+    (0..count).find(|k| Rect::new(inner.x, inner.y + 11 + *k as i32 * 10, inner.w, 9).contains(p))
+}
+
 pub fn draw(c: &mut PixelCanvas, story: &Story, flags: &BTreeSet<String>, sel: usize, time: f32) {
     c.fill_rect(PANEL.x - 2, PANEL.y - 4, PANEL.w + 4, PANEL.h + 6, BLACK);
     let inner = kit::panel(c, PANEL, "NOTEBOOK", true);

@@ -66,6 +66,8 @@ pub struct Input {
     buttons_pressed: HashSet<MouseButton>,
     mouse_pos: (i32, i32),
     mouse_delta: (i32, i32),
+    /// Mouse wheel notches this frame (up is positive).
+    wheel: i32,
     // Every connected controller is tracked (couch co-op). The un-indexed
     // accessors (`left_stick`, `controller_just_pressed`, ...) merge all pads,
     // so single-player games keep working with whichever pad is touched; use
@@ -100,6 +102,7 @@ impl Input {
         }
         self.stick_dirs_pressed = [false; 4];
         self.mouse_delta = (0, 0);
+        self.wheel = 0;
     }
 
     /// Re-derive the merged (any-pad) state from the individual pads.
@@ -161,6 +164,10 @@ impl Input {
             }
             Event::MouseButtonUp { mouse_btn, .. } => {
                 self.buttons_down.remove(&mouse_btn);
+            }
+            Event::MouseWheel { y, .. } => {
+                self.wheel += y;
+                self.last_device = Device::KeyboardMouse;
             }
             Event::MouseMotion {
                 x, y, xrel, yrel, ..
@@ -276,6 +283,11 @@ impl Input {
 
     pub fn button_just_pressed(&self, button: MouseButton) -> bool {
         self.buttons_pressed.contains(&button)
+    }
+
+    /// Mouse wheel notches since last frame (up is positive).
+    pub fn mouse_wheel(&self) -> i32 {
+        self.wheel
     }
 
     pub fn mouse_pos(&self) -> (i32, i32) {

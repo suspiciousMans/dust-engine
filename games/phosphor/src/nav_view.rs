@@ -322,14 +322,12 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
     side(c, nav);
 }
 
-fn side(c: &mut PixelCanvas, nav: &Nav) {
-    let inner = kit::panel(c, SIDE_PANEL, "TRAFFIC", false);
-    let mut y = inner.y + 3;
-    if nav.ships.is_empty() {
-        c.text(inner.x, y, "NO CONTACTS", DIM);
-    }
-    // Only what fits above the tally: ships still out there, else the latest few finished.
-    const ROWS: usize = 3;
+/// Rows in the traffic list (ships out there first, else the latest finished) and
+/// how many ships are active.
+const TRAFFIC_ROWS: usize = 3;
+
+fn traffic_rows(nav: &Nav) -> (Vec<usize>, usize) {
+    const ROWS: usize = TRAFFIC_ROWS;
     let mut shown: Vec<usize> = nav
         .ships
         .iter()
@@ -356,6 +354,33 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
         done.reverse();
         shown.extend(done.into_iter().take(ROWS - shown.len()));
     }
+    (shown, active)
+}
+
+/// The ship whose traffic row is under the mouse.
+pub fn traffic_hit(nav: &Nav, p: Vec2) -> Option<usize> {
+    let inner = SIDE_PANEL.inset(4);
+    let (shown, _) = traffic_rows(nav);
+    shown.iter().enumerate().find_map(|(k, i)| {
+        let r = Rect::new(inner.x, inner.y + 3 + k as i32 * 22, inner.w, 21);
+        (r.contains(p) && nav.ships[*i].active()).then_some(*i)
+    })
+}
+
+/// The pulse readout at the foot of the side panel fires the beacon when clicked.
+pub fn pulse_hit(p: Vec2) -> bool {
+    let inner = SIDE_PANEL.inset(4);
+    let by = SIDE_PANEL.bottom() - 52;
+    Rect::new(inner.x, by + 20, inner.w, 20).contains(p)
+}
+
+fn side(c: &mut PixelCanvas, nav: &Nav) {
+    let inner = kit::panel(c, SIDE_PANEL, "TRAFFIC", false);
+    let mut y = inner.y + 3;
+    if nav.ships.is_empty() {
+        c.text(inner.x, y, "NO CONTACTS", DIM);
+    }
+    let (shown, active) = traffic_rows(nav);
     for i in shown.iter().copied() {
         let ship = &nav.ships[i];
         let sel = nav.selected == Some(i);
@@ -387,11 +412,11 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
         );
         y += 22;
     }
-    if active > ROWS {
+    if active > TRAFFIC_ROWS {
         c.text_right(
             inner.right(),
             SIDE_PANEL.bottom() - 62,
-            &format!("+{} MORE", active - ROWS),
+            &format!("+{} MORE", active - TRAFFIC_ROWS),
             DIM,
         );
     }

@@ -314,9 +314,28 @@ impl Shift {
                 self.notebook_sel = (self.notebook_sel + n - 1) % n;
                 sfx.push(Sfx::Select);
             }
-            if input.pressed(Key::N) || input.pressed(Key::Esc) || input.click || input.rclick {
+            let row = input
+                .mouse
+                .and_then(|m| crate::notebook::row_at(m, n.min(crate::notebook::listed(story, &self.flags).len())));
+            if let Some(k) = row {
+                if (input.mouse_moved || input.click) && k != self.notebook_sel {
+                    self.notebook_sel = k;
+                    sfx.push(Sfx::Select);
+                }
+            }
+            // A click on a question reads it; a click anywhere else closes the book.
+            let close_click = input.click && row.is_none();
+            if input.pressed(Key::N) || input.pressed(Key::Esc) || close_click || input.rclick {
                 self.notebook = false;
                 sfx.push(Sfx::Lean);
+            }
+            if input.wheel != 0 {
+                let len = crate::notebook::listed(story, &self.flags).len().max(1);
+                self.notebook_sel = if input.wheel > 0 {
+                    (self.notebook_sel + len - 1) % len
+                } else {
+                    (self.notebook_sel + 1) % len
+                };
             }
         } else if input.pressed(Key::N)
             || (input.click
@@ -920,6 +939,20 @@ impl Shift {
                 }
             }
         }
+        if input.click {
+            if let Some(m) = input.mouse {
+                if let Some(i) = chrome::tab_rects().iter().position(|r| r.contains(m)) {
+                    if self.tab != Tab::ALL[i] {
+                        if self.tab_locked(Tab::ALL[i]) {
+                            sfx.push(Sfx::Deny);
+                        } else {
+                            self.tab = Tab::ALL[i];
+                            sfx.push(Sfx::Select);
+                        }
+                    }
+                }
+            }
+        }
         if self.tab == Tab::Nav {
             self.handle_nav(dt, input, sfx);
         }
@@ -943,7 +976,30 @@ impl Shift {
             self.cursor =
                 Some((cur + d).clamp(Vec2::ZERO, Vec2::new(nav::PLOT_W - 1.0, nav::PLOT_H - 1.0)));
         }
-        let click = (input.click && self.cursor.is_some()) || input.pressed(Key::Enter);
+        // Mouse: a traffic row or a ship on the plot selects it, the pulse readout fires.
+        let mut consumed = false;
+        if input.click {
+            if let Some(m) = input.mouse {
+                if let Some(i) = nav_view::traffic_hit(&self.nav, m) {
+                    consumed = true;
+                    if self.nav.selected != Some(i) {
+                        self.nav.selected = Some(i);
+                        sfx.push(Sfx::Select);
+                    }
+                } else if nav_view::pulse_hit(m) {
+                    consumed = true;
+                    if !self.nav.fire_pulse() {
+                        sfx.push(Sfx::Deny);
+                    }
+                } else if nav_view::in_plot(m)
+                    && self.nav.select_near(nav_view::plot_from_canvas(m), 5.0)
+                {
+                    consumed = true;
+                    sfx.push(Sfx::Select);
+                }
+            }
+        }
+        let click = !consumed && ((input.click && self.cursor.is_some()) || input.pressed(Key::Enter));
         if click {
             if let Some(c) = self.cursor {
                 sfx.push(if self.nav.add_waypoint(c) {
@@ -1334,6 +1390,34 @@ mod tests {
         assert_eq!(k.guide, Guide::Done);
         assert!(k.flags.contains("tut_skip"));
         assert!(!k.nav.tune.safe);
+    }
+
+    #[test]
+    fn the_mouse_switches_tabs_and_selects_ships() {
+        let (mut s, story) = fresh(3);
+        s.view = View::Console;
+        s.lean = 1.0;
+        let r = chrome::tab_rects()[1];
+        let at = Vec2::new(r.x as f32 + 3.0, r.y as f32 + 3.0);
+        s.update(0.016, &Input::clicking(at), &story);
+        assert_eq!(s.tab, Tab::Survey);
+        // Back on NAV, clicking a ship that is not selected selects it instead of plotting.
+        let r = chrome::tab_rects()[0];
+        s.update(
+            0.016,
+            &Input::clicking(Vec2::new(r.x as f32 + 3.0, r.y as f32 + 3.0)),
+            &story,
+        );
+        assert_eq!(s.tab, Tab::Nav);
+        s.nav.spawn_named("AAA-1", 0.5, 0.5);
+        s.nav.spawn_named("BBB-2", 0.5, 0.5);
+        s.nav.ships[0].pos = Vec2::new(60.0, 30.0);
+        s.nav.ships[1].pos = Vec2::new(120.0, 90.0);
+        s.nav.selected = Some(0);
+        let on = Vec2::new(120.0 + nav_view::PLOT_X as f32, 90.0 + nav_view::PLOT_Y as f32);
+        s.update(0.016, &Input::clicking(on), &story);
+        assert_eq!(s.nav.selected, Some(1));
+        assert!(s.nav.ships[1].waypoints.is_empty(), "selecting does not plot");
     }
 
     #[test]

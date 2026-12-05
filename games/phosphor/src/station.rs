@@ -70,6 +70,17 @@ fn row_rect(i: usize) -> Rect {
     Rect::new(POWER.x + 4, POWER.y + 38 + i as i32 * 29, POWER.w - 8, 26)
 }
 
+/// The level pip `p` of breaker row `i`, a little generous so it is easy to hit.
+fn pip_rect(i: usize, p: u8) -> Rect {
+    let r = row_rect(i);
+    Rect::new(
+        r.right() - 3 - (MAX_LEVEL as i32 - p as i32) * 10 - 1,
+        r.y + 2,
+        10,
+        10,
+    )
+}
+
 fn cam_button(i: usize) -> Rect {
     Rect::new(CAMBOX.x + 4 + i as i32 * 62, CAMBOX.y + 5, 60, 11)
 }
@@ -212,12 +223,23 @@ impl Station {
                 self.cam = (self.cam + 1) % CAMS.len();
             }
             if let Some(m) = input.mouse {
+                if input.mouse_moved {
+                    if let Some(i) = (0..3).find(|i| row_rect(*i).contains(m)) {
+                        self.sel = i;
+                    }
+                }
                 if input.click {
                     if let Some(i) = (0..3).find(|i| cam_button(*i).contains(m)) {
                         self.cam = i;
                     }
                     if let Some(i) = (0..3).find(|i| row_rect(*i).contains(m)) {
                         self.sel = i;
+                        // A pip sets the level; the top lit pip again steps it down.
+                        if !self.tripped[i] {
+                            if let Some(p) = (0..MAX_LEVEL).find(|p| pip_rect(i, *p).contains(m)) {
+                                self.want[i] = if self.want[i] == p + 1 { p } else { p + 1 };
+                            }
+                        }
                     }
                 }
             }
@@ -236,7 +258,8 @@ impl Station {
         // Resetting a tripped breaker takes a held key, so it cannot be done by accident.
         for s in 0..3 {
             if self.tripped[s] {
-                if active && self.sel == s && (input.held(Key::Enter) || input.held(Key::Space)) {
+                let mouse_hold = input.click_held && input.mouse.is_some_and(|m| row_rect(s).contains(m));
+                if active && (self.sel == s || mouse_hold) && (input.held(Key::Enter) || input.held(Key::Space) || mouse_hold) {
                     self.reset[s] += dt;
                     if self.reset[s] >= RESET_SECS {
                         self.tripped[s] = false;

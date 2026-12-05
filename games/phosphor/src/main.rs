@@ -306,6 +306,8 @@ impl App2 {
         inp.mouse_moved = ctx.input.mouse_delta() != (0, 0);
         inp.click = ctx.input.button_just_pressed(MouseButton::Left);
         inp.rclick = ctx.input.button_just_pressed(MouseButton::Right);
+        inp.click_held = ctx.input.is_button_down(MouseButton::Left);
+        inp.wheel = ctx.input.mouse_wheel();
         inp
     }
 

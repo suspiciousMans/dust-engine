@@ -219,9 +219,20 @@ impl Game {
                         *sel = 1 - *sel;
                         sfx.push(Sfx::Select);
                     }
+                    // Mouse: hover picks a row, a click confirms it.
+                    let mut clicked = false;
+                    if let Some(m) = input.mouse {
+                        if let Some(i) = (0..2).find(|i| pause_row(*i).contains(m)) {
+                            if (input.mouse_moved || input.click) && *sel != i {
+                                *sel = i;
+                                sfx.push(Sfx::Select);
+                            }
+                            clicked = input.click;
+                        }
+                    }
                     if input.pressed(Key::Esc) {
                         self.pause = None;
-                    } else if input.pressed(Key::Enter) || input.pressed(Key::Space) {
+                    } else if clicked || input.pressed(Key::Enter) || input.pressed(Key::Space) {
                         if *sel == 0 {
                             self.pause = None;
                         } else {
@@ -450,6 +461,11 @@ fn previously(c: &mut PixelCanvas, story: &Story, save: &Save, t: f32) {
     );
 }
 
+fn pause_row(i: usize) -> Rect {
+    let inner = Rect::new(112, 74, 96, 52).inset(4);
+    Rect::new(inner.x, inner.y + 4 + i as i32 * 13, inner.w, 11)
+}
+
 fn pause_menu(c: &mut PixelCanvas, sel: usize) {
     let r = Rect::new(112, 74, 96, 52);
     c.fill_rect(r.x, r.y, r.w, r.h, BLACK);
@@ -499,6 +515,22 @@ mod tests {
         step(&mut g, &[Key::Space]); // skip the boot text
         assert!(matches!(g.phase, Phase::Shift(_)));
         g.render(&mut c);
+    }
+
+    #[test]
+    fn the_pace_item_toggles_slow_mode_and_it_is_remembered() {
+        let (mut g, _) = game("pace");
+        assert!(!g.save.slow);
+        for _ in 0..2 {
+            step(&mut g, &[Key::Down]);
+        }
+        step(&mut g, &[Key::Enter]); // PACE: NORMAL -> SLOW
+        assert!(g.save.slow);
+        assert!(matches!(g.phase, Phase::Title { .. }));
+        step(&mut g, &[Key::Up]);
+        step(&mut g, &[Key::Up]);
+        step(&mut g, &[Key::Enter]); // NEW SHIFT keeps slow mode
+        assert!(g.save.slow);
     }
 
     #[test]

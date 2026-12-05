@@ -133,6 +133,19 @@ impl Survey {
                     }
                 }
             }
+            // Mouse: drag the spectrum (or the FREQ bar) to tune, the GAIN bar to set gain.
+            if input.click_held {
+                if let Some(m) = input.mouse {
+                    let frac = |r: Rect| ((m.x - r.x as f32) / r.w as f32).clamp(0.0, 1.0);
+                    if bar_rect(0).contains(m) {
+                        self.freq = frac(bar_rect(0));
+                    } else if bar_rect(1).contains(m) {
+                        self.gain = frac(bar_rect(1));
+                    } else if SCOPE.contains(m) {
+                        self.freq = frac(SCOPE.inset(4));
+                    }
+                }
+            }
             let fine = input.held(Key::Shift);
             let rate = if fine { 0.12 } else { 0.5 };
             self.freq = (self.freq + input.axis(Key::Left, Key::Right) * rate * dt).clamp(0.0, 1.0);
@@ -420,6 +433,12 @@ impl Survey {
 }
 
 const VISIBLE: usize = 8;
+
+/// The FREQ (0) and GAIN (1) meters in the DISH panel.
+fn bar_rect(i: usize) -> Rect {
+    let li = LOCK_PANEL.inset(4);
+    Rect::new(li.x + 30, li.y + i as i32 * 11, 104, 9)
+}
 
 fn side_row(i: usize) -> Rect {
     Rect::new(SIDE.x + 4, SIDE.y + 5 + i as i32 * 11, SIDE.w - 8, 10)
