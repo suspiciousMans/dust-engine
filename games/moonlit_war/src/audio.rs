@@ -341,6 +341,11 @@ impl Audio {
             }
             Event::PathLit => eng.play_samples(&self.chime, RATE),
             Event::Blip => eng.play_samples(&self.blip, RATE),
+            Event::Stillness => {
+                if let Some(s) = self.ambient.get(self.count % 3) {
+                    eng.play_samples(s, RATE);
+                }
+            }
             Event::Choice | Event::SceneStart => eng.play_samples(&self.choice, RATE),
             Event::EchoStart(_) | Event::EndingStart => eng.play_samples(&self.swell, RATE),
             _ => {}

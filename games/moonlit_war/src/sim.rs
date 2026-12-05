@@ -51,6 +51,8 @@ pub enum Event {
     SceneEnd,
     Choice,
     Blip,
+    /// The world answers a long pause.
+    Stillness,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,6 +104,11 @@ pub struct Sim {
     pub rest: Option<f32>,
     /// Bitmask of echoes heard.
     pub found: u32,
+    /// Bit per found object read (see `notes::id`).
+    pub notes_seen: u64,
+    /// Which stillness moments have played (bit = region * 3 + k) and the cooldown before the next.
+    pub stills_seen: u32,
+    pub still_cooldown: f32,
     pub echo: Option<EchoPlay>,
     pub echo_cooldown: f32,
     /// Bit per span ever unlocked (see `Span::bit`).
@@ -158,6 +165,9 @@ impl Sim {
             night: 0,
             rest: None,
             found: 0,
+            notes_seen: 0,
+            stills_seen: 0,
+            still_cooldown: 12.0,
             echo: None,
             echo_cooldown: 0.0,
             unlocked: 0,
@@ -200,6 +210,9 @@ impl Sim {
         self.night = 0;
         self.rest = None;
         self.found = 0;
+        self.notes_seen = 0;
+        self.stills_seen = 0;
+        self.still_cooldown = 12.0;
         self.echo = None;
         self.echo_cooldown = 0.0;
         self.unlocked = 0;
@@ -434,6 +447,8 @@ impl Sim {
         self.update_party(dt);
         self.update_echo(dt);
         self.update_rest(dt, &input);
+        self.update_notes(&input);
+        self.update_stillness(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
         self.update_fall(dt);
@@ -558,8 +573,48 @@ impl Sim {
         }
     }
 
+    /// The note within reach, if the player could look closer right now.
+    pub fn note_here(&self) -> Option<usize> {
+        if self.phase != Phase::Play || self.rest.is_some() || self.echo.is_some() || self.dialogue.is_some() {
+            return None;
+        }
+        crate::notes::near(self.region, self.player.pos.x, self.player.pos.z)
+    }
+
+    pub fn note_seen(&self, index: usize) -> bool {
+        self.notes_seen & (1u64 << crate::notes::id(index)) != 0
+    }
+
+    /// Stand still long enough and the place notices.
+    fn update_stillness(&mut self, dt: f32) {
+        self.still_cooldown -= dt;
+        let quiet = self.phase == Phase::Play && self.rest.is_none() && self.echo.is_none() && self.dialogue.is_none() && self.lines.is_empty() && self.line.is_none();
+        if !quiet || self.idle_for < 13.0 || self.still_cooldown > 0.0 || self.near_fire() {
+            return;
+        }
+        let r = self.region.min(4);
+        if let Some(k) = (0..3).find(|k| self.stills_seen & (1 << (r * 3 + k)) == 0) {
+            self.stills_seen |= 1 << (r * 3 + k);
+            self.say("", crate::notes::STILLNESS[r][k], 7.0);
+            self.events.push(Event::Stillness);
+            self.still_cooldown = 45.0;
+        }
+    }
+
+    fn update_notes(&mut self, input: &SimInput) {
+        if !input.interact {
+            return;
+        }
+        if let Some(i) = self.note_here() {
+            let n = &crate::notes::NOTES[i];
+            self.notes_seen |= 1u64 << crate::notes::id(i);
+            self.say(n.title, n.text, 10.0);
+            self.events.push(Event::Blip);
+        }
+    }
+
     fn update_rest(&mut self, dt: f32, input: &SimInput) {
-        if self.rest.is_none() && input.interact && self.near_fire() && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
+        if self.rest.is_none() && input.interact && self.near_fire() && self.note_here().is_none() && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
             self.rest = Some(0.0);
         }
         if let Some(t) = self.rest {
@@ -699,6 +754,12 @@ impl Sim {
         extra.insert("unlocked".to_string(), self.unlocked as f32);
         extra.insert("region".to_string(), self.region as f32);
         extra.insert("walked".to_string(), self.walked);
+        extra.insert("stills".to_string(), self.stills_seen as f32);
+        for i in 0..64 {
+            if self.notes_seen & (1u64 << i) != 0 {
+                extra.insert(format!("note:{i}"), 1.0);
+            }
+        }
         for (k, v) in &self.flags {
             extra.insert(format!("flag:{k}"), *v as f32);
         }
@@ -723,6 +784,13 @@ impl Sim {
         self.found = g("found") as u32;
         self.unlocked = g("unlocked") as u32;
         self.walked = g("walked");
+        self.stills_seen = g("stills") as u32;
+        self.notes_seen = 0;
+        for i in 0..64 {
+            if g(&format!("note:{i}")) > 0.5 {
+                self.notes_seen |= 1u64 << i;
+            }
+        }
         self.flags.clear();
         self.scenes_seen.clear();
         for (k, v) in &s.extra {

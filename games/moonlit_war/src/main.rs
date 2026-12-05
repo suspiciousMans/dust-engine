@@ -13,6 +13,7 @@ mod dialogue;
 mod gfx;
 mod modeling;
 mod models;
+mod notes;
 mod props;
 mod party;
 mod regions;
@@ -56,6 +57,7 @@ pub enum Screen {
     Paused,
     Settings { from_pause: bool },
     Map,
+    Journal,
     End,
 }
 
@@ -74,6 +76,7 @@ pub struct Moonlit {
     screen_t: f32,
     banner: Option<(String, String, f32, f32)>,
     relief: Vec<f32>,
+    pub journal_page: usize,
     pub shots: Option<shots::Tour>,
     fixed_dt: Option<f32>,
     pub cam_override: Option<Cam>,
@@ -113,6 +116,7 @@ impl Moonlit {
             screen_t: 0.0,
             banner: None,
             relief,
+            journal_page: 0,
             shots: shots::Tour::from_env(),
             fixed_dt: None,
             cam_override: None,
@@ -300,7 +304,7 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness => {}
             }
         }
     }
@@ -438,6 +442,9 @@ impl Game for Moonlit {
                     self.set_screen(Screen::Paused);
                 } else if inp.just_pressed(Keycode::M) && self.sim.phase == Phase::Play {
                     self.set_screen(Screen::Map);
+                } else if inp.just_pressed(Keycode::J) && self.sim.phase == Phase::Play && self.sim.dialogue.is_none() {
+                    self.journal_page = self.sim.region;
+                    self.set_screen(Screen::Journal);
                 } else {
                     if self.sim.phase == Phase::Intro && self.sim.phase_t > 0.8 && (inp.keys_just_pressed().next().is_some() || inp.button_just_pressed(MouseButton::Left)) {
                         self.sim.phase_t = INTRO_LEN;
@@ -448,6 +455,18 @@ impl Game for Moonlit {
                     if self.sim.phase == Phase::Finished {
                         self.set_screen(Screen::End);
                     }
+                }
+            }
+            Screen::Journal => {
+                let n = regions::REGION_COUNT;
+                if inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D) {
+                    self.journal_page = (self.journal_page + 1) % n;
+                }
+                if inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A) {
+                    self.journal_page = (self.journal_page + n - 1) % n;
+                }
+                if inp.just_pressed(Keycode::J) {
+                    self.set_screen(Screen::Playing);
                 }
             }
             Screen::Paused | Screen::Settings { .. } | Screen::Map | Screen::End => {
@@ -569,6 +588,20 @@ impl Game for Moonlit {
                         action = Action::Back;
                     }
                 }
+                Screen::Journal => {
+                    let region = self.journal_page.min(regions::REGION_COUNT - 1);
+                    let entries: Vec<(&str, &str, bool)> = notes::NOTES
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, n)| n.region == region)
+                        .map(|(i, n)| (n.title, n.text, s.note_seen(i)))
+                        .collect();
+                    let seen = (0..notes::NOTES.len()).filter(|&i| s.note_seen(i)).count();
+                    ui::draw_journal(&p, &m, regions::INFO[region].name, region, regions::REGION_COUNT, &entries, seen, notes::NOTES.len());
+                    if ui_in.back || ui_in.confirm {
+                        action = Action::Back;
+                    }
+                }
                 Screen::End => {
                     let ready = ui::draw_end(&p, &m, &end_kicker, &ending_lines, s.total_found(), (regions::REGION_COUNT * 3) as u32, s.night, s.walked, screen_t);
                     if ready && ui_in.confirm {
@@ -610,6 +643,12 @@ impl Moonlit {
         if let Some(k) = s.span_here() {
             let at = self.project(cam, s.player.pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
             return Some(Prompt { at, key: "Q", label: s.world.spans[k].verb.into() });
+        }
+        if let Some(i) = s.note_here() {
+            let n = &notes::NOTES[i];
+            let y = s.world.map.height_at(n.at.0, n.at.1);
+            let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
+            return Some(Prompt { at, key: "E", label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
         }
         if s.near_fire() && s.rest.is_none() {
             let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);

@@ -282,7 +282,7 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
     }
     // First-minute controls hint.
     if h.controls_hint > 0.01 {
-        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
     }
     if let Some(d) = &h.dialogue {
         draw_dialogue(p, m, d);
@@ -690,4 +690,38 @@ pub fn draw_end(p: &Painter, m: &Metrics, kicker: &str, lines: &[String], found:
     let blink = 0.5 + 0.5 * (t * 2.2).sin();
     tracked(p, Pos2::new(c.x, m.h - 70.0 * u), Align2::CENTER_CENTER, "ENTER  ·  RETURN TO TITLE", FontId::new(10.0 * u, medium()), a(DIM, k * (0.5 + 0.5 * blink)), 3.0 * u);
     t > 4.5
+}
+
+/// The journal: what you have found, one region per page.
+pub fn draw_journal(p: &Painter, m: &Metrics, region_name: &str, page: usize, pages: usize, entries: &[(&str, &str, bool)], seen: usize, total: usize) {
+    let u = m.u;
+    p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(INK, 0.93));
+    let mg = m.margin();
+    tracked(p, Pos2::new(mg, m.h * 0.14), Align2::LEFT_CENTER, "JOURNAL", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
+    tracked(p, Pos2::new(mg, m.h * 0.14 + 44.0 * u), Align2::LEFT_CENTER, region_name, FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
+    tracked(p, Pos2::new(mg, m.h * 0.14 + 80.0 * u), Align2::LEFT_CENTER, &format!("FOUND  {seen} / {total}"), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
+    // Page dots.
+    for i in 0..pages {
+        let c = Pos2::new(mg + i as f32 * 18.0 * u, m.h * 0.14 + 112.0 * u);
+        p.circle_filled(c, 3.0 * u, if i == page { EMBER } else { a(FAINT, 0.9) });
+    }
+    let col_w = (m.w - mg * 2.0).min(900.0 * u);
+    let x = mg;
+    let mut y = m.h * 0.14 + 160.0 * u;
+    for (title, text, found) in entries {
+        p.line_segment([Pos2::new(x, y - 14.0 * u), Pos2::new(x + col_w, y - 14.0 * u)], Stroke::new(1.0f32, a(FAINT, 0.6)));
+        if *found {
+            tracked(p, Pos2::new(x, y), Align2::LEFT_CENTER, &title.to_uppercase(), FontId::new(10.0 * u, medium()), SILVER, 2.4 * u);
+            let font = FontId::new(14.0 * u, FontFamily::Proportional);
+            let rows = wrap(p, text, &font, col_w);
+            for (i, r) in rows.iter().enumerate() {
+                p.text(Pos2::new(x, y + 20.0 * u + i as f32 * 20.0 * u), Align2::LEFT_CENTER, r, font.clone(), a(DIM, 0.95));
+            }
+            y += (34.0 + rows.len() as f32 * 20.0) * u;
+        } else {
+            tracked(p, Pos2::new(x, y), Align2::LEFT_CENTER, "NOT YET FOUND", FontId::new(10.0 * u, medium()), a(FAINT, 1.0), 2.4 * u);
+            y += 34.0 * u;
+        }
+    }
+    tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, "A  D  CHANGE PAGE      J  OR  ESC  CLOSE", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
 }
