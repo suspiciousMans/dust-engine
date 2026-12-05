@@ -20,15 +20,61 @@
         "SIGNAL TECHNICIAN ON SHIFT.",
     ],
 
-    // STORY: the handover log shown at the start of each night (index 0 = night 1).
-    // Add as many nights as you like; the last entry repeats if the game runs longer.
+    // STORY: one entry per night (the first is night 1). `handover` prints when the
+    // shift starts. At the end of the night the player writes a log entry: pick
+    // the prompt and up to three choices; each choice sets a flag you can test
+    // later (see story.rs, `on_event`) and changes how people talk to you.
     nights: [
         (
             handover: "NIGHT 01. QUIET BELT. LOG EVERY SHIP HOME.",
-            // STORY: first line of the dead hours after the last ship.
             dead_hour: "NOTHING ON THE SCOPE. THE FANS HUM.",
+            log_prompt: "HOW WAS THE FIRST NIGHT?",
+            log_choices: [
+                (label: "QUIET. I LIKED IT.", flag: "log1_warm"),
+                (label: "ROUTINE. NOTHING TO REPORT.", flag: "log1_book"),
+                (label: "TOO QUIET.", flag: "log1_uneasy"),
+            ],
+        ),
+        (
+            handover: "NIGHT 02. DEZ-9 SAYS THE BELT IS TIGHTER. KEEP THE BEACON WARM.",
+            dead_hour: "THE SCOPE SHOWS SOMETHING THAT ISN'T THERE.",
+            log_prompt: "ANYTHING ODD ON THE SCOPE?",
+            log_choices: [
+                (label: "A GLITCH. I LOGGED IT.", flag: "log2_glitch"),
+                (label: "I HEARD A VOICE.", flag: "log2_voice"),
+                (label: "NOTHING.", flag: "log2_nothing"),
+            ],
+        ),
+        (
+            handover: "NIGHT 03. FULL TRAFFIC. A TRANSPONDER IS ASKING FOR A LANE.",
+            dead_hour: "EVERYTHING IS WAITING.",
+            log_prompt: "WHAT DID YOU DO FOR THE SHIP THAT CALLED?",
+            log_choices: [
+                (label: "I BROUGHT IT HOME.", flag: "log3_home"),
+                (label: "I LEFT IT OUT THERE.", flag: "log3_left"),
+                (label: "I DON'T KNOW WHAT I DID.", flag: "log3_unsure"),
+            ],
         ),
     ],
+
+    // STORY: one-liners the night scripts print. Rename or rewrite freely, the
+    // game looks them up by key (missing keys print nothing).
+    lines: {
+        "n1_cold": "RELAY ROOM TEMP DROPPING. NO FAULT FOUND.",
+        "n1_dead": "ALL SHIPS HOME. THE STATION SETTLES.",
+        "n2_dead": "SOMETHING ON THE PLOT HAS NO TRANSPONDER.",
+        "n2_voice": "> CHANNEL 9: ...KEEPER?",
+        "n3_open": "BEACON RELAY: INBOUND TRANSPONDER, CALLSIGN WREN-4.",
+        "n3_call": "WREN-4: REQUESTING CORRIDOR TO VESPER-7.",
+        "n3_home": "WREN-4 HAS DOCKED. DOCK SENSORS SHOW NOTHING ON BOARD.",
+        "n3_left": "WREN-4 LEFT THE PLOT. THE BEACON KEEPS TURNING.",
+        "ghost_label": "UNK",
+        // STORY: the demo ending, picked by what you did with WREN-4.
+        "end_home": "THE DOCK LIGHT WENT GREEN. WHATEVER CAME IN, THE STATION IS WARMER NOW. AND SLIGHTLY WRONG.",
+        "end_left": "YOU LET THE LIGHT TURN WITHOUT HER. THE CAT SLEPT. SOMETHING STILL ANSWERS ON CHANNEL 9.",
+        "end_ignored": "YOU NEVER ANSWERED. SOME NIGHTS THE BELT KEEPS WHAT IT TAKES.",
+        "demo_end": "END OF THE DEMO. THE REST OF THE DRIFT IS YOURS TO WRITE.",
+    },
 
     // STORY: the regulars and the nervous newcomers who call in.
     // skill: how steadily they fly. nerve: how willing they are to push into unseen rock.

@@ -1,24 +1,35 @@
 //! PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt.
-//! Milestones 1 and 2: the CRT look and a playable NAV radar.
 
+mod audio;
+mod chrome;
+mod desk;
+mod game;
+mod input;
+mod kit;
 mod nav;
+mod nav_view;
+mod nights;
 mod palette;
+mod report;
 mod rng;
+mod save;
+mod shift;
 mod story;
-mod ui;
+mod title;
 
 use std::path::PathBuf;
 
-use dust_engine::app::{App, Context, Game};
+use dust_engine::app::{App, Context, Game as EngineGame};
 use dust_engine::pixel::{save_screenshot, CrtParams, CrtPass, PixelCanvas};
 use glam::Vec2;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::mouse::MouseButton;
 
-use nav::{Nav, NavEvent};
-use story::{on_event, Story, StoryEvent};
-use ui::{Log, Tab};
+use audio::AudioOut;
+use game::{Game, Phase};
+use input::{Input, Key};
+use story::Story;
 
 #[derive(Default)]
 struct Opts {
@@ -26,9 +37,13 @@ struct Opts {
     shot: Option<PathBuf>,
     frames: u32,
     autoplay: bool,
-    boot: bool,
     seed: u64,
-    start_tab: Option<Tab>,
+    night: Option<usize>,
+    tab: Option<usize>,
+    lean: bool,
+    phase: Option<String>,
+    mute: bool,
+    fresh: bool,
 }
 
 fn parse_args() -> Opts {
@@ -39,221 +54,161 @@ fn parse_args() -> Opts {
             "--shot" => o.shot = args.next().map(PathBuf::from),
             "--frames" => o.frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.frames),
             "--seed" => o.seed = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.seed),
-            "--tab" => {
-                o.start_tab = args.next().and_then(|v| match v.as_str() {
-                    "survey" => Some(Tab::Survey),
-                    "station" => Some(Tab::Station),
-                    "comms" => Some(Tab::Comms),
-                    _ => Some(Tab::Nav),
-                })
-            }
+            "--night" => o.night = args.next().and_then(|v| v.parse::<usize>().ok()).map(|n| n.saturating_sub(1)),
+            "--tab" => o.tab = args.next().and_then(|v| v.parse::<usize>().ok()).map(|n| n.saturating_sub(1)),
+            "--phase" => o.phase = args.next(),
+            "--lean" => o.lean = true,
             "--autoplay" => o.autoplay = true,
-            "--boot" => o.boot = true,
+            "--mute" => o.mute = true,
+            "--fresh" => o.fresh = true,
             other => eprintln!("unknown argument {other}"),
         }
     }
     o
 }
 
-struct Phosphor {
+struct App2 {
     opts: Opts,
     canvas: PixelCanvas,
     crt: Option<CrtPass>,
     params: CrtParams,
-    story: Story,
-    story_root: PathBuf,
-    nav: Nav,
-    log: Log,
-    tab: Tab,
-    boot_t: Option<f32>,
-    cursor: Vec2,
-    cursor_on: bool,
-    time: f32,
-    clock_min: f32,
-    night: usize,
+    game: Game,
+    audio: AudioOut,
     frame: u32,
+    time: f32,
 }
 
-impl Phosphor {
-    fn new(opts: Opts) -> Self {
-        let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
-        let story = Story::load(&root);
-        let shot = opts.shot.is_some() && !opts.boot;
-        Self {
-            canvas: PixelCanvas::new(ui::W as u32, ui::H as u32),
-            crt: None,
-            params: CrtParams::default(),
-            nav: Nav::new(opts.seed),
-            log: Log::default(),
-            tab: opts.start_tab.unwrap_or(Tab::Nav),
-            boot_t: if shot { None } else { Some(0.0) },
-            cursor: Vec2::new(120.0, 70.0),
-            cursor_on: false,
-            time: 0.0,
-            clock_min: 0.0,
-            night: 0,
-            frame: 0,
-            story_root: root,
-            story,
-            opts,
+fn map_key(k: Keycode) -> Option<Key> {
+    Some(match k {
+        Keycode::Up | Keycode::W => Key::Up,
+        Keycode::Down | Keycode::S => Key::Down,
+        Keycode::Left | Keycode::A => Key::Left,
+        Keycode::Right | Keycode::D => Key::Right,
+        Keycode::Return | Keycode::KpEnter => Key::Enter,
+        Keycode::Backspace => Key::Back,
+        Keycode::Tab => Key::Tab,
+        Keycode::Space => Key::Space,
+        Keycode::Escape => Key::Esc,
+        Keycode::F1 => Key::F1,
+        Keycode::F2 => Key::F2,
+        Keycode::F3 => Key::F3,
+        Keycode::F4 => Key::F4,
+        Keycode::Num1 | Keycode::Kp1 => Key::N1,
+        Keycode::Num2 | Keycode::Kp2 => Key::N2,
+        Keycode::Num3 | Keycode::Kp3 => Key::N3,
+        Keycode::Num4 | Keycode::Kp4 => Key::N4,
+        Keycode::Num5 | Keycode::Kp5 => Key::N5,
+        Keycode::Num6 | Keycode::Kp6 => Key::N6,
+        Keycode::Plus | Keycode::Equals | Keycode::KpPlus => Key::Plus,
+        Keycode::Minus | Keycode::KpMinus => Key::Minus,
+        Keycode::P => Key::P,
+        Keycode::LShift | Keycode::RShift => Key::Shift,
+        _ => return None,
+    })
+}
+
+const ALL_KEYS: [Keycode; 36] = [
+    Keycode::Up, Keycode::Down, Keycode::Left, Keycode::Right, Keycode::W, Keycode::A, Keycode::S, Keycode::D,
+    Keycode::Return, Keycode::KpEnter, Keycode::Backspace, Keycode::Tab, Keycode::Space, Keycode::Escape,
+    Keycode::F1, Keycode::F2, Keycode::F3, Keycode::F4, Keycode::Num1, Keycode::Num2, Keycode::Num3, Keycode::Num4,
+    Keycode::Num5, Keycode::Num6, Keycode::Kp1, Keycode::Kp2, Keycode::Kp3, Keycode::Kp4, Keycode::Kp5, Keycode::Kp6,
+    Keycode::Plus, Keycode::Equals, Keycode::Minus, Keycode::P, Keycode::LShift, Keycode::RShift,
+];
+
+impl App2 {
+    fn gather(&self, ctx: &Context) -> Input {
+        let mut inp = Input::default();
+        for k in ALL_KEYS {
+            if let Some(m) = map_key(k) {
+                if ctx.input.just_pressed(k) {
+                    inp.pressed.push(m);
+                }
+                if ctx.input.is_key_down(k) {
+                    inp.held.push(m);
+                }
+            }
         }
+        if let Some(crt) = &self.crt {
+            let (dw, dh) = ctx.drawable_size();
+            let (ww, wh) = ctx.platform.window.size();
+            let (mx, my) = ctx.input.mouse_pos();
+            let (sx, sy) = (dw as f32 / ww.max(1) as f32, dh as f32 / wh.max(1) as f32);
+            inp.mouse = crt.window_to_canvas(dw, dh, mx as f32 * sx, my as f32 * sy).map(|(x, y)| Vec2::new(x, y));
+        }
+        inp.mouse_moved = ctx.input.mouse_delta() != (0, 0);
+        inp.click = ctx.input.button_just_pressed(MouseButton::Left);
+        inp.rclick = ctx.input.button_just_pressed(MouseButton::Right);
+        inp
     }
 
-    fn say(&mut self, ev: StoryEvent) {
-        if let Some(line) = on_event(&self.story, &ev) {
-            self.log.push(line);
+    fn jump(&mut self) {
+        let o = &self.opts;
+        let Some(phase) = o.phase.clone() else {
+            if let Some(n) = o.night {
+                self.game.start_night(n);
+            }
+            return;
+        };
+        let n = o.night.unwrap_or(0);
+        self.game.start_night(n);
+        match phase.as_str() {
+            "title" => self.game.phase = Phase::Title { sel: 0 },
+            "boot" => self.game.phase = Phase::Boot(0.0),
+            _ => {}
         }
-    }
-
-    fn start_night(&mut self) {
-        self.say(StoryEvent::NightStart { night: self.night });
     }
 }
 
-impl Game for Phosphor {
+impl EngineGame for App2 {
     fn init(&mut self, ctx: &mut Context) -> anyhow::Result<()> {
-        self.crt = Some(CrtPass::new(ctx.gl(), ui::W as u32, ui::H as u32)?);
+        self.crt = Some(CrtPass::new(ctx.gl(), chrome::W as u32, chrome::H as u32)?);
         ctx.platform.sdl.mouse().show_cursor(false);
-        if self.boot_t.is_none() {
-            self.start_night();
+        self.jump();
+        if let Phase::Shift(s) = &mut self.game.phase {
+            if self.opts.lean {
+                s.view = shift::View::Console;
+                s.lean = 1.0;
+            }
+            if let Some(t) = self.opts.tab {
+                s.tab = chrome::Tab::ALL[t.min(3)];
+            }
         }
+        self.audio.start_ambience();
         Ok(())
     }
 
-    fn handle_event(&mut self, ctx: &mut Context, event: &Event) {
-        if let Event::KeyDown { keycode: Some(k), repeat: false, .. } = event {
-            match *k {
-                Keycode::Escape => ctx.should_quit = true,
-                Keycode::F1 => self.tab = Tab::Nav,
-                Keycode::F2 => self.tab = Tab::Survey,
-                Keycode::F3 => self.tab = Tab::Station,
-                Keycode::F4 => self.tab = Tab::Comms,
-                Keycode::F5 => {
-                    self.story = Story::load(&self.story_root);
-                    self.log.push("STORY RELOADED.");
-                }
-                _ => {}
-            }
-        }
-    }
+    fn handle_event(&mut self, _ctx: &mut Context, _event: &Event) {}
 
     fn update(&mut self, ctx: &mut Context, dt: f32) -> anyhow::Result<()> {
         let dt = if self.opts.shot.is_some() { 1.0 / 60.0 } else { dt.min(0.1) };
         self.time += dt;
-        self.log.tick(dt);
+        let input = self.gather(ctx);
+        let sfx = self.game.update(dt, &input);
+        for s in sfx {
+            self.audio.play(s);
+        }
+        let fx = self.game.fx();
+        self.audio.set_tension(fx.tension);
+        self.audio.update();
         self.params.time = self.time;
-
-        if let Some(t) = &mut self.boot_t {
-            *t += dt;
-            let any = ctx.input.keys_just_pressed().next().is_some() || ctx.input.buttons_just_pressed().next().is_some();
-            if *t > 5.5 || (any && *t > 0.4) {
-                self.boot_t = None;
-                self.start_night();
-            }
-            return Ok(());
-        }
-        self.clock_min += dt / 1.5;
-
-        // Cursor: mouse over the picture, arrow keys / WASD as a fallback.
-        if let Some(crt) = &self.crt {
-            let (ww, wh) = ctx.drawable_size();
-            let (win_w, win_h) = ctx.platform.window.size();
-            let (mx, my) = ctx.input.mouse_pos();
-            let (sx, sy) = (ww as f32 / win_w.max(1) as f32, wh as f32 / win_h.max(1) as f32);
-            if let Some((cx, cy)) = crt.window_to_canvas(ww, wh, mx as f32 * sx, my as f32 * sy) {
-                if ctx.input.mouse_delta() != (0, 0) || ctx.input.button_just_pressed(MouseButton::Left) {
-                    self.cursor = ui::plot_from_canvas(cx, cy);
-                    self.cursor_on = true;
-                }
-            }
-        }
-        let speed = if ctx.input.is_key_down(Keycode::LShift) { 130.0 } else { 70.0 };
-        let mut d = Vec2::ZERO;
-        for (k, v) in [
-            (Keycode::Left, -Vec2::X), (Keycode::A, -Vec2::X), (Keycode::Right, Vec2::X), (Keycode::D, Vec2::X),
-            (Keycode::Up, -Vec2::Y), (Keycode::W, -Vec2::Y), (Keycode::Down, Vec2::Y), (Keycode::S, Vec2::Y),
-        ] {
-            if ctx.input.is_key_down(k) {
-                d += v;
-            }
-        }
-        if d != Vec2::ZERO {
-            self.cursor += d.normalize() * speed * dt;
-            self.cursor_on = true;
-        }
-        self.cursor = self.cursor.clamp(Vec2::ZERO, Vec2::new(nav::PLOT_W - 1.0, nav::PLOT_H - 1.0));
-
-        if self.tab == Tab::Nav {
-            let click = ctx.input.button_just_pressed(MouseButton::Left) && ui::in_plot(self.cursor.x + ui::PLOT_X as f32, self.cursor.y + ui::PLOT_Y as f32)
-                || ctx.input.just_pressed(Keycode::Return);
-            if click {
-                self.nav.add_waypoint(self.cursor);
-            }
-            if ctx.input.button_just_pressed(MouseButton::Right) || ctx.input.just_pressed(Keycode::Backspace) {
-                self.nav.undo_waypoint();
-            }
-            if ctx.input.just_pressed(Keycode::Tab) {
-                self.nav.cycle_selection();
-            }
-            if ctx.input.just_pressed(Keycode::Space) {
-                self.nav.fire_pulse();
-            }
-        }
-
-        // Demo autoplay: plot a corridor for any ship that has none.
-        if self.opts.autoplay {
-            for i in 0..self.nav.ships.len() {
-                let s = &self.nav.ships[i];
-                if s.active() && s.waypoints.is_empty() && s.age_secs() > 1.5 {
-                    self.nav.selected = Some(i);
-                    self.nav.auto_corridor();
-                }
-            }
-            if (self.time * 1.0) as i32 % 7 == 3 {
-                self.nav.fire_pulse();
-            }
-        }
-
-        for ev in self.nav.update(dt, &self.story, true) {
-            match &ev {
-                NavEvent::ShipArrived { callsign } => self.say(StoryEvent::ShipArrived { callsign }),
-                NavEvent::ShipHome { callsign, toll } => {
-                    self.say(StoryEvent::ShipHome { callsign });
-                    self.log.push(format!("LOGGED HOME: {callsign}  +{toll} CR"));
-                }
-                NavEvent::ShipLost { callsign } => {
-                    self.say(StoryEvent::ShipLost { callsign });
-                    self.log.push(format!("CONTACT LOST: {callsign}"));
-                }
-                NavEvent::Pulse => self.say(StoryEvent::BeaconPulse),
-            }
+        self.params.glitch = fx.glitch;
+        self.params.noise = 0.05 + 0.07 * fx.tension;
+        self.params.flicker = 0.02 + 0.05 * fx.tension;
+        if self.game.quit {
+            ctx.should_quit = true;
         }
         Ok(())
     }
 
     fn render(&mut self, ctx: &mut Context) -> anyhow::Result<()> {
         let dt = if self.opts.shot.is_some() { 1.0 / 60.0 } else { ctx.time.delta.min(0.1) };
-        let c = &mut self.canvas;
-        c.clear(palette::BLACK);
-        if let Some(t) = self.boot_t {
-            ui::boot_screen(c, &self.story.boot_lines, t);
-        } else {
-            ui::header(c, &self.story.station, self.night, self.clock_min);
-            ui::tabs(c, self.tab);
-            match self.tab {
-                Tab::Nav => ui::nav_screen(c, &self.nav, self.cursor, self.cursor_on, &self.story, self.time),
-                other => ui::offline_screen(c, other, self.time, self.opts.seed as u32),
-            }
-            ui::log_box(c, &self.log, self.time);
-        }
-
+        self.game.render(&mut self.canvas);
         let (w, h) = ctx.drawable_size();
         let gl = ctx.gl();
         if let Some(crt) = &mut self.crt {
             crt.update(gl, &self.canvas, dt, self.params.persistence);
             crt.present(gl, w, h, &self.params);
         }
-
         self.frame += 1;
         if let Some(path) = &self.opts.shot {
             if self.frame >= self.opts.frames {
@@ -268,5 +223,22 @@ impl Game for Phosphor {
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    App::run("PHOSPHOR", 1280, 800, Phosphor::new(parse_args()))
+    let opts = parse_args();
+    let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
+    let story = Story::load(&root);
+    let save_path = if opts.fresh || opts.shot.is_some() { None } else { Some(save::default_path()) };
+    let mut game = Game::new(story, save_path, opts.seed);
+    game.autoplay = opts.autoplay;
+    let audio = AudioOut::new(!opts.mute && opts.shot.is_none());
+    let app = App2 {
+        canvas: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
+        crt: None,
+        params: CrtParams::default(),
+        game,
+        audio,
+        frame: 0,
+        time: 0.0,
+        opts,
+    };
+    App::run("PHOSPHOR", 1280, 800, app)
 }

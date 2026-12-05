@@ -4,6 +4,8 @@
 //! hooks at the bottom of this file are where James can react to what the
 //! player does: add branches, flags and new lines without touching the sim.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 const BUILTIN: &str = include_str!("../story/story.ron");
@@ -21,10 +23,20 @@ pub struct Pilot {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct LogChoice {
+    pub label: String,
+    pub flag: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct Night {
     pub handover: String,
     #[allow(dead_code)]
     pub dead_hour: String,
+    #[serde(default)]
+    pub log_prompt: String,
+    #[serde(default)]
+    pub log_choices: Vec<LogChoice>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -34,6 +46,8 @@ pub struct Story {
     pub boot_lines: Vec<String>,
     pub nights: Vec<Night>,
     pub pilots: Vec<Pilot>,
+    #[serde(default)]
+    pub lines: HashMap<String, String>,
     #[allow(dead_code)]
     pub fallback_line: String,
 }
@@ -66,6 +80,11 @@ impl Story {
 
     pub fn night(&self, n: usize) -> &Night {
         &self.nights[n.min(self.nights.len() - 1)]
+    }
+
+    /// A scripted one-liner by key; empty if the writer removed it.
+    pub fn line(&self, key: &str) -> &str {
+        self.lines.get(key).map(|s| s.as_str()).unwrap_or("")
     }
 
     pub fn pilot(&self, callsign: &str) -> Option<&Pilot> {
