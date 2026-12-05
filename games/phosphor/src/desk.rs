@@ -433,8 +433,8 @@ pub fn notebook_hit(p: Vec2) -> bool {
 }
 
 /// The cat and her relay box.
-const NOTE: Rect = Rect::new(2, 84, 90, 66);
-const SKIP: Rect = Rect::new(4, 136, 86, 12);
+const NOTE: Rect = Rect::new(9, 84, 82, 66);
+const SKIP: Rect = Rect::new(11, 136, 78, 12);
 
 /// Anselm's first note, taped over the ledger on the guided night.
 fn guide_note(c: &mut PixelCanvas) {
@@ -444,7 +444,7 @@ fn guide_note(c: &mut PixelCanvas) {
     for (i, l) in ["SIT DOWN.", "LEAN IN AND", "WATCH THE", "RADAR."].iter().enumerate() {
         c.text(inner.x, inner.y + 2 + i as i32 * 9, l, MID);
     }
-    crate::kit::hint(c, inner.x, inner.y + 41, "ENTER", "LEAN IN");
+    crate::kit::hint(c, inner.x, inner.y + 41, "ENTER", "LEAN");
     crate::kit::hint(c, inner.x, inner.y + 51, "BKSP", "SKIP");
 }
 
