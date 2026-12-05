@@ -62,6 +62,12 @@ pub struct Story {
     pub dreams: Vec<String>,
     /// What the stranger at camp "says" (only the player sees them).
     pub stranger_lines: Vec<String>,
+    /// What the Wizard says when the lantern path is lit.
+    pub path_line: String,
+    /// One short objective per stage (journal line at the top of the screen).
+    pub objectives: Vec<String>,
+    /// Shown on the closing card of the demo.
+    pub ending_lines: Vec<String>,
 }
 
 impl Default for Story {
@@ -74,6 +80,15 @@ impl Default for Story {
             echoes: vec![Echo::default()],
             dreams: vec!["[STORY HOOK] The Dream, night one.".into()],
             stranger_lines: vec!["[STORY HOOK] ...".into()],
+            path_line: "[STORY HOOK] The Wizard lifts the lantern; a path of light answers.".into(),
+            objectives: vec![
+                "[STORY HOOK] objective 1: walk toward the sword".into(),
+                "[STORY HOOK] objective 2: cross the blade".into(),
+                "[STORY HOOK] objective 3: reach the broken tip".into(),
+                "[STORY HOOK] objective 4: return to the fire".into(),
+                "".into(),
+            ],
+            ending_lines: vec!["[STORY HOOK] closing line".into()],
         }
     }
 }

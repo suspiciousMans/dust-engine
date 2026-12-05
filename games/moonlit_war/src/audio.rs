@@ -1,0 +1,195 @@
+//! Procedural sound: wind, fire, a low drone and the echo layer are
+//! synthesized at start-up into seamless loops and mixed with the engine's
+//! track bank. With no audio device the game simply runs silent.
+
+use dust_engine::audio::{AudioContext, LoopBuffer};
+
+use crate::sim::{Event, Sim};
+use crate::Screen;
+
+pub const RATE: u32 = 22_050;
+
+struct Rng(u32);
+impl Rng {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+}
+
+fn len(secs: f32) -> usize {
+    (secs * RATE as f32) as usize
+}
+
+/// One-pole lowpass run twice over the buffer so the loop point is seamless.
+fn lowpass_loop(buf: &mut [f32], k: f32) {
+    let mut y = 0.0;
+    for _ in 0..2 {
+        for s in buf.iter_mut() {
+            y += (*s - y) * k;
+            *s = y;
+        }
+    }
+}
+
+fn normalize(buf: &mut [f32], peak: f32) {
+    let m = buf.iter().fold(0.0f32, |a, b| a.max(b.abs())).max(1e-6);
+    for s in buf.iter_mut() {
+        *s *= peak / m;
+    }
+}
+
+pub fn synth_wind(secs: f32) -> Vec<f32> {
+    let n = len(secs);
+    let mut rng = Rng(0x9E3779B9);
+    let mut a: Vec<f32> = (0..n).map(|_| rng.next()).collect();
+    let mut b = a.clone();
+    lowpass_loop(&mut a, 0.012);
+    lowpass_loop(&mut b, 0.05);
+    let w = std::f32::consts::TAU / secs;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            // Whole numbers of cycles per loop keep the swell seamless.
+            let swell = 0.55 + 0.45 * (w * 2.0 * t).sin() * (w * 3.0 * t + 1.0).sin().abs();
+            a[i] * 2.4 + b[i] * 0.9 * swell
+        })
+        .collect();
+    normalize(&mut out, 0.5);
+    out
+}
+
+pub fn synth_fire(secs: f32) -> Vec<f32> {
+    let n = len(secs);
+    let mut rng = Rng(0xC0FFEE11);
+    let mut rumble: Vec<f32> = (0..n).map(|_| rng.next()).collect();
+    lowpass_loop(&mut rumble, 0.02);
+    let mut out: Vec<f32> = rumble.iter().map(|v| v * 1.2).collect();
+    // Crackles: short decaying noise bursts at random moments.
+    let pops = (secs * 7.0) as usize;
+    for _ in 0..pops {
+        let at = ((rng.next() * 0.5 + 0.5) * n as f32) as usize;
+        let amp = 0.3 + 0.7 * (rng.next() * 0.5 + 0.5);
+        let dur = len(0.01 + 0.03 * (rng.next() * 0.5 + 0.5));
+        for k in 0..dur {
+            let env = (1.0 - k as f32 / dur as f32).powi(3);
+            let i = (at + k) % n;
+            out[i] += rng.next() * amp * env;
+        }
+    }
+    normalize(&mut out, 0.6);
+    out
+}
+
+/// A slow minor chord with a flat sixth: whole cycles per loop, so it loops cleanly.
+pub fn synth_drone(secs: f32) -> Vec<f32> {
+    let n = len(secs);
+    let base = 55.0f32;
+    // Frequencies snapped to whole cycles over the loop.
+    let snap = |f: f32| (f * secs).round() / secs;
+    let notes = [(snap(base), 0.5), (snap(base * 1.5), 0.3), (snap(base * 1.2), 0.22), (snap(base * 2.0), 0.18), (snap(base * 3.2), 0.07)];
+    let mut out = vec![0.0; n];
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let breathe = 0.75 + 0.25 * (std::f32::consts::TAU * t / secs * 2.0).sin();
+        for (j, (f, a)) in notes.iter().enumerate() {
+            let det = 1.0 + (j as f32 - 2.0) * 0.0;
+            *o += (std::f32::consts::TAU * f * det * t + j as f32).sin() * a * breathe;
+        }
+    }
+    normalize(&mut out, 0.45);
+    out
+}
+
+/// The echo layer: a shimmer of high partials over a slow pulse.
+pub fn synth_echo(secs: f32) -> Vec<f32> {
+    let n = len(secs);
+    let snap = |f: f32| (f * secs).round() / secs;
+    let tones = [snap(440.0), snap(659.3), snap(880.0), snap(1318.5)];
+    let beat = snap(1.0) .max(1.0 / secs);
+    let mut out = vec![0.0; n];
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let mut v = 0.0;
+        for (j, f) in tones.iter().enumerate() {
+            let trem = 0.5 + 0.5 * (std::f32::consts::TAU * (j as f32 + 1.0) / secs * 2.0 * t + j as f32 * 1.7).sin();
+            v += (std::f32::consts::TAU * f * t).sin() * trem * (0.4 / (j as f32 + 1.0));
+        }
+        let pulse = (std::f32::consts::TAU * beat * 4.0 * t).sin().max(0.0).powi(8);
+        *o = v * 0.6 + (std::f32::consts::TAU * 48.0f32.max(1.0 / secs) * t).sin() * pulse * 0.5;
+    }
+    normalize(&mut out, 0.4);
+    out
+}
+
+pub struct Audio {
+    engine: Option<AudioContext>,
+}
+
+impl Audio {
+    pub fn new() -> Self {
+        if std::env::var_os("MOONLIT_SHOTS").is_some() || std::env::var_os("MOONLIT_MUTE").is_some() {
+            return Self { engine: None };
+        }
+        let engine = match AudioContext::new() {
+            Ok(mut e) => {
+                e.add_track("wind", LoopBuffer::mono(synth_wind(12.0), RATE)).set_gain(0.0);
+                e.add_track("fire", LoopBuffer::mono(synth_fire(6.0), RATE)).set_gain(0.0);
+                e.add_track("drone", LoopBuffer::mono(synth_drone(12.0), RATE)).set_gain(0.0);
+                e.add_track("echo", LoopBuffer::mono(synth_echo(12.0), RATE)).set_gain(0.0);
+                Some(e)
+            }
+            Err(err) => {
+                log::info!("no audio device ({err}); running silent");
+                None
+            }
+        };
+        Self { engine }
+    }
+
+    pub fn set_volume(&mut self, v: f32) {
+        if let Some(e) = self.engine.as_mut() {
+            e.set_music_volume(v);
+            e.set_sfx_volume(v);
+        }
+    }
+
+    pub fn on_event(&mut self, _e: Event) {}
+
+    pub fn update(&mut self, _dt: f32, screen: Screen, sim: &Sim, echo: f32) {
+        let Some(e) = self.engine.as_mut() else { return };
+        e.update();
+        let paused = !matches!(screen, Screen::Playing | Screen::Title);
+        let fire_d = (sim.player.pos - sim.fire_pos()).length();
+        let fire = (1.0 - (fire_d - 4.0) / 26.0).clamp(0.0, 1.0);
+        let duck = if paused { 0.45 } else { 1.0 };
+        let night_dark = 1.0 + (sim.night as f32 * 0.05).min(0.3);
+        e.fade_track("wind", 0.55 * duck * (1.0 - 0.5 * fire) * night_dark.min(1.0), 0.6);
+        e.fade_track("fire", 0.7 * fire * duck, 0.4);
+        e.fade_track("drone", (0.5 - 0.3 * echo) * duck, 1.2);
+        e.fade_track("echo", 0.55 * echo * duck, 1.5);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clean(v: &[f32]) {
+        assert!(v.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+        assert!(v.iter().any(|s| s.abs() > 0.05), "silent buffer");
+    }
+
+    #[test]
+    fn loops_are_valid_and_seamless() {
+        for (v, secs) in [(synth_wind(4.0), 4.0), (synth_fire(2.0), 2.0), (synth_drone(4.0), 4.0), (synth_echo(4.0), 4.0)] {
+            assert_eq!(v.len(), len(secs));
+            clean(&v);
+            // The jump across the loop point is no bigger than a normal step.
+            let jump = (v[0] - v[v.len() - 1]).abs();
+            assert!(jump < 0.35, "click at loop point: {jump}");
+        }
+    }
+}

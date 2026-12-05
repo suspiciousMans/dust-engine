@@ -10,6 +10,9 @@
 //                     echo_reactions: murmured when a ghost scene ends
 //   echoes          - ghost replays of the war; lines play one after another
 //   dreams          - the Dream: shown on the black screen when the party rests
+//   path_line       - said by the Wizard when you light the lantern path (Q)
+//   objectives      - the line at the top of the screen, one per stage
+//   ending_lines    - the closing card at the end of the demo
 //   stranger_lines  - the stranger at camp that only you can see (night 1+)
 (
     title: "MOONLIT WAR",
@@ -66,11 +69,40 @@
                 "[STORY HOOK] The giant lowers its head. The river runs dry.",
             ],
         ),
+        (
+            id: "riverblade_02",
+            title: "[STORY HOOK] Echo: the Waiting Ranks",
+            lines: [
+                "[STORY HOOK] Ranks stand shoulder to shoulder on the blade and wait.",
+                "[STORY HOOK] A banner is raised for a king whose name has been scraped away.",
+                "[STORY HOOK] Nobody on the blade is afraid. That is the worst part.",
+            ],
+        ),
+        (
+            id: "riverblade_03",
+            title: "[STORY HOOK] Echo: the Kneeling",
+            lines: [
+                "[STORY HOOK] At the broken tip the host kneels, and the giant kneels with them.",
+                "[STORY HOOK] The sword is held out. Someone takes it. Someone always does.",
+                "[STORY HOOK] The moon stops. This is where the night began.",
+            ],
+        ),
     ],
     dreams: [
         "[STORY HOOK] Dream, night one: a hallway of blades, a door shaped like a moon.",
         "[STORY HOOK] Dream, night two: someone is counting the party, and gets it wrong.",
         "[STORY HOOK] Dream, night three: the giant looks up.",
+    ],
+    path_line: "[STORY HOOK] The Wizard lifts the lantern. A path of light climbs the broken blade.",
+    objectives: [
+        "[STORY HOOK] Walk toward the sword.",
+        "[STORY HOOK] Climb the blade and cross the river.",
+        "[STORY HOOK] Reach the broken tip. The Wizard can light the way.",
+        "[STORY HOOK] Return to the fire.",
+    ],
+    ending_lines: [
+        "[STORY HOOK] The giant looks up. The dream was the war asking to be finished.",
+        "[STORY HOOK] End of the Riverblade. Four regions remain.",
     ],
     stranger_lines: [
         "[STORY HOOK] The stranger at the edge of the firelight says nothing. Nobody else looks.",

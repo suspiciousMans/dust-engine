@@ -1,0 +1,383 @@
+//! Draws the world described by [`Sim`]. Holds GPU resources only; every
+//! decision about what exists or where lives in the simulation.
+
+use std::collections::HashMap;
+
+use anyhow::Result;
+use dust_engine::follow::heading_of;
+use dust_engine::glam::{Mat4, Quat, Vec3};
+use dust_engine::glow;
+use dust_engine::lod::select_level_hysteresis;
+use dust_engine::mesh::GpuMesh;
+
+use crate::gfx::{Frame, Gfx};
+use crate::sim::{Phase, Sim, ECHO_LEN};
+use crate::world::{figure_parts, part, Part, Shape, SWORD};
+
+pub const FAR: f32 = 1200.0;
+pub const MOON_RADIUS: f32 = 0.15;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Cam {
+    pub eye: Vec3,
+    pub target: Vec3,
+    pub fov: f32,
+}
+
+/// Direction of the giant moon in the sky.
+pub fn moon_sky_dir() -> Vec3 {
+    Vec3::new(0.22, 0.30, -0.93).normalize()
+}
+/// Direction used for lighting (higher than the sky moon so the ground reads).
+pub fn moon_light_dir() -> Vec3 {
+    Vec3::new(0.25, 0.72, -0.55).normalize()
+}
+
+pub struct Scene {
+    pub gfx: Gfx,
+    chunk_meshes: HashMap<(usize, usize, usize), GpuMesh>,
+    chunk_lod: HashMap<(usize, usize), usize>,
+    motes: Vec<Vec3>,
+    /// Campfire flicker and fog colour, supplied each frame by the scripts.
+    pub flicker: f32,
+    pub fog: [f32; 3],
+}
+
+pub fn echo_alpha(t: f32) -> f32 {
+    let fin = (t / 2.5).clamp(0.0, 1.0);
+    let fout = ((ECHO_LEN - t) / 2.5).clamp(0.0, 1.0);
+    fin.min(fout)
+}
+
+fn hash(i: f32) -> f32 {
+    ((i * 12.9898).sin() * 43758.5).fract().abs()
+}
+
+pub fn draw_parts(gl: &glow::Context, g: &Gfx, base: &Mat4, parts: &[Part], alpha: f32, emissive_boost: f32) {
+    for p in parts {
+        let mesh = match p.shape {
+            Shape::Cube => &g.prims.cube,
+            Shape::Sphere => &g.prims.sphere,
+            Shape::Cylinder => &g.prims.cylinder,
+            Shape::Cone => &g.prims.cone,
+        };
+        let mut c = p.color;
+        c[3] *= alpha;
+        g.draw(gl, mesh, &(*base * p.local), c, p.emissive + emissive_boost);
+    }
+}
+
+impl Scene {
+    pub fn new(gl: &glow::Context) -> Result<Self> {
+        let motes = (0..90)
+            .map(|i| {
+                let f = i as f32;
+                Vec3::new(hash(f) * 90.0 - 45.0, hash(f + 400.0) * 5.0 + 0.5, hash(f + 800.0) * 90.0 - 45.0)
+            })
+            .collect();
+        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, flicker: 0.82, fog: [0.032, 0.048, 0.092] })
+    }
+
+    /// Streams terrain chunk meshes in for the LOD each chunk currently wants.
+    fn ensure_terrain(&mut self, gl: &glow::Context, sim: &Sim, eye: Vec3) {
+        let w = &sim.world;
+        let c = &w.chunks;
+        let mut want = Vec::new();
+        for cz in 0..c.chunks_z {
+            for cx in 0..c.chunks_x {
+                let center = c.chunk_center(&w.map, cx, cz);
+                let dist = ((center.x - eye.x).powi(2) + (center.y - eye.z).powi(2)).sqrt();
+                if dist > FAR {
+                    continue;
+                }
+                let lod = match self.chunk_lod.get(&(cx, cz)) {
+                    Some(&cur) => select_level_hysteresis(dist, &c.lod_distances, cur, 12.0),
+                    None => c.lod_for(&w.map, cx, cz, eye),
+                };
+                want.push(((cx, cz), lod));
+            }
+        }
+        for ((cx, cz), lod) in want {
+            self.chunk_lod.insert((cx, cz), lod);
+            self.chunk_meshes.entry((cx, cz, lod)).or_insert_with(|| {
+                let data = w.chunks.build_chunk(&w.map, cx, cz, lod);
+                GpuMesh::upload(gl, &data).expect("terrain chunk upload")
+            });
+        }
+    }
+
+    pub fn lights(&self, sim: &Sim) -> Vec<(Vec3, f32, [f32; 3])> {
+        let fl = self.flicker;
+        let f = sim.fire_pos();
+        let mut l = vec![(f + Vec3::new(0.0, 1.8, 0.0), 30.0, [1.25 * fl, 0.62 * fl, 0.24 * fl])];
+        for c in &sim.party {
+            if let Some(p) = c.light() {
+                l.push((p, 18.0, [0.95, 0.62, 0.3]));
+            }
+        }
+        // Pilgrim lantern on the Riverblade steps.
+        l.push((SWORD + Vec3::new(104.0, 2.4, -13.0), 14.0, [0.9, 0.55, 0.25]));
+        if let Some(e) = sim.echo {
+            let a = echo_alpha(e.t);
+            let site = sim.world.echoes[e.index.min(sim.world.echoes.len() - 1)].pos;
+            l.push((site + Vec3::new(0.0, 12.0, 0.0), 70.0, [0.3 * a, 0.55 * a, 1.0 * a]));
+        }
+        if sim.lantern_anim > 0.01 {
+            let k = sim.world.ledge + Vec3::new(10.0, 6.0, 0.0);
+            l.push((k, 26.0, [1.0 * sim.lantern_anim, 0.7 * sim.lantern_anim, 0.35 * sim.lantern_anim]));
+        }
+        l
+    }
+
+    pub fn frame(&self, sim: &Sim, cam: &Cam, internal: (f32, f32), aspect: f32) -> Frame {
+        Frame {
+            view: Mat4::look_at_rh(cam.eye, cam.target, Vec3::Y),
+            proj: Mat4::perspective_rh_gl(cam.fov.to_radians(), aspect, 0.3, FAR),
+            eye: cam.eye,
+            time: sim.time,
+            moon_dir: moon_sky_dir(),
+            light_dir: moon_light_dir(),
+            fog_color: self.fog,
+            fog_start: 18.0,
+            fog_end: 430.0,
+            snap: [internal.0, internal.1],
+            lights: self.lights(sim),
+        }
+    }
+
+    /// Draws everything into the currently bound scene target.
+    pub fn render(&mut self, gl: &glow::Context, sim: &Sim, cam: &Cam, internal: (f32, f32), aspect: f32, anim_time: f32) {
+        let frame = self.frame(sim, cam, internal, aspect);
+        let eye = cam.eye;
+        self.ensure_terrain(gl, sim, eye);
+        use glow::HasContext;
+        unsafe {
+            gl.clear_color(0.02, 0.03, 0.06, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        }
+        let g = &self.gfx;
+        g.draw_sky(gl, &frame, MOON_RADIUS, [0.12, 0.2, 0.34], [0.012, 0.02, 0.05]);
+        g.begin_meshes(gl, &frame);
+        let w = &sim.world;
+
+        // Terrain chunks within sight.
+        g.set_terrain(gl, true);
+        g.set_fog_cap(gl, 1.0);
+        let ident = Mat4::IDENTITY;
+        let flat_fwd = Vec3::new(cam.target.x - eye.x, 0.0, cam.target.z - eye.z).normalize_or_zero();
+        for (&(cx, cz), &lod) in &self.chunk_lod {
+            let c = w.chunks.chunk_center(&w.map, cx, cz);
+            let to = Vec3::new(c.x - eye.x, 0.0, c.y - eye.z);
+            if to.length() > 70.0 && to.normalize().dot(flat_fwd) < -0.35 {
+                continue;
+            }
+            if let Some(m) = self.chunk_meshes.get(&(cx, cz, lod)) {
+                g.draw(gl, m, &ident, [1.0, 1.0, 1.0, 1.0], 0.0);
+            }
+        }
+        g.set_terrain(gl, false);
+
+        // Static dressing.
+        for prop in &w.props {
+            if prop.pos.distance(eye) > prop.cull + 60.0 {
+                continue;
+            }
+            draw_parts(gl, g, &Mat4::from_translation(prop.pos), &prop.parts, 1.0, 0.0);
+        }
+
+        // Lantern path slabs rising out of the dark, one by one.
+        let shown = sim.slabs_visible();
+        for k in 0..shown.min(w.lantern_platforms.len()) {
+            let (top, size) = w.lantern_slab(k);
+            let grow = ((sim.lantern_anim * crate::world::LANTERN_SLABS as f32) - k as f32).clamp(0.0, 1.0);
+            let rise = (1.0 - grow) * 2.5;
+            let m = Mat4::from_translation(top - Vec3::new(0.0, rise, 0.0)) * Mat4::from_scale(size);
+            g.draw(gl, &g.prims.cube, &m, [0.55, 0.42, 0.28, 1.0], 0.8 * grow + 0.2);
+            let rim = Mat4::from_translation(top + Vec3::new(0.0, 0.2 - rise, 0.0)) * Mat4::from_scale(Vec3::new(size.x, 0.06, size.z));
+            g.draw(gl, &g.prims.cube, &rim, [1.0, 0.75, 0.4, 1.0], 2.0 * grow);
+        }
+
+        // Far landmarks: always visible, pulled inside the far plane.
+        let drift = Quat::from_rotation_y(sim.night as f32 * 0.02);
+        for fl in &w.far {
+            let mut lm = fl.landmark;
+            lm.position = drift * lm.position;
+            let d = lm.resolve(eye, FAR);
+            let base = Mat4::from_translation(d.position) * Mat4::from_scale(Vec3::splat(d.scale));
+            for p in &fl.parts {
+                g.set_fog_cap(gl, if p.emissive > 0.5 { 0.62 } else { d.fog_cap + 0.07 });
+                draw_parts(gl, g, &base, std::slice::from_ref(p), 1.0, 0.0);
+            }
+        }
+        g.set_fog_cap(gl, 1.0);
+
+        self.draw_fire(gl, sim);
+        self.draw_actors(gl, sim, anim_time);
+        self.draw_watchers(gl, sim, eye);
+        self.draw_motes(gl, sim);
+        self.draw_echo(gl, sim);
+    }
+
+    fn draw_fire(&self, gl: &glow::Context, sim: &Sim) {
+        let g = &self.gfx;
+        let fl = self.flicker;
+        let fire_pos = sim.fire_pos();
+        let flame = [
+            part(Shape::Cone, Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, Vec3::new(1.5 * fl, 2.2 * fl, 1.5 * fl), [1.0, 0.45, 0.12], 1.6),
+            part(Shape::Cone, Vec3::new(0.15, 0.7, 0.1), Quat::from_rotation_y(sim.time), Vec3::new(0.9, 1.5 * (2.0 - fl), 0.9), [1.0, 0.8, 0.35], 2.4),
+            part(Shape::Cylinder, Vec3::new(0.0, 0.2, 0.0), Quat::from_rotation_z(1.2), Vec3::new(0.35, 2.0, 0.35), [0.12, 0.07, 0.05], 0.0),
+        ];
+        draw_parts(gl, g, &Mat4::from_translation(fire_pos), &flame, 1.0, 0.0);
+        // Embers lifting off the flames and winking out.
+        for i in 0..28 {
+            let f = i as f32;
+            let life = (sim.time * (0.22 + hash(f) * 0.18) + hash(f + 50.0)).fract();
+            let ang = hash(f + 9.0) * std::f32::consts::TAU + sim.time * 0.4;
+            let r = 0.3 + life * 1.1 * hash(f + 3.0);
+            let pos = fire_pos + Vec3::new(ang.cos() * r + (sim.time * 1.3 + f).sin() * 0.25 * life, 1.0 + life * 5.5, ang.sin() * r);
+            let s = 0.05 * (1.0 - life);
+            let m = Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(s));
+            g.draw(gl, &g.prims.cube, &m, [1.0, 0.45 + 0.25 * (1.0 - life), 0.15, 1.0], 1.4);
+        }
+    }
+
+    fn blob_shadow(&self, gl: &glow::Context, sim: &Sim, pos: Vec3, radius: f32) {
+        let y = sim.world.support_with(pos.x, pos.z, pos.y + 0.6, sim.lantern_lit);
+        let m = Mat4::from_translation(Vec3::new(pos.x, y + 0.05, pos.z)) * Mat4::from_scale(Vec3::new(radius, 0.02, radius));
+        self.gfx.draw(gl, &self.gfx.prims.cylinder, &m, [0.0, 0.0, 0.0, 0.5], 0.0);
+    }
+
+    fn draw_actors(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        // Shadows first, blended, so figures stand on them.
+        g.set_blend(gl, true);
+        self.blob_shadow(gl, sim, sim.player.pos, 0.7);
+        for c in &sim.party {
+            self.blob_shadow(gl, sim, c.pos, 0.7);
+        }
+        g.set_blend(gl, false);
+
+        let p = &sim.player;
+        let mut pp = figure_parts([0.16, 0.30, 0.36], 1.85, true);
+        pp.push(part(Shape::Cone, Vec3::new(0.0, 0.7, 0.18), Quat::IDENTITY, Vec3::new(0.95, 1.4, 0.35), [0.12, 0.22, 0.27], 0.3));
+        let (bob, sway) = if p.moving { ((p.stride).sin().abs() * 0.1, (p.stride).sin() * 0.05) } else { ((anim_time * 1.3).sin() * 0.012, 0.0) };
+        let pbase = Mat4::from_translation(p.pos + Vec3::new(0.0, bob, 0.0)) * Mat4::from_rotation_y(p.yaw) * Mat4::from_rotation_z(sway);
+        draw_parts(gl, g, &pbase, &pp, 1.0, 0.0);
+
+        for c in &sim.party {
+            let base = Mat4::from_translation(c.pos) * Mat4::from_rotation_y(c.yaw);
+            draw_parts(gl, g, &base, &c.parts(anim_time), 1.0, 0.0);
+        }
+    }
+
+    fn draw_watchers(&self, gl: &glow::Context, sim: &Sim, eye: Vec3) {
+        let g = &self.gfx;
+        for (i, s) in sim.world.staring.iter().enumerate() {
+            if s.from_night > sim.night || s.pos.distance(eye) > 260.0 {
+                continue;
+            }
+            let yaw = heading_of(sim.player.pos - s.pos).unwrap_or(s.yaw);
+            let morph = 1.0 + 0.05 * (sim.time * 0.2 + i as f32 * 2.0).sin();
+            let base = Mat4::from_translation(s.pos) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(morph, 1.0, morph));
+            draw_parts(gl, g, &base, &figure_parts([0.34, 0.34, 0.4], 3.2, true), 1.0, 0.0);
+        }
+        // The stranger at camp that nobody else sees.
+        if sim.night >= 1 {
+            let sp = Vec3::new(-10.5, sim.world.map.height_at(-10.5, 12.0), 12.0);
+            let yaw = heading_of(sim.player.pos - sp).unwrap_or(0.0);
+            let base = Mat4::from_translation(sp) * Mat4::from_rotation_y(yaw);
+            let mut parts = figure_parts([0.02, 0.02, 0.03], 3.6, false);
+            parts[1].color = [0.02, 0.02, 0.03, 1.0];
+            for sx in [-1.0f32, 1.0] {
+                parts.push(part(Shape::Sphere, Vec3::new(sx * 0.16, 3.2, -0.33), Quat::IDENTITY, Vec3::splat(0.1), [0.9, 0.95, 1.0], 3.0));
+            }
+            draw_parts(gl, g, &base, &parts, 1.0, 0.0);
+        }
+    }
+
+    fn draw_motes(&self, gl: &glow::Context, sim: &Sim) {
+        let g = &self.gfx;
+        let t = sim.time;
+        for (i, m) in self.motes.iter().enumerate() {
+            let f = i as f32;
+            let off = Vec3::new(m.x + (t * 0.3 + f * 1.7).cos() * 0.8, m.y + (t * 0.6 + f).sin() * 0.4, m.z + (t * 0.25 + f).sin() * 0.8);
+            // Wrap around the player so they never run out.
+            let p = sim.player.pos;
+            let wrap = |v: f32| ((v + 45.0).rem_euclid(90.0)) - 45.0;
+            let wp = Vec3::new(p.x + wrap(off.x - p.x), 0.0, p.z + wrap(off.z - p.z));
+            let y = sim.world.map.height_at(wp.x, wp.z) + off.y;
+            let c = if i % 3 == 0 { [1.0, 0.8, 0.4] } else { [0.5, 0.75, 1.0] };
+            g.draw(gl, &g.prims.cube, &(Mat4::from_translation(Vec3::new(wp.x, y, wp.z)) * Mat4::from_scale(Vec3::splat(0.07))), [c[0], c[1], c[2], 1.0], 2.2);
+        }
+    }
+
+    fn ghost(&self, gl: &glow::Context, pos: Vec3, yaw: f32, height: f32, tilt: f32, alpha: f32, extra: Option<Part>) {
+        let base = Mat4::from_translation(pos) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
+        let mut parts = figure_parts([0.55, 0.75, 1.0], height, true);
+        if let Some(e) = extra {
+            parts.push(e);
+        }
+        draw_parts(gl, &self.gfx, &base, &parts, alpha, 0.9);
+    }
+
+    fn draw_echo(&self, gl: &glow::Context, sim: &Sim) {
+        let (index, t, a_scale) = if let Some(e) = sim.echo {
+            (e.index, e.t, 1.0)
+        } else if sim.phase == Phase::Ending {
+            (2, (sim.phase_t * 1.4).min(ECHO_LEN - 3.0), 1.0)
+        } else {
+            return;
+        };
+        let g = &self.gfx;
+        g.set_blend(gl, true);
+        let a = echo_alpha(t) * 0.7 * a_scale;
+        let u = (t / ECHO_LEN).clamp(0.0, 1.0);
+        let spear = |x: f32| part(Shape::Cylinder, Vec3::new(x, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8);
+        let half = std::f32::consts::FRAC_PI_2;
+        match index {
+            0 => {
+                // The host marches up the blade toward the kneeling giant.
+                for i in 0..14 {
+                    let lane = if i % 2 == 0 { -2.4 } else { 2.4 };
+                    let x = 170.0 - 120.0 * ((u * 1.1) - i as f32 * 0.03).clamp(0.0, 1.0);
+                    let hop = (sim.time * 6.0 + i as f32).sin().abs() * 0.12;
+                    self.ghost(gl, SWORD + Vec3::new(x, 5.0 + hop, lane), half, 2.0, 0.0, a, Some(spear(0.5)));
+                }
+                self.ghost(gl, SWORD + Vec3::new(150.0, 5.0, 0.0), -half, 46.0, 0.0, a * 0.6, None);
+            }
+            1 => {
+                // Ranks stand shoulder to shoulder across the blade and wait.
+                for rank in 0..3 {
+                    for k in 0..5 {
+                        let z = -4.0 + k as f32 * 2.0;
+                        let x = 66.0 - rank as f32 * 4.0;
+                        let wob = (sim.time * 1.5 + k as f32 + rank as f32).sin() * 0.05;
+                        let rise = ((u * 3.0) - rank as f32 * 0.6).clamp(0.0, 1.0);
+                        self.ghost(gl, SWORD + Vec3::new(x, 5.0, z), -half + wob, 2.0, 0.0, a * rise, Some(spear(0.5)));
+                    }
+                }
+                // A banner that never lands.
+                let sway = (sim.time * 1.2).sin() * 0.2;
+                let pole = part(Shape::Cylinder, Vec3::new(0.0, 4.0, 0.0), Quat::IDENTITY, Vec3::new(0.1, 8.0, 0.1), [0.7, 0.85, 1.0], 0.8);
+                let cloth = part(Shape::Cube, Vec3::new(0.0, 6.6, 1.0 + sway), Quat::IDENTITY, Vec3::new(0.06, 2.0, 2.0), [0.5, 0.7, 1.0], 1.0);
+                let base = Mat4::from_translation(SWORD + Vec3::new(70.0, 5.0, 0.0));
+                draw_parts(gl, g, &base, &[pole, cloth], a, 0.4);
+            }
+            _ => {
+                // At the tip the host kneels, and so does the giant.
+                let bow = (u * 2.0).clamp(0.0, 1.0) * 0.55;
+                for k in 0..9 {
+                    let z = (k as f32 - 4.0) * 1.6;
+                    let x = 152.0 + (k % 3) as f32 * 3.0;
+                    self.ghost(gl, SWORD + Vec3::new(x, 9.0, z), half, 2.0, bow, a, None);
+                }
+                let gy = sim.world.map.height_at(SWORD.x + 196.0, SWORD.z).max(9.0);
+                self.ghost(gl, Vec3::new(SWORD.x + 196.0, gy, SWORD.z), half, 64.0, 0.35 * (1.0 - u) + 0.1, a * 0.8, None);
+                // The sword it holds out, a column of pale light.
+                let col = part(Shape::Cylinder, Vec3::new(0.0, 60.0, 0.0), Quat::IDENTITY, Vec3::new(0.7, 120.0, 0.7), [0.6, 0.8, 1.0], 1.2);
+                draw_parts(gl, g, &Mat4::from_translation(SWORD + Vec3::new(168.0, 9.0, 0.0)), &[col], a * 0.4 * u, 0.2);
+            }
+        }
+        g.set_blend(gl, false);
+    }
+}
