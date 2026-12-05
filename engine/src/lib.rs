@@ -13,6 +13,7 @@ pub mod follow;
 pub mod headless;
 #[cfg(not(target_os = "emscripten"))]
 pub mod hotreload;
+pub mod fog;
 pub mod hud;
 pub mod input;
 pub mod input_map;
