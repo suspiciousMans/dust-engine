@@ -7,6 +7,7 @@
 
 mod audio;
 mod cast;
+mod landmarks;
 mod dialogue;
 mod gfx;
 mod modeling;
