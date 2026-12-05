@@ -9,6 +9,7 @@ mod audio;
 mod cast;
 mod dressing;
 mod landmarks;
+mod lobby;
 mod dialogue;
 mod gfx;
 mod modeling;
@@ -38,13 +39,16 @@ use dust_engine::sdl2::mouse::MouseButton;
 use dust_engine::renderer::{BloomSettings, PostParams, Renderer};
 use dust_engine::sdl2::event::Event as SdlEvent;
 use dust_engine::sdl2::controller::{Axis as PadAxis, Button as Pad};
+use lobby::{Lobby, Outcome, Src};
+use party::Kind;
+use sim::PadInput;
 use dust_engine::sdl2::keyboard::Keycode;
 use dust_engine::ui::EguiState;
 
 use gfx::POST_FRAG;
 use scene::{Cam, Scene};
 use settings::Settings;
-use sim::{Event, Phase, Sim, SimInput, ENDING_LEN, INTRO_LEN, REST_LEN};
+use sim::{Event, Phase, Sim, SimInput, SPAWN, ENDING_LEN, INTRO_LEN, REST_LEN};
 use story::Story;
 use ui::{Action, HudModel, MenuState, Metrics, Prompt, UiInput};
 use world::{HALF, SWORD};
@@ -59,6 +63,8 @@ pub enum Screen {
     Settings { from_pause: bool },
     Map,
     Journal,
+    /// Couch co-op: gather the party.
+    Lobby,
     End,
 }
 
@@ -88,6 +94,10 @@ pub struct Moonlit {
     last_mouse: (i32, i32),
     /// The last input came from a controller: hints and prompts show button names.
     pad_active: bool,
+    lobby: Lobby,
+    /// Couch co-op session: where each player's input comes from (slot order).
+    sources: Vec<Src>,
+    party_mode: bool,
     /// Left stick last frame, for edge-triggered menu movement.
     stick_prev: (f32, f32),
     root: PathBuf,
@@ -131,6 +141,9 @@ impl Moonlit {
             fonts_ready: false,
             last_mouse: (0, 0),
             pad_active: false,
+            lobby: Lobby::new(),
+            sources: Vec::new(),
+            party_mode: false,
             stick_prev: (0.0, 0.0),
             root,
         }
@@ -143,8 +156,78 @@ impl Moonlit {
         self.settings_menu = MenuState::default();
     }
 
+    /// Line the four heroes up in front of the camera for the lobby.
+    fn stage_lobby(&mut self) {
+        self.sim.configure(&[Kind::Walker]);
+        self.lobby = Lobby::new();
+        let z = world::CAMP.z + 8.5;
+        let xs = [-4.8f32, -1.6, 1.6, 4.8].map(|x| x + world::CAMP.x);
+        let at = |sim: &Sim, x: f32| Vec3::new(x, sim.world.support(x, z, 50.0), z);
+        let p = at(&self.sim, xs[0]);
+        self.sim.player.pos = p;
+        self.sim.player.yaw = std::f32::consts::PI;
+        for c in &mut self.sim.party {
+            c.moving = false;
+        }
+        let mut place = |kind: Kind, x: f32, sim: &mut Sim| {
+            let pos = Vec3::new(x, sim.world.support(x, z, 50.0), z);
+            if let Some(c) = sim.party.iter_mut().find(|c| c.kind == kind) {
+                c.pos = pos;
+                c.yaw = std::f32::consts::PI;
+            }
+        };
+        place(Kind::Wizard, xs[1], &mut self.sim);
+        place(Kind::Brannoc, xs[2], &mut self.sim);
+        place(Kind::Wren, xs[3], &mut self.sim);
+        if let Some(c) = self.sim.party.iter_mut().find(|c| c.kind == Kind::Hollow) {
+            c.pos = Vec3::new(300.0, 0.0, z);
+        }
+        self.banner = None;
+        self.set_screen(Screen::Lobby);
+    }
+
+    /// Everyone is ready: begin with the chosen characters and devices.
+    fn start_party(&mut self) {
+        let roster = self.lobby.roster();
+        self.sources = self.lobby.sources();
+        self.sim.configure(&roster);
+        self.sim.shuffle = self.lobby.shuffle;
+        self.party_mode = true;
+        self.banner = None;
+        self.set_screen(Screen::Playing);
+    }
+
+    /// Players plugging in join the party; unplugged pads hand their character back.
+    fn update_party_devices(&mut self, inp: &dust_engine::input::Input) {
+        // Leavers first.
+        let mut slot = 0;
+        while slot < self.sources.len() {
+            if let Src::Pad(id) = self.sources[slot] {
+                if inp.pad_index(id).is_none() && self.sources.len() > 1 {
+                    self.sources.remove(slot);
+                    self.sim.release(slot);
+                    self.set_banner("", "A player left. Their character follows.", 3.5);
+                    continue;
+                }
+            }
+            slot += 1;
+        }
+        // Joiners: any pad nobody uses, pressing A.
+        for i in 0..inp.pad_count() {
+            let Some(id) = inp.pad_id(i) else { continue };
+            if self.sources.contains(&Src::Pad(id)) || !inp.pad_just_pressed(i, Pad::A) {
+                continue;
+            }
+            if self.sim.join().is_some() {
+                self.sources.push(Src::Pad(id));
+            }
+        }
+    }
+
     fn begin_game(&mut self) {
-        self.sim.restart();
+        self.party_mode = false;
+        self.sources.clear();
+        self.sim.configure(&[Kind::Walker]);
         self.banner = None;
         self.set_screen(Screen::Playing);
     }
@@ -152,7 +235,9 @@ impl Moonlit {
     fn continue_game(&mut self) {
         match dust_engine::save::load_from_file(&save_path()) {
             Ok(s) => {
-                self.sim.restart();
+                self.party_mode = false;
+                self.sources.clear();
+                self.sim.configure(&[Kind::Walker]);
                 self.sim.apply_save(&s);
                 self.banner = None;
                 self.set_screen(Screen::Playing);
@@ -184,9 +269,10 @@ impl Moonlit {
 
     fn cam_forward_pose(&self) -> Cam {
         let s = &self.sim;
-        let target = s.player.pos + Vec3::new(0.0, 1.7, 0.0);
+        let target = s.focus() + Vec3::new(0.0, 1.7, 0.0);
         let dir = Vec3::new(s.cam_yaw.sin() * s.cam_pitch.cos(), s.cam_pitch.sin(), s.cam_yaw.cos() * s.cam_pitch.cos());
-        let mut eye = target + dir * s.cam_dist;
+        // The shared camera backs away as the players spread out.
+        let mut eye = target + dir * (s.cam_dist + (s.spread() * 1.1).min(34.0));
         let ground = s.world.map.height_at(eye.x, eye.z) + 0.9;
         if eye.y < ground {
             eye.y = ground;
@@ -200,6 +286,11 @@ impl Moonlit {
         }
         let s = &self.sim;
         match (self.screen, s.phase) {
+            (Screen::Lobby, _) => {
+                let (cx, z) = (world::CAMP.x, world::CAMP.z + 8.5);
+                let t = self.wall;
+                Cam { eye: Vec3::new(cx + 1.5 + (t * 0.2).sin() * 0.8, 2.1, z + 8.0), target: Vec3::new(cx, 1.45, z - 3.0), fov: 54.0 }
+            }
             (Screen::Title, _) => {
                 let t = self.wall;
                 let p = s.player.pos;
@@ -228,8 +319,79 @@ impl Moonlit {
         }
     }
 
+    /// One co-op player's controls, from their own device.
+    fn pad_slot(&self, inp: &dust_engine::input::Input, src: Src) -> PadInput {
+        match src {
+            Src::Keyboard => {
+                let k = |c: Keycode| inp.is_key_down(c);
+                let mut mv = Vec2::ZERO;
+                mv.y += (k(Keycode::W) || k(Keycode::Up)) as i32 as f32 - (k(Keycode::S) || k(Keycode::Down)) as i32 as f32;
+                mv.x += k(Keycode::D) as i32 as f32 - k(Keycode::A) as i32 as f32;
+                PadInput {
+                    mv: if mv.length() > 1.0 { mv.normalize() } else { mv },
+                    run: k(Keycode::LShift) || k(Keycode::RShift),
+                    interact: inp.just_pressed(Keycode::E),
+                    ability: inp.just_pressed(Keycode::Q),
+                    special: inp.just_pressed(Keycode::F),
+                    swap: inp.just_pressed(Keycode::Tab),
+                }
+            }
+            Src::Pad(id) => {
+                let Some(i) = inp.pad_index(id) else { return PadInput::default() };
+                let (sx, sy) = inp.pad_left_stick(i);
+                PadInput {
+                    mv: Vec2::new(sx, -sy),
+                    run: inp.pad_n_axis(i, PadAxis::TriggerRight) > 0.4 || inp.pad_button_down(i, Pad::LeftStick),
+                    interact: inp.pad_just_pressed(i, Pad::A),
+                    ability: inp.pad_just_pressed(i, Pad::X),
+                    special: inp.pad_just_pressed(i, Pad::RightShoulder),
+                    swap: inp.pad_just_pressed(i, Pad::Y),
+                }
+            }
+        }
+    }
+
     fn sim_input(&self, ctx: &Context) -> SimInput {
         let inp = &ctx.input;
+        let co_op = self.party_mode && self.sources.len() == self.sim.players() && self.sim.players() > 1;
+        let sens = self.settings.sensitivity;
+        let dt = 1.0 / 60.0;
+        let confirm = inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left) || inp.controller_just_pressed(Pad::A);
+        let nav = (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S) || self.pad_nav(inp).1) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W) || self.pad_nav(inp).0) as i32;
+        let mouse_look = |inp: &dust_engine::input::Input| {
+            let (dx, dy) = inp.mouse_delta();
+            let mut look = Vec2::new(dx as f32 * 0.0035, dy as f32 * 0.003) * sens;
+            if self.settings.invert_y {
+                look.y = -look.y;
+            }
+            if inp.is_key_down(Keycode::Left) {
+                look.x -= 1.8 * dt * sens;
+            }
+            if inp.is_key_down(Keycode::Right) {
+                look.x += 1.8 * dt * sens;
+            }
+            look
+        };
+        let stick_look = |rx: f32, ry: f32| {
+            let ry = if self.settings.invert_y { -ry } else { ry };
+            Vec2::new(rx * 2.6 * dt, ry * 1.8 * dt) * sens
+        };
+        if co_op {
+            // Each player drives their own character; player one's device also steers the camera.
+            let p0 = self.pad_slot(inp, self.sources[0]);
+            let look = match self.sources[0] {
+                Src::Keyboard => mouse_look(inp),
+                Src::Pad(id) => inp.pad_index(id).map_or(Vec2::ZERO, |i| {
+                    let (rx, ry) = inp.pad_right_stick(i);
+                    stick_look(rx, ry)
+                }),
+            };
+            let mut others = [PadInput::default(); 3];
+            for (k, src) in self.sources.iter().skip(1).take(3).enumerate() {
+                others[k] = self.pad_slot(inp, *src);
+            }
+            return SimInput { mv: p0.mv, run: p0.run, interact: p0.interact, ability: p0.ability, special: p0.special, swap: p0.swap, others, look, confirm, nav };
+        }
         let mut mv = Vec2::ZERO;
         if inp.is_key_down(Keycode::W) || inp.is_key_down(Keycode::Up) {
             mv.y += 1.0;
@@ -245,38 +407,20 @@ impl Moonlit {
         }
         let (sx, sy) = inp.left_stick();
         mv += Vec2::new(sx, -sy);
-        if inp.controller_button_down(Pad::DPadUp) {
-            mv.y += 1.0;
-        }
-        if inp.controller_button_down(Pad::DPadDown) {
-            mv.y -= 1.0;
-        }
         let mv = if mv.length() > 1.0 { mv.normalize() } else { mv };
-        let (dx, dy) = inp.mouse_delta();
-        let sens = self.settings.sensitivity;
-        let mut look = Vec2::new(dx as f32 * 0.0035, dy as f32 * 0.003) * sens;
-        if self.settings.invert_y {
-            look.y = -look.y;
-        }
-        let dt = 1.0 / 60.0;
         let (rx, ry) = inp.right_stick();
-        let ry = if self.settings.invert_y { -ry } else { ry };
-        look += Vec2::new(rx * 2.6 * dt, ry * 1.8 * dt) * sens;
-        if inp.is_key_down(Keycode::Left) {
-            look.x -= 1.8 * dt * sens;
-        }
-        if inp.is_key_down(Keycode::Right) {
-            look.x += 1.8 * dt * sens;
-        }
+        let look = mouse_look(inp) + stick_look(rx, ry);
         SimInput {
             mv,
             run: inp.is_key_down(Keycode::LShift) || inp.is_key_down(Keycode::RShift) || inp.pad_axis(PadAxis::TriggerRight) > 0.4 || inp.controller_button_down(Pad::LeftStick),
             interact: inp.just_pressed(Keycode::E) || inp.controller_just_pressed(Pad::A),
             ability: inp.just_pressed(Keycode::Q) || inp.controller_just_pressed(Pad::X),
-            flare: inp.just_pressed(Keycode::F) || inp.controller_just_pressed(Pad::RightShoulder),
+            special: inp.just_pressed(Keycode::F) || inp.controller_just_pressed(Pad::RightShoulder),
+            swap: inp.just_pressed(Keycode::Tab) || inp.controller_just_pressed(Pad::Y),
+            others: [PadInput::default(); 3],
             look,
-            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left) || inp.controller_just_pressed(Pad::A),
-            nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S) || self.pad_nav(inp).1) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W) || self.pad_nav(inp).0) as i32,
+            confirm,
+            nav,
         }
     }
 
@@ -347,7 +491,16 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare | Event::Brace | Event::Scamper => {}
+                Event::Swapped => {
+                    let k = self.sim.kind_of(0);
+                    self.set_banner("Now playing", k.name(), 2.5);
+                }
+                Event::Shuffled => {
+                    let who: Vec<String> = (0..self.sim.players()).map(|i| format!("P{} {}", i + 1, self.sim.kind_of(i).short())).collect();
+                    self.set_banner(&who.join("   ·   "), "The dream deals the party again", 5.0);
+                }
+                Event::Joined => self.set_banner("", "A player joins the party", 3.0),
                 Event::Taken => self.set_banner("", "They were close. The dream sets you back.", 3.0),
             }
         }
@@ -417,7 +570,10 @@ impl Moonlit {
             fade,
             center_text: None,
             controls_hint: if s.phase == Phase::Play { (1.0 - (s.phase_t - 18.0) / 3.0).clamp(0.0, 1.0) * (s.night == 0) as u8 as f32 } else { 0.0 },
-            oil: (s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none() && (s.oil < 0.999 || s.flare_t > 0.0 || s.watcher_near(50.0))).then(|| (s.oil, s.flare_t)),
+            flash: s.flare_t,
+            skills: self.skill_views(),
+            markers: Vec::new(),
+            extra_prompts: Vec::new(),
             show_hud: s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none(),
             dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done }),
         }
@@ -488,12 +644,15 @@ impl Game for Moonlit {
                     self.set_screen(Screen::Paused);
                 } else if (inp.just_pressed(Keycode::M) || inp.controller_just_pressed(Pad::Back)) && self.sim.phase == Phase::Play {
                     self.set_screen(Screen::Map);
-                } else if (inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::Y)) && self.sim.phase == Phase::Play && self.sim.dialogue.is_none() {
+                } else if (inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::DPadUp)) && self.sim.phase == Phase::Play && self.sim.dialogue.is_none() {
                     self.journal_page = self.sim.region;
                     self.set_screen(Screen::Journal);
                 } else {
                     if self.sim.phase == Phase::Intro && self.sim.phase_t > 0.8 && (inp.keys_just_pressed().next().is_some() || inp.controller_buttons_just_pressed().next().is_some() || inp.button_just_pressed(MouseButton::Left)) {
                         self.sim.phase_t = INTRO_LEN;
+                    }
+                    if self.party_mode && self.shots.is_none() {
+                        self.update_party_devices(&ctx.input);
                     }
                     let input = if self.shots.is_some() { SimInput::default() } else { self.sim_input(ctx) };
                     self.sim.step(&input, dt);
@@ -501,6 +660,17 @@ impl Game for Moonlit {
                     if self.sim.phase == Phase::Finished {
                         self.set_screen(Screen::End);
                     }
+                }
+            }
+            Screen::Lobby => {
+                self.sim.time += dt;
+                if self.shots.is_none() {
+                    self.lobby.drop_missing(inp);
+                }
+                match self.lobby.update(inp) {
+                    Outcome::Back => self.set_screen(Screen::Title),
+                    Outcome::Start => self.start_party(),
+                    Outcome::None => {}
                 }
             }
             Screen::Journal => {
@@ -512,7 +682,7 @@ impl Game for Moonlit {
                 if inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A) || nav.2 || inp.controller_just_pressed(Pad::LeftShoulder) {
                     self.journal_page = (self.journal_page + n - 1) % n;
                 }
-                if inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::Y) {
+                if inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::DPadUp) || inp.controller_just_pressed(Pad::Y) {
                     self.set_screen(Screen::Playing);
                 }
             }
@@ -575,7 +745,10 @@ impl Game for Moonlit {
         self.stick_prev = ctx.input.left_stick();
         let mut hud = hud;
         if self.screen == Screen::Playing && self.sim.phase == Phase::Play {
-            hud.prompt = self.prompt(&cam, size, scale);
+            let mut ps = self.prompts(&cam, size, scale).into_iter();
+            hud.prompt = ps.next();
+            hud.extra_prompts = ps.collect();
+            hud.markers = self.player_markers(&cam, size, scale);
         }
         let mut action = Action::None;
         let screen = self.screen;
@@ -595,6 +768,33 @@ impl Game for Moonlit {
         };
         let fire = Vec2::new(s.fire_pos().x, s.fire_pos().z);
         let shots_mode = self.shots.is_some();
+        let lobby_view = (screen == Screen::Lobby).then(|| {
+            let lobby = &self.lobby;
+            let cards = Kind::PLAYABLE
+                .iter()
+                .enumerate()
+                .map(|(k, kind)| ui::LobbyCard {
+                    name: kind.name(),
+                    role: kind.role(),
+                    special: kind.special_name(),
+                    special_text: kind.special_text(),
+                    color: kind.color(),
+                    owners: lobby.slots.iter().enumerate().filter(|(_, sl)| sl.pick == k).map(|(i, sl)| (i, sl.locked)).collect(),
+                })
+                .collect();
+            // Badges over the heads of the characters players are leaning on.
+            let mut markers = Vec::new();
+            for (i, sl) in lobby.slots.iter().enumerate() {
+                let kind = Kind::PLAYABLE[sl.pick];
+                let pos = if kind == Kind::Walker { s.player.pos } else { s.party.iter().find(|c| c.kind == kind).map_or(s.player.pos, |c| c.pos) };
+                let n = lobby.slots.iter().take(i).filter(|o| o.pick == sl.pick).count() as f32;
+                if let Some(at) = self.project(&cam, pos + Vec3::new(0.0, 3.3, 0.0), size, scale) {
+                    markers.push(ui::Marker { at: at + Vec2::new(n * 46.0 - 0.0, -n * 4.0), label: format!("P{}", i + 1), color: kind.color(), dim: !sl.locked });
+                }
+            }
+            ui::LobbyView { cards, shuffle: lobby.shuffle, joined: lobby.slots.len(), all_locked: lobby.all_locked(), markers }
+        });
+        let s = &self.sim;
         let es = self.egui.as_mut().unwrap();
         es.ui_scale = scale;
         let install = !self.fonts_ready;
@@ -614,6 +814,11 @@ impl Game for Moonlit {
                     let _ = wall;
                 }
                 Screen::Playing => ui::draw_hud(&p, &m, &hud),
+                Screen::Lobby => {
+                    if let Some(v) = &lobby_view {
+                        ui::draw_lobby(&p, &m, v, (screen_t / 0.8).clamp(0.0, 1.0), wall);
+                    }
+                }
                 Screen::Paused => {
                     ui::draw_hud(&p, &m, &hud);
                     action = ui::draw_pause(&p, &m, &mut menu, s.night, s.total_found(), &ui_in);
@@ -689,26 +894,85 @@ impl Game for Moonlit {
 }
 
 impl Moonlit {
-    fn prompt(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Option<Prompt> {
+    /// Is slot `slot` playing on a controller (so prompts show button names)?
+    fn slot_uses_pad(&self, slot: usize) -> bool {
+        if self.party_mode && self.sources.len() == self.sim.players() && self.sim.players() > 1 {
+            matches!(self.sources.get(slot), Some(Src::Pad(_)))
+        } else {
+            self.pad_active
+        }
+    }
+
+    fn skill_views(&self) -> Vec<ui::SkillView> {
         let s = &self.sim;
+        if s.phase != Phase::Play {
+            return Vec::new();
+        }
+        let co_op = s.co_op();
+        (0..s.players())
+            .filter_map(|slot| {
+                let (kind, ready, active) = s.skill_view(slot)?;
+                if !co_op && !(ready < 1.0 || s.flare_t > 0.0 || s.watcher_near(50.0)) {
+                    return None;
+                }
+                Some(ui::SkillView { player: slot, who: kind.short(), name: kind.special_name(), ready, active, color: kind.color() })
+            })
+            .collect()
+    }
+
+    /// Everything that hangs in the world for each player: prompts, in player order.
+    fn prompts(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Vec<Prompt> {
+        let s = &self.sim;
+        let mut out = Vec::new();
         if s.echo.is_some() || s.dialogue.is_some() || s.queued.is_some() {
-            return None;
+            return out;
         }
-        if let Some(k) = s.span_here() {
-            let at = self.project(cam, s.player.pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
-            return Some(Prompt { at, key: if self.pad_active { "X" } else { "Q" }, label: s.world.spans[k].verb.into() });
+        for slot in 0..s.players() {
+            let pos = s.pos_of(slot);
+            let pad = self.slot_uses_pad(slot);
+            let (interact, ability) = if pad { ("A", "X") } else { ("E", "Q") };
+            if let Some(k) = s.span_at(pos) {
+                let at = self.project(cam, pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
+                if s.can_lend(slot, k) {
+                    out.push(Prompt { at, key: ability, label: s.world.spans[k].verb.into() });
+                } else {
+                    let owner = sim::ability_owner(s.world.spans[k].who);
+                    out.push(Prompt { at, key: "•", label: format!("{} must do this", owner.short().to_lowercase()) });
+                }
+            } else if let Some(i) = s.note_at(pos) {
+                let n = &notes::NOTES[i];
+                let y = s.world.map.height_at(n.at.0, n.at.1);
+                let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
+                out.push(Prompt { at, key: interact, label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
+            } else if s.near_fire_at(pos) && s.rest.is_none() {
+                let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
+                out.push(Prompt { at, key: interact, label: "Rest by the fire".into() });
+            }
         }
-        if let Some(i) = s.note_here() {
-            let n = &notes::NOTES[i];
-            let y = s.world.map.height_at(n.at.0, n.at.1);
-            let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
-            return Some(Prompt { at, key: if self.pad_active { "A" } else { "E" }, label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
+        // Together at the gate.
+        if s.co_op() && s.gate_open && !s.near_gate() {
+            let g = s.world.gate;
+            let near = s.human_positions().into_iter().any(|p| Vec2::new(p.x - g.x, p.z - g.z).length() < 16.0);
+            if near {
+                let at = self.project(cam, g + Vec3::new(0.0, 5.0, 0.0), size, scale);
+                out.push(Prompt { at, key: "•", label: "Everyone to the gate".into() });
+            }
         }
-        if s.near_fire() && s.rest.is_none() {
-            let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
-            return Some(Prompt { at, key: if self.pad_active { "A" } else { "E" }, label: "Rest by the fire".into() });
+        out
+    }
+
+    /// Player badges over each character in co-op.
+    fn player_markers(&self, cam: &Cam, size: (u32, u32), scale: f32) -> Vec<ui::Marker> {
+        let s = &self.sim;
+        if !s.co_op() {
+            return Vec::new();
         }
-        None
+        (0..s.players())
+            .filter_map(|slot| {
+                let at = self.project(cam, s.pos_of(slot) + Vec3::new(0.0, 4.2, 0.0), size, scale)?;
+                Some(ui::Marker { at, label: format!("P{}", slot + 1), color: s.kind_of(slot).color(), dim: false })
+            })
+            .collect()
     }
 
     fn handle_action(&mut self, action: Action, ctx: &mut Context) {
@@ -716,6 +980,7 @@ impl Moonlit {
             Action::None | Action::Changed => {}
             Action::Continue => self.continue_game(),
             Action::NewGame => self.begin_game(),
+            Action::Party => self.stage_lobby(),
             Action::Resume => self.set_screen(Screen::Playing),
             Action::OpenSettings => {
                 let from_pause = self.screen == Screen::Paused;

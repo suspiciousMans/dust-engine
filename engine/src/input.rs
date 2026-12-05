@@ -40,6 +40,23 @@ impl NavDir {
     }
 }
 
+/// One connected controller's own state.
+struct Pad {
+    ctrl: GameController,
+    id: u32,
+    down: HashSet<Button>,
+    pressed: HashSet<Button>,
+    left: (f32, f32),
+    right: (f32, f32),
+    triggers: (f32, f32),
+}
+
+impl Pad {
+    fn index_of(pads: &[Pad], id: u32) -> Option<usize> {
+        pads.iter().position(|p| p.id == id)
+    }
+}
+
 #[derive(Default)]
 pub struct Input {
     keys_down: HashSet<Keycode>,
@@ -49,10 +66,12 @@ pub struct Input {
     buttons_pressed: HashSet<MouseButton>,
     mouse_pos: (i32, i32),
     mouse_delta: (i32, i32),
-    // Only one controller is tracked at a time — the first one connected;
-    // fine for a single local player. Held here (rather than on `Platform`)
-    // since `Input` already owns every other input state.
-    controller: Option<GameController>,
+    // Every connected controller is tracked (couch co-op). The un-indexed
+    // accessors (`left_stick`, `controller_just_pressed`, ...) merge all pads,
+    // so single-player games keep working with whichever pad is touched; use
+    // the `pad_*` accessors to tell players apart. Held here (rather than on
+    // `Platform`) since `Input` already owns every other input state.
+    pads: Vec<Pad>,
     controller_buttons_down: HashSet<Button>,
     controller_buttons_pressed: HashSet<Button>,
     left_stick: (f32, f32),
@@ -76,8 +95,22 @@ impl Input {
         self.keys_released.clear();
         self.buttons_pressed.clear();
         self.controller_buttons_pressed.clear();
+        for p in &mut self.pads {
+            p.pressed.clear();
+        }
         self.stick_dirs_pressed = [false; 4];
         self.mouse_delta = (0, 0);
+    }
+
+    /// Re-derive the merged (any-pad) state from the individual pads.
+    fn merge_pads(&mut self) {
+        self.controller_buttons_down = self.pads.iter().flat_map(|p| p.down.iter().copied()).collect();
+        let mag = |v: (f32, f32)| v.0 * v.0 + v.1 * v.1;
+        let pick = |f: fn(&Pad) -> (f32, f32), pads: &[Pad]| pads.iter().map(f).fold((0.0, 0.0), |a, b| if mag(b) > mag(a) { b } else { a });
+        self.left_stick = pick(|p| p.left, &self.pads);
+        self.right_stick = pick(|p| p.right, &self.pads);
+        self.triggers = pick(|p| p.triggers, &self.pads);
+        self.update_stick_dirs();
     }
 
     /// Re-derives the stick's digital directions after it moved, recording new presses.
@@ -139,51 +172,60 @@ impl Input {
                     self.last_device = Device::KeyboardMouse;
                 }
             }
-            Event::ControllerDeviceAdded { which, .. } => {
-                if self.controller.is_none() {
-                    match controller_subsystem.open(which) {
-                        Ok(controller) => {
-                            log::info!("controller connected: {}", controller.name());
-                            self.controller = Some(controller);
-                            self.last_device = Device::Controller;
-                        }
-                        Err(err) => log::warn!("failed to open controller {which}: {err}"),
+            Event::ControllerDeviceAdded { which, .. } => match controller_subsystem.open(which) {
+                Ok(ctrl) => {
+                    let id = ctrl.instance_id();
+                    if Pad::index_of(&self.pads, id).is_none() {
+                        log::info!("controller connected: {}", ctrl.name());
+                        self.pads.push(Pad { ctrl, id, down: HashSet::new(), pressed: HashSet::new(), left: (0.0, 0.0), right: (0.0, 0.0), triggers: (0.0, 0.0) });
+                        self.last_device = Device::Controller;
+                    }
+                }
+                Err(err) => log::warn!("failed to open controller {which}: {err}"),
+            },
+            Event::ControllerDeviceRemoved { which, .. } => {
+                if let Some(i) = Pad::index_of(&self.pads, which as u32) {
+                    log::info!("controller disconnected: {}", self.pads[i].ctrl.name());
+                    self.pads.remove(i);
+                    self.merge_pads();
+                    if self.pads.is_empty() {
+                        self.stick_dirs = [false; 4];
+                        self.last_device = Device::KeyboardMouse;
                     }
                 }
             }
-            Event::ControllerDeviceRemoved { which, .. } => {
-                if self.controller.as_ref().is_some_and(|c| c.instance_id() == which as u32) {
-                    log::info!("controller disconnected");
-                    self.controller = None;
-                    self.controller_buttons_down.clear();
-                    self.left_stick = (0.0, 0.0);
-                    self.right_stick = (0.0, 0.0);
-                    self.stick_dirs = [false; 4];
-                    self.last_device = Device::KeyboardMouse;
+            Event::ControllerAxisMotion { which, axis, value, .. } => {
+                if let Some(i) = Pad::index_of(&self.pads, which as u32) {
+                    let normalized = Self::normalize_axis(value);
+                    let pad = &mut self.pads[i];
+                    match axis {
+                        Axis::LeftX => pad.left.0 = normalized,
+                        Axis::LeftY => pad.left.1 = normalized,
+                        Axis::RightX => pad.right.0 = normalized,
+                        Axis::RightY => pad.right.1 = normalized,
+                        Axis::TriggerLeft => pad.triggers.0 = normalized.max(0.0),
+                        Axis::TriggerRight => pad.triggers.1 = normalized.max(0.0),
+                    }
+                    if normalized.abs() > STICK_ACTIVE {
+                        self.last_device = Device::Controller;
+                    }
+                    self.merge_pads();
                 }
             }
-            Event::ControllerAxisMotion { axis, value, .. } => {
-                let normalized = Self::normalize_axis(value);
-                match axis {
-                    Axis::LeftX => self.left_stick.0 = normalized,
-                    Axis::LeftY => self.left_stick.1 = normalized,
-                    Axis::RightX => self.right_stick.0 = normalized,
-                    Axis::RightY => self.right_stick.1 = normalized,
-                    Axis::TriggerLeft => self.triggers.0 = normalized.max(0.0),
-                    Axis::TriggerRight => self.triggers.1 = normalized.max(0.0),
-                }
-                if normalized.abs() > STICK_ACTIVE {
+            Event::ControllerButtonDown { which, button, .. } => {
+                if let Some(i) = Pad::index_of(&self.pads, which as u32) {
+                    self.pads[i].down.insert(button);
+                    self.pads[i].pressed.insert(button);
+                    self.controller_buttons_pressed.insert(button);
                     self.last_device = Device::Controller;
+                    self.merge_pads();
                 }
-                self.update_stick_dirs();
             }
-            Event::ControllerButtonDown { button, .. } => {
-                self.controller_buttons_down.insert(button);
-                self.controller_buttons_pressed.insert(button);
-                self.last_device = Device::Controller;
-            }
-            Event::ControllerButtonUp { button, .. } => {
-                self.controller_buttons_down.remove(&button);
+            Event::ControllerButtonUp { which, button, .. } => {
+                if let Some(i) = Pad::index_of(&self.pads, which as u32) {
+                    self.pads[i].down.remove(&button);
+                    self.merge_pads();
+                }
             }
             // SDL delivers no `KeyUp`/`ButtonUp` for inputs released while the
             // window is unfocused (holding W during an alt-tab, say), which
@@ -196,6 +238,13 @@ impl Input {
                 self.keys_released.clear();
                 self.buttons_down.clear();
                 self.buttons_pressed.clear();
+                for p in &mut self.pads {
+                    p.down.clear();
+                    p.pressed.clear();
+                    p.left = (0.0, 0.0);
+                    p.right = (0.0, 0.0);
+                    p.triggers = (0.0, 0.0);
+                }
                 self.controller_buttons_down.clear();
                 self.controller_buttons_pressed.clear();
                 self.left_stick = (0.0, 0.0);
@@ -274,7 +323,7 @@ impl Input {
 
     /// True while a controller is connected.
     pub fn controller_connected(&self) -> bool {
-        self.controller.is_some()
+        !self.pads.is_empty()
     }
 
     /// Menu direction held on the d-pad or the left stick.
@@ -304,6 +353,57 @@ impl Input {
             self.last_device = Device::Controller;
         }
         self.update_stick_dirs();
+    }
+
+    /// Number of connected controllers.
+    pub fn pad_count(&self) -> usize {
+        self.pads.len()
+    }
+
+    /// Stable SDL instance id of the `i`th controller (connection order); keep it to follow a
+    /// player's pad across other pads connecting or leaving.
+    pub fn pad_id(&self, i: usize) -> Option<u32> {
+        self.pads.get(i).map(|p| p.id)
+    }
+
+    /// Index of the controller with this instance id.
+    pub fn pad_index(&self, id: u32) -> Option<usize> {
+        Pad::index_of(&self.pads, id)
+    }
+
+    /// Left stick of pad `i` (SDL convention: down = +).
+    pub fn pad_left_stick(&self, i: usize) -> (f32, f32) {
+        self.pads.get(i).map_or((0.0, 0.0), |p| p.left)
+    }
+
+    pub fn pad_right_stick(&self, i: usize) -> (f32, f32) {
+        self.pads.get(i).map_or((0.0, 0.0), |p| p.right)
+    }
+
+    /// Normalised value of pad `i`'s axis.
+    pub fn pad_n_axis(&self, i: usize, axis: Axis) -> f32 {
+        let Some(p) = self.pads.get(i) else { return 0.0 };
+        match axis {
+            Axis::LeftX => p.left.0,
+            Axis::LeftY => p.left.1,
+            Axis::RightX => p.right.0,
+            Axis::RightY => p.right.1,
+            Axis::TriggerLeft => p.triggers.0,
+            Axis::TriggerRight => p.triggers.1,
+        }
+    }
+
+    pub fn pad_button_down(&self, i: usize, b: Button) -> bool {
+        self.pads.get(i).is_some_and(|p| p.down.contains(&b))
+    }
+
+    pub fn pad_just_pressed(&self, i: usize, b: Button) -> bool {
+        self.pads.get(i).is_some_and(|p| p.pressed.contains(&b))
+    }
+
+    /// Buttons pad `i` pressed this frame.
+    pub fn pad_buttons_just_pressed(&self, i: usize) -> impl Iterator<Item = Button> + '_ {
+        self.pads.get(i).into_iter().flat_map(|p| p.pressed.iter().copied())
     }
 
     /// Every key currently held.

@@ -6,7 +6,10 @@ use dust_engine::camera_rail::{CameraRail, RailKey};
 use dust_engine::follow::{heading_of, FollowTuning, PartyTrail};
 use dust_engine::glam::{Quat, Vec2, Vec3};
 
-use crate::party::{Companion, Kind};
+mod coop;
+pub use coop::{ability_owner, Body, PadInput, LEASH};
+
+use crate::party::{Companion, Kind, Skill};
 use crate::story::Story;
 use crate::regions::REGION_COUNT;
 use crate::world::{World, CAMP};
@@ -28,8 +31,12 @@ pub struct SimInput {
     /// Pressed this frame.
     pub interact: bool,
     pub ability: bool,
-    /// Lantern flare, pressed this frame.
-    pub flare: bool,
+    /// The character's special (flare, beacon, brace, scamper), pressed this frame.
+    pub special: bool,
+    /// Trade places with the next player (or the next companion when playing alone).
+    pub swap: bool,
+    /// Players 2 to 4 in couch co-op; unused when playing alone.
+    pub others: [PadInput; 3],
     /// Camera look this frame, radians (x = yaw, y = pitch).
     pub look: Vec2,
     /// Advance / choose in a conversation (pressed this frame).
@@ -57,6 +64,16 @@ pub enum Event {
     Stillness,
     /// The lantern flares and the watchers recoil.
     Flare,
+    /// Brannoc raises his shield.
+    Brace,
+    /// Wren bolts.
+    Scamper,
+    /// Two characters traded hands.
+    Swapped,
+    /// The dream dealt the party again.
+    Shuffled,
+    /// A new player took up a character.
+    Joined,
     /// A watcher is close and nobody is looking at it.
     Stalked,
     /// The watchers reached the Walker; the dream sets them back.
@@ -81,6 +98,7 @@ pub struct Line {
 }
 
 pub struct Player {
+    pub skill: Skill,
     pub pos: Vec3,
     pub vy: f32,
     pub yaw: f32,
@@ -118,10 +136,15 @@ pub struct Sim {
     pub stills_seen: u32,
     pub still_cooldown: f32,
     pub stalk_cooldown: f32,
-    /// Lantern oil, 0..1; a flare costs half and it slowly refills.
-    pub oil: f32,
+    /// Who plays whom: slot 0 steers the leader's body, the rest steer companions.
+    pub roster: Vec<Kind>,
+    /// Re-deal the characters between players every morning (couch co-op).
+    pub shuffle: bool,
     /// Counts down from 1 after a flare (drives the light and the HUD).
     pub flare_t: f32,
+    pub flare_at: Vec3,
+    pub flare_r: f32,
+    pub deny_cd: f32,
     pub flare_tip: bool,
     /// Watchers creep closer whenever they are not looked at (switch off for movement tests).
     pub watchers_stalk: bool,
@@ -171,7 +194,7 @@ impl Sim {
             phase: Phase::Intro,
             phase_t: 0.0,
             time: 0.0,
-            player: Player { pos: spawn, vy: 0.0, yaw: 0.0, moving: false, stride: 0.0 },
+            player: Player { skill: Skill::default(), pos: spawn, vy: 0.0, yaw: 0.0, moving: false, stride: 0.0 },
             cam_yaw: 0.0,
             cam_pitch: 0.3,
             cam_dist: 12.0,
@@ -185,8 +208,12 @@ impl Sim {
             stills_seen: 0,
             still_cooldown: 12.0,
             stalk_cooldown: 0.0,
-            oil: 1.0,
+            roster: vec![Kind::Walker],
+            shuffle: true,
             flare_t: 0.0,
+            flare_at: Vec3::ZERO,
+            flare_r: 34.0,
+            deny_cd: 0.0,
             flare_tip: false,
             watchers_stalk: true,
             echo: None,
@@ -223,7 +250,7 @@ impl Sim {
         self.phase = Phase::Intro;
         self.phase_t = 0.0;
         self.time = 0.0;
-        self.player = Player { pos: Vec3::new(SPAWN.0, y, SPAWN.1), vy: 0.0, yaw: 0.0, moving: false, stride: 0.0 };
+        self.player = Player { skill: Skill::default(), pos: Vec3::new(SPAWN.0, y, SPAWN.1), vy: 0.0, yaw: 0.0, moving: false, stride: 0.0 };
         self.cam_yaw = 0.0;
         self.cam_pitch = 0.3;
         self.cam_dist = 12.0;
@@ -321,8 +348,12 @@ impl Sim {
     }
 
     pub fn near_fire(&self) -> bool {
+        self.human_positions().into_iter().any(|p| self.near_fire_at(p))
+    }
+
+    pub fn near_fire_at(&self, p: Vec3) -> bool {
         let f = self.fire_pos();
-        Vec2::new(self.player.pos.x - f.x, self.player.pos.z - f.z).length() < 10.0
+        Vec2::new(p.x - f.x, p.z - f.z).length() < 10.0
     }
 
     pub fn fire_pos(&self) -> Vec3 {
@@ -331,13 +362,17 @@ impl Sim {
 
     /// The span (if any) whose ability can be used from where the player stands.
     pub fn span_here(&self) -> Option<usize> {
+        self.span_at(self.player.pos)
+    }
+
+    pub fn span_at(&self, p: Vec3) -> Option<usize> {
         if self.phase != Phase::Play || self.echo.is_some() {
             return None;
         }
         self.world.spans.iter().position(|sp| {
             self.unlocked & sp.bit == 0
-                && Vec2::new(self.player.pos.x - sp.ledge.x, self.player.pos.z - sp.ledge.z).length() < sp.radius
-                && (self.player.pos.y - sp.ledge.y).abs() < 2.5
+                && Vec2::new(p.x - sp.ledge.x, p.z - sp.ledge.z).length() < sp.radius
+                && (p.y - sp.ledge.y).abs() < 2.5
         })
     }
 
@@ -351,9 +386,10 @@ impl Sim {
         !self.gate_open && (x - g.x).abs() < 5.2 && (z - g.z).abs() < 1.2
     }
 
+    /// Everyone playing stands at the gate (the party only moves on together).
     pub fn near_gate(&self) -> bool {
         let g = self.world.gate;
-        self.phase == Phase::Play && Vec2::new(self.player.pos.x - g.x, self.player.pos.z - g.z).length() < 9.0
+        self.phase == Phase::Play && self.human_positions().into_iter().all(|p| Vec2::new(p.x - g.x, p.z - g.z).length() < 9.0)
     }
 
     pub fn build_rail(&mut self) {
@@ -391,7 +427,8 @@ impl Sim {
         self.trail = t;
         self.player.yaw = heading;
         let slots = self.formation_slots();
-        let kinds = [Kind::Wizard, Kind::Brannoc, Kind::Wren, Kind::Hollow];
+        let lead = self.roster.first().copied().unwrap_or(Kind::Walker);
+        let kinds = [Kind::Wizard, Kind::Brannoc, Kind::Wren, Kind::Hollow].map(|k| if k == lead { Kind::Walker } else { k });
         let gaps = [3.2, 3.6, 5.6, 6.4];
         let lateral = [-3.0, 3.2, -4.6, 5.0];
         self.party = kinds
@@ -399,6 +436,7 @@ impl Sim {
             .enumerate()
             .map(|(i, &k)| {
                 let mut c = Companion::new(k, slots[i], gaps[i], lateral[i]);
+                c.human = self.roster.iter().position(|&r| r == k).filter(|&s| s > 0);
                 c.pos.y = self.world.support(c.pos.x, c.pos.z, p.y + 1.0);
                 c.yaw = heading;
                 c
@@ -463,14 +501,18 @@ impl Sim {
         let mut input = *input;
         if !can_move {
             input.mv = Vec2::ZERO;
+            for o in &mut input.others {
+                o.mv = Vec2::ZERO;
+            }
         }
-        self.update_player(&input, dt);
+        self.update_bodies(&input, dt);
         self.update_party(dt);
         self.update_echo(dt);
         self.update_rest(dt, &input);
         self.update_notes(&input);
         self.update_stillness(dt);
-        self.update_flare(dt, &input);
+        self.update_swaps(&input);
+        self.update_skills(dt, &input);
         self.update_watchers(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
@@ -482,59 +524,16 @@ impl Sim {
         }
     }
 
-    fn update_player(&mut self, input: &SimInput, dt: f32) {
-        let f = Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos());
-        let r = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin());
-        let mv = r * input.mv.x + f * input.mv.y;
-        self.player.moving = mv.length_squared() > 1e-4;
-        let lit = self.unlocked;
-        if self.player.moving {
-            let dir = mv.normalize();
-            let speed = if input.run { PLAYER_SPEED * 1.7 } else { PLAYER_SPEED };
-            let step = dir * speed * dt * mv.length().min(1.0);
-            let p = self.player.pos;
-            for cand in [p + step, p + Vec3::new(step.x, 0.0, 0.0), p + Vec3::new(0.0, 0.0, step.z)] {
-                if !self.world.blocked_with(cand.x, cand.z, p.y, lit) && !too_steep(&self.world, p, cand) && !self.gate_shut_at(cand.x, cand.z) {
-                    self.walked += Vec2::new(cand.x - p.x, cand.z - p.z).length();
-                    self.player.pos.x = cand.x;
-                    self.player.pos.z = cand.z;
-                    break;
-                }
-            }
-            if let Some(h) = heading_of(dir) {
-                let mut d = h - self.player.yaw;
-                while d > std::f32::consts::PI {
-                    d -= std::f32::consts::TAU;
-                }
-                while d < -std::f32::consts::PI {
-                    d += std::f32::consts::TAU;
-                }
-                self.player.yaw += d * (dt * 10.0).min(1.0);
-            }
-            let before = self.player.stride;
-            self.player.stride += speed_stride(input.run) * dt;
-            if (before * 0.5 / std::f32::consts::PI).floor() != (self.player.stride * 0.5 / std::f32::consts::PI).floor() {
-                let on_platform = self.player.pos.y - self.world.map.height_at(self.player.pos.x, self.player.pos.z) > 0.3;
-                self.events.push(Event::Footstep { metal: on_platform });
-            }
-        }
-        let ground = self.world.support_with(self.player.pos.x, self.player.pos.z, self.player.pos.y, lit);
-        if self.player.pos.y > ground + 0.02 {
-            self.player.vy -= 24.0 * dt;
-            self.player.pos.y = (self.player.pos.y + self.player.vy * dt).max(ground);
-        } else {
-            self.player.vy = 0.0;
-            self.player.pos.y = ground;
-        }
-        let p = self.player.pos;
-        self.trail.record(p);
-    }
 
     fn update_party(&mut self, dt: f32) {
         let tune = FollowTuning::default();
-        self.idle_for = if self.player.moving { 0.0 } else { self.idle_for + dt };
+        let any_moving = self.player.moving || self.party.iter().any(|c| c.human.is_some() && c.moving);
+        self.idle_for = if any_moving { 0.0 } else { self.idle_for + dt };
         let slots = self.formation_slots();
         for (i, c) in self.party.iter_mut().enumerate() {
+            if c.human.is_some() {
+                continue;
+            }
             let f = (self.idle_for > 0.6).then(|| slots[i]);
             c.update(&self.world, &self.trail, dt, &tune, f);
         }
@@ -561,8 +560,8 @@ impl Sim {
             if self.has_echo(i) {
                 continue;
             }
-            let d = Vec2::new(self.player.pos.x - site.pos.x, self.player.pos.z - site.pos.z).length();
-            if d < site.radius && (self.player.pos.y - site.pos.y).abs() < 6.0 {
+            let hit = self.human_positions().into_iter().any(|p| Vec2::new(p.x - site.pos.x, p.z - site.pos.z).length() < site.radius && (p.y - site.pos.y).abs() < 6.0);
+            if hit {
                 self.echo = Some(EchoPlay { index: i, t: 0.0 });
                 self.events.push(Event::EchoStart(i));
                 break;
@@ -598,62 +597,31 @@ impl Sim {
 
     /// The note within reach, if the player could look closer right now.
     pub fn note_here(&self) -> Option<usize> {
+        self.note_at(self.player.pos)
+    }
+
+    pub fn note_at(&self, p: Vec3) -> Option<usize> {
         if self.phase != Phase::Play || self.rest.is_some() || self.echo.is_some() || self.dialogue.is_some() {
             return None;
         }
-        crate::notes::near(self.region, self.player.pos.x, self.player.pos.z)
+        crate::notes::near(self.region, p.x, p.z)
     }
 
     pub fn note_seen(&self, index: usize) -> bool {
         self.notes_seen & (1u64 << crate::notes::id(index)) != 0
     }
 
-    /// The watchers move only when unseen: look at one and it freezes, look away and it is closer.
-    /// F: the lantern flares. Every watcher near enough is driven back and held for a while.
-    fn update_flare(&mut self, dt: f32, input: &SimInput) {
-        self.flare_t = (self.flare_t - dt * 1.1).max(0.0);
-        self.oil = (self.oil + dt * 0.045).min(1.0);
-        let can = self.phase == Phase::Play && self.dialogue.is_none() && self.echo.is_none() && self.rest.is_none();
-        if input.flare && can && self.oil >= 0.5 {
-            self.oil -= 0.5;
-            self.flare_t = 1.0;
-            self.idle_for = 0.0;
-            let p = self.player.pos;
-            for i in 0..self.world.staring.len() {
-                let (pos, home) = (self.world.staring[i].pos, self.world.staring[i].home);
-                let away = Vec2::new(pos.x - p.x, pos.z - p.z);
-                let d = away.length();
-                if d < 34.0 {
-                    let dir = if d > 0.01 { away / d } else { Vec2::X };
-                    let mut np = pos + Vec3::new(dir.x, 0.0, dir.y) * 18.0;
-                    // Never push one past the point it would take to walk home.
-                    if Vec2::new(np.x - home.x, np.z - home.z).length() > 60.0 {
-                        np = home;
-                    }
-                    np.y = self.world.map.height_at(np.x, np.z);
-                    self.world.staring[i].pos = np;
-                    self.world.staring[i].stun = 9.0;
-                }
-            }
-            self.events.push(Event::Flare);
-        }
-        for s in &mut self.world.staring {
-            s.stun = (s.stun - dt).max(0.0);
-        }
-    }
 
     /// Is any watcher that has appeared within `r` of the Walker?
     pub fn watcher_near(&self, r: f32) -> bool {
-        let p = self.player.pos;
-        self.world.staring.iter().any(|s| s.from_night <= self.night && Vec2::new(p.x - s.pos.x, p.z - s.pos.z).length() < r)
+        self.human_positions().into_iter().any(|p| self.world.staring.iter().any(|s| s.from_night <= self.night && Vec2::new(p.x - s.pos.x, p.z - s.pos.z).length() < r))
     }
 
     fn update_watchers(&mut self, dt: f32) {
         let live = self.watchers_stalk && self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none() && self.echo.is_none();
         self.stalk_cooldown = (self.stalk_cooldown - dt).max(0.0);
-        let p = self.player.pos;
+        let humans = self.human_positions();
         let fwd = Vec2::new(-self.cam_yaw.sin(), -self.cam_yaw.cos());
-        let safe = self.near_fire();
         let night = self.night;
         let mut taken = false;
         let mut stalked = false;
@@ -665,13 +633,16 @@ impl Sim {
             if from > night {
                 continue;
             }
+            // The nearest player is the one it is after.
+            let p = humans.iter().copied().min_by(|a, b| Vec2::new(a.x - pos.x, a.z - pos.z).length().total_cmp(&Vec2::new(b.x - pos.x, b.z - pos.z).length())).unwrap_or(self.player.pos);
+            let safe = self.near_fire_at(p) || self.sheltered(p);
             let to = Vec2::new(p.x - pos.x, p.z - pos.z);
             let d = to.length();
             let dir = to / d.max(0.001);
             // In view: roughly the camera's cone, close enough to see.
             let seen = d < 90.0 && fwd.dot(-dir) > 0.5;
             let mut np = pos;
-            let held = self.world.staring[i].stun > 0.0;
+            let held = self.world.staring[i].stun > 0.0 || self.brace_covers(pos);
             if live && !safe && !held && d < 80.0 && !seen {
                 let speed = 2.2 + 0.35 * night as f32;
                 np.x += dir.x * speed * dt;
@@ -689,7 +660,8 @@ impl Sim {
             }
             np.y = self.world.map.height_at(np.x, np.z);
             self.world.staring[i].pos = np;
-            if live && !safe && !held && d < 2.4 {
+            let caught = humans.iter().any(|h| Vec2::new(h.x - pos.x, h.z - pos.z).length() < 2.4 && !self.near_fire_at(*h) && !self.sheltered(*h));
+            if live && !held && caught {
                 taken = true;
                 self.world.staring[i].pos = home;
             }
@@ -697,7 +669,7 @@ impl Sim {
         if stalked {
             if !self.flare_tip {
                 self.flare_tip = true;
-                self.say("", "Something moves when you look away. Press F: the lantern can flare.", 6.5);
+                self.say("", "Something moves when you look away. Your special move can hold it off.", 6.5);
             }
             self.stalk_cooldown = 3.5;
             self.events.push(Event::Stalked);
@@ -729,19 +701,26 @@ impl Sim {
     }
 
     fn update_notes(&mut self, input: &SimInput) {
-        if !input.interact {
-            return;
-        }
-        if let Some(i) = self.note_here() {
-            let n = &crate::notes::NOTES[i];
-            self.notes_seen |= 1u64 << crate::notes::id(i);
-            self.say(n.title, n.text, 10.0);
-            self.events.push(Event::Blip);
+        for slot in 0..self.roster.len() {
+            if !input.slot(slot).interact {
+                continue;
+            }
+            if let Some(i) = self.note_at(self.pos_of(slot)) {
+                let n = &crate::notes::NOTES[i];
+                self.notes_seen |= 1u64 << crate::notes::id(i);
+                self.say(n.title, n.text, 10.0);
+                self.events.push(Event::Blip);
+                break;
+            }
         }
     }
 
     fn update_rest(&mut self, dt: f32, input: &SimInput) {
-        if self.rest.is_none() && input.interact && self.near_fire() && self.note_here().is_none() && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
+        let wants_rest = (0..self.roster.len()).any(|s| {
+            let p = self.pos_of(s);
+            input.slot(s).interact && self.near_fire_at(p) && self.note_at(p).is_none()
+        });
+        if self.rest.is_none() && wants_rest && self.phase == Phase::Play && self.echo.is_none() && self.dialogue.is_none() {
             self.rest = Some(0.0);
         }
         if let Some(t) = self.rest {
@@ -749,6 +728,9 @@ impl Sim {
             if t < 2.0 && nt >= 2.0 {
                 self.night += 1;
                 self.events.push(Event::NightPassed(self.night));
+                if self.roster.len() > 1 && self.shuffle {
+                    self.shuffle_roles();
+                }
                 let n = self.story.dreams.len().max(1);
                 if let Some(d) = self.story.dreams.get((self.night as usize - 1) % n).cloned() {
                     self.say("", d, 4.0);
@@ -773,7 +755,20 @@ impl Sim {
     }
 
     fn update_ability(&mut self, dt: f32, input: &SimInput) {
-        if let (true, Some(k), true) = (input.ability, self.span_here(), self.dialogue.is_none()) {
+        self.deny_cd = (self.deny_cd - dt).max(0.0);
+        for slot in 0..self.roster.len() {
+            if !(input.slot(slot).ability && self.dialogue.is_none()) {
+                continue;
+            }
+            let Some(k) = self.span_at(self.pos_of(slot)) else { continue };
+            if !self.can_lend(slot, k) {
+                if self.deny_cd <= 0.0 {
+                    self.deny_cd = 3.0;
+                    let owner = coop::ability_owner(self.world.spans[k].who);
+                    self.say("", format!("{} has to do this one.", owner.name()), 3.0);
+                }
+                continue;
+            }
             let sp = &self.world.spans[k];
             self.unlocked |= sp.bit;
             let who = sp.who;
@@ -781,6 +776,7 @@ impl Sim {
             let name = self.story.companions.get(who).map(|c| c.name.clone()).unwrap_or_default();
             let line = self.story.ability_line(self.region);
             self.say(name, line, 5.0);
+            break;
         }
         let on = self.world.spans.iter().any(|sp| self.unlocked & sp.bit != 0);
         let target = if on { 1.0 } else { 0.0 };
@@ -800,7 +796,8 @@ impl Sim {
     fn update_fall(&mut self, dt: f32) {
         self.fall_t = (self.fall_t - dt).max(0.0);
         let p = self.player.pos;
-        if p.y < self.world.fall_y {
+        let fallen = self.human_positions().into_iter().any(|q| q.y < self.world.fall_y);
+        if fallen {
             self.player.pos = self.last_safe;
             self.player.vy = 0.0;
             self.fall_t = 1.2;
@@ -961,7 +958,7 @@ impl Sim {
     }
 }
 
-fn speed_stride(run: bool) -> f32 {
+pub(crate) fn speed_stride(run: bool) -> f32 {
     if run {
         13.0
     } else {

@@ -141,6 +141,142 @@ pub struct Prompt {
     pub label: String,
 }
 
+/// A player's badge hanging over their character.
+pub struct Marker {
+    pub at: Vec2,
+    pub label: String,
+    pub color: [f32; 3],
+    /// Dim the badge (a character nobody has locked in yet).
+    pub dim: bool,
+}
+
+/// One player's special move gauge.
+pub struct SkillView {
+    pub player: usize,
+    pub who: &'static str,
+    pub name: &'static str,
+    pub ready: f32,
+    pub active: bool,
+    pub color: [f32; 3],
+}
+
+fn rgb(c: [f32; 3]) -> Color32 {
+    Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8)
+}
+
+fn badge(p: &Painter, u: f32, at: Pos2, label: &str, color: Color32, dim: bool) {
+    let w = (label.chars().count() as f32 * 9.0 + 18.0) * u;
+    let r = Rect::from_center_size(at, egui::vec2(w, 20.0 * u));
+    let k = if dim { 0.55 } else { 1.0 };
+    p.rect_filled(r, 10.0 * u, a(Color32::BLACK, 0.62 * k));
+    p.rect_stroke(r, 10.0 * u, Stroke::new(1.2f32, a(color, k)));
+    tracked(p, r.center(), Align2::CENTER_CENTER, label, FontId::new(10.0 * u, medium()), a(color, k), 1.6 * u);
+    // A little pointer down to the head.
+    let tip = Pos2::new(at.x, r.bottom() + 6.0 * u);
+    p.add(egui::Shape::convex_polygon(vec![Pos2::new(at.x - 4.0 * u, r.bottom() - 0.5), Pos2::new(at.x + 4.0 * u, r.bottom() - 0.5), tip], a(color, k), Stroke::NONE));
+}
+
+pub struct LobbyCard {
+    pub name: &'static str,
+    pub role: &'static str,
+    pub special: &'static str,
+    pub special_text: &'static str,
+    pub color: [f32; 3],
+    /// Players on this character: (slot, locked in).
+    pub owners: Vec<(usize, bool)>,
+}
+
+pub struct LobbyView {
+    pub cards: Vec<LobbyCard>,
+    pub shuffle: bool,
+    pub joined: usize,
+    pub all_locked: bool,
+    pub markers: Vec<Marker>,
+}
+
+/// "Gather the party": four character cards, who has joined, and the dream-shuffle switch.
+pub fn draw_lobby(p: &Painter, m: &Metrics, v: &LobbyView, anim: f32, time: f32) {
+    let u = m.u;
+    let mg = m.margin();
+    let mut mesh = epaint::Mesh::default();
+    let (top, bot) = (a(Color32::BLACK, 0.7 * anim), a(Color32::BLACK, 0.0));
+    mesh.colored_vertex(Pos2::new(0.0, 0.0), top);
+    mesh.colored_vertex(Pos2::new(m.w, 0.0), top);
+    mesh.colored_vertex(Pos2::new(m.w, m.h * 0.34), bot);
+    mesh.colored_vertex(Pos2::new(0.0, m.h * 0.34), bot);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
+    letterbox(p, m, 1.0);
+    tracked(p, Pos2::new(mg, 70.0 * u), Align2::LEFT_CENTER, "FRIENDS  ·  ONE  DREAM", FontId::new(10.5 * u, medium()), a(EMBER, anim), 5.0 * u);
+    shadowed(p, Pos2::new(mg, 112.0 * u), Align2::LEFT_CENTER, "Gather the party", FontId::new(40.0 * u, display()), a(Color32::from_rgb(232, 238, 252), anim), 3.0 * u, 2.0);
+    let font = FontId::new(13.0 * u, FontFamily::Proportional);
+    let blurb = "Up to four players, one character each. Everyone's special move matters, and every morning the dream deals the party again, so you will all walk in each other's boots.";
+    for (i, row) in wrap(p, blurb, &font, 560.0 * u).iter().enumerate() {
+        tracked(p, Pos2::new(mg, 150.0 * u + i as f32 * 20.0 * u), Align2::LEFT_CENTER, row, font.clone(), a(DIM, anim), 0.2 * u);
+    }
+    // Dream shuffle switch, top right.
+    let sw = if v.shuffle { "ON" } else { "OFF" };
+    tracked(p, Pos2::new(m.w - mg, 70.0 * u), Align2::RIGHT_CENTER, &format!("DREAM SHUFFLE   {sw}"), FontId::new(10.5 * u, medium()), a(if v.shuffle { EMBER } else { DIM }, anim), 3.0 * u);
+    tracked(p, Pos2::new(m.w - mg, 90.0 * u), Align2::RIGHT_CENTER, hint("TAB  TOGGLE", "Y  TOGGLE"), FontId::new(9.5 * u, medium()), a(FAINT.gamma_multiply(1.6), anim), 2.4 * u);
+
+    for mk in &v.markers {
+        badge(p, u, Pos2::new(mk.at.x, mk.at.y), &mk.label, rgb(mk.color), mk.dim);
+    }
+
+    // The four cards.
+    let n = v.cards.len().max(1) as f32;
+    let gap = 14.0 * u;
+    let cw = ((m.w - mg * 2.0 - gap * (n - 1.0)) / n).min(300.0 * u);
+    let ch = 200.0 * u;
+    let total = cw * n + gap * (n - 1.0);
+    let x0 = (m.w - total) * 0.5;
+    let y0 = m.h - 98.0 * u - ch;
+    for (i, c) in v.cards.iter().enumerate() {
+        let r = Rect::from_min_size(Pos2::new(x0 + i as f32 * (cw + gap), y0), egui::vec2(cw, ch));
+        let col = rgb(c.color);
+        let owned = !c.owners.is_empty();
+        p.rect_filled(r, 4.0 * u, a(INK, 0.82 * anim));
+        p.rect_stroke(r, 4.0 * u, Stroke::new(if owned { 1.6f32 } else { 1.0f32 }, a(if owned { col } else { FAINT }, anim)));
+        p.rect_filled(Rect::from_min_size(r.min, egui::vec2(3.0 * u, ch)), 0.0, a(col, if owned { 1.0 } else { 0.45 } * anim));
+        let ix = r.left() + 18.0 * u;
+        tracked(p, Pos2::new(ix, r.top() + 22.0 * u), Align2::LEFT_CENTER, &c.name.to_uppercase(), FontId::new(12.0 * u, medium()), a(col, anim), 3.0 * u);
+        let rf = FontId::new(11.5 * u, FontFamily::Proportional);
+        for (k, row) in wrap(p, c.role, &rf, cw - 34.0 * u).iter().take(3).enumerate() {
+            tracked(p, Pos2::new(ix, r.top() + 46.0 * u + k as f32 * 16.0 * u), Align2::LEFT_CENTER, row, rf.clone(), a(SILVER, 0.9 * anim), 0.1 * u);
+        }
+        p.line_segment([Pos2::new(ix, r.top() + 98.0 * u), Pos2::new(r.right() - 16.0 * u, r.top() + 98.0 * u)], Stroke::new(1.0f32, a(FAINT, anim)));
+        tracked(p, Pos2::new(ix, r.top() + 112.0 * u), Align2::LEFT_CENTER, &c.special.to_uppercase(), FontId::new(10.0 * u, medium()), a(EMBER, anim), 2.6 * u);
+        for (k, row) in wrap(p, c.special_text, &rf, cw - 34.0 * u).iter().take(2).enumerate() {
+            tracked(p, Pos2::new(ix, r.top() + 130.0 * u + k as f32 * 15.0 * u), Align2::LEFT_CENTER, row, FontId::new(10.5 * u, FontFamily::Proportional), a(DIM, anim), 0.1 * u);
+        }
+        // Who has it.
+        let by = r.bottom() - 20.0 * u;
+        if c.owners.is_empty() {
+            tracked(p, Pos2::new(ix, by), Align2::LEFT_CENTER, "FOLLOWS  ·  NOBODY  YET", FontId::new(9.0 * u, medium()), a(FAINT.gamma_multiply(1.6), anim), 2.2 * u);
+        }
+        for (k, (slot, locked)) in c.owners.iter().enumerate() {
+            let label = format!("P{}{}", slot + 1, if *locked { "  READY" } else { "" });
+            badge(p, u, Pos2::new(ix + 36.0 * u + k as f32 * 96.0 * u, by - 2.0 * u), &label, col, !*locked);
+        }
+    }
+    // Footer: what to press.
+    let line = if v.joined == 0 {
+        hint("ENTER  JOIN        ESC  BACK", "PRESS  A  ON  A  CONTROLLER  TO  JOIN        B  BACK")
+    } else if v.all_locked {
+        hint("ENTER  BEGIN        ESC  UNREADY", "A  OR  START  BEGIN        B  UNREADY")
+    } else {
+        hint("A  D  CHOOSE        ENTER  READY        ESC  LEAVE", "D-PAD  CHOOSE        A  READY        B  LEAVE")
+    };
+    if v.all_locked {
+        let pulse = 0.65 + 0.35 * (time * 3.0).sin();
+        tracked(p, Pos2::new(m.w * 0.5, y0 - 26.0 * u), Align2::CENTER_CENTER, "THE  PARTY  IS  READY", FontId::new(13.0 * u, medium()), a(EMBER, pulse * anim), 5.0 * u);
+    } else if v.joined > 0 {
+        tracked(p, Pos2::new(m.w * 0.5, y0 - 26.0 * u), Align2::CENTER_CENTER, &format!("{} OF 4 PLAYERS  ·  ANOTHER  CONTROLLER  CAN  JOIN", v.joined), FontId::new(10.5 * u, medium()), a(DIM, anim), 3.0 * u);
+    }
+    tracked(p, Pos2::new(m.w * 0.5, m.h - 52.0 * u), Align2::CENTER_BOTTOM, line, FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.7), 2.8 * u);
+}
+
 /// One conversation moment, drawn as a lower-third over the frozen world.
 pub struct DialogueModel {
     pub speaker: String,
@@ -166,8 +302,14 @@ pub struct HudModel {
     pub fade: f32,
     pub center_text: Option<String>,
     pub controls_hint: f32,
-    /// Lantern oil (0..1) and the flare flash, shown while either matters.
-    pub oil: Option<(f32, f32)>,
+    /// The flare flash, 0..1.
+    pub flash: f32,
+    /// Special-move gauges (one in solo play when it matters, one per player in co-op).
+    pub skills: Vec<SkillView>,
+    /// Player badges over each character (co-op only).
+    pub markers: Vec<Marker>,
+    /// Other players' prompts (co-op).
+    pub extra_prompts: Vec<Prompt>,
     pub show_hud: bool,
     pub dialogue: Option<DialogueModel>,
 }
@@ -300,23 +442,38 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
     }
     // First-minute controls hint.
     if h.controls_hint > 0.01 {
-        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, hint("WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      F  FLARE      ESC  PAUSE", "L STICK  MOVE      R STICK  LOOK      RT  RUN      RB  FLARE      Y  JOURNAL      BACK  MAP      START  PAUSE"), FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, hint("WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      F  SPECIAL      TAB  SWAP      ESC  PAUSE", "L STICK  MOVE      R STICK  LOOK      RT  RUN      RB  SPECIAL      Y  SWAP      D-PAD UP  JOURNAL      BACK  MAP      START  PAUSE"), FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
     }
-    if let Some((oil, flash)) = h.oil {
-        // A slim lantern gauge, bottom right: two halves, one per flare.
-        let w = 74.0 * u;
+    if h.show_hud && !h.skills.is_empty() {
+        // Special-move gauges, bottom right: a slim bar per player.
+        let w = 96.0 * u;
         let x1 = m.w - mg;
-        let y = m.h - 34.0 * u;
-        tracked(p, Pos2::new(x1, y - 10.0 * u), Align2::RIGHT_BOTTOM, hint("F  LANTERN", "RB  LANTERN"), FontId::new(9.5 * u, medium()), a(DIM, 0.9), 2.2 * u);
-        for k in 0..2 {
-            let r = Rect::from_min_size(Pos2::new(x1 - w + k as f32 * (w * 0.5 + 2.0 * u), y), egui::vec2(w * 0.5 - 2.0 * u, 3.0 * u));
+        let mut y = m.h - 34.0 * u;
+        for sv in h.skills.iter().rev() {
+            let col = rgb(sv.color);
+            let r = Rect::from_min_size(Pos2::new(x1 - w, y), egui::vec2(w, 3.0 * u));
             p.rect_filled(r, 1.0, a(Color32::BLACK, 0.5));
-            let fill = ((oil - k as f32 * 0.5) / 0.5).clamp(0.0, 1.0);
-            let fr = Rect::from_min_size(r.min, egui::vec2(r.width() * fill, r.height()));
-            p.rect_filled(fr, 1.0, a(EMBER, 0.9));
+            let fill = if sv.active { 1.0 } else { sv.ready };
+            p.rect_filled(Rect::from_min_size(r.min, egui::vec2(w * fill, r.height())), 1.0, a(if sv.ready >= 1.0 || sv.active { col } else { DIM }, 0.95));
+            let label = if h.markers.is_empty() { format!("{}  {}", hint("F", "RB"), sv.name.to_uppercase()) } else { format!("P{}  {}", sv.player + 1, sv.name.to_uppercase()) };
+            tracked(p, Pos2::new(x1, y - 9.0 * u), Align2::RIGHT_BOTTOM, &label, FontId::new(9.5 * u, medium()), a(if sv.ready >= 1.0 || sv.active { col } else { DIM }, 0.95), 2.2 * u);
+            y -= 30.0 * u;
         }
-        if flash > 0.01 {
-            p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::from_rgb(255, 232, 190), flash * flash * 0.16));
+    }
+    if h.flash > 0.01 {
+        p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::from_rgb(255, 232, 190), h.flash * h.flash * 0.16));
+    }
+    if h.show_hud {
+        for mk in &h.markers {
+            badge(p, u, Pos2::new(mk.at.x, mk.at.y), &mk.label, rgb(mk.color), mk.dim);
+        }
+        for pr in &h.extra_prompts {
+            let at = pr.at.map(|v| Pos2::new(v.x, v.y)).unwrap_or(Pos2::new(m.w * 0.5, m.h * 0.62));
+            let key = Rect::from_center_size(Pos2::new(at.x - 4.0 * u - 40.0 * u, at.y), egui::vec2(26.0 * u, 26.0 * u));
+            tracked(p, Pos2::new(key.right() + 12.0 * u, at.y), Align2::LEFT_CENTER, &pr.label.to_uppercase(), FontId::new(11.5 * u, medium()), SILVER, 2.4 * u);
+            p.rect_filled(key, 3.0 * u, a(Color32::BLACK, 0.45));
+            p.rect_stroke(key, 3.0 * u, Stroke::new(1.0f32, EMBER));
+            tracked(p, key.center(), Align2::CENTER_CENTER, pr.key, FontId::new(12.5 * u, medium()), EMBER, 0.0);
         }
     }
     if let Some(d) = &h.dialogue {
@@ -350,6 +507,8 @@ pub enum Action {
     None,
     Continue,
     NewGame,
+    /// Open the couch co-op lobby.
+    Party,
     Resume,
     OpenSettings,
     OpenMap,
@@ -446,15 +605,16 @@ pub fn draw_title(p: &Painter, m: &Metrics, st: &mut MenuState, story_title: &st
     p.line_segment([Pos2::new(mg, y + 84.0 * u), Pos2::new(mg + title.width().min(520.0 * u), y + 84.0 * u)], Stroke::new(1.0f32, a(FAINT, anim)));
     tracked(p, Pos2::new(mg, y + 106.0 * u), Align2::LEFT_CENTER, &tagline.to_uppercase(), FontId::new(10.5 * u, medium()), a(DIM, anim), 2.6 * u);
 
-    let items = [("Continue", can_continue), ("Begin", true), ("Settings", true), ("Quit", true)];
+    let items = [("Continue", can_continue), ("Begin", true), ("Party play", true), ("Settings", true), ("Quit", true)];
     let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.60), &items, inp);
     tracked(p, Pos2::new(mg, m.h - 26.0 * u - m.h * 0.09), Align2::LEFT_BOTTOM, "THE RIVERBLADE  ·  DEMO", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     tracked(p, Pos2::new(m.w - mg, m.h - 26.0 * u - m.h * 0.09), Align2::RIGHT_BOTTOM, hint("↑ ↓  SELECT      ENTER  CONFIRM", "D-PAD  SELECT      A  CONFIRM"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     match pick {
         Some(0) => Action::Continue,
         Some(1) => Action::NewGame,
-        Some(2) => Action::OpenSettings,
-        Some(3) => Action::Quit,
+        Some(2) => Action::Party,
+        Some(3) => Action::OpenSettings,
+        Some(4) => Action::Quit,
         _ => Action::None,
     }
 }

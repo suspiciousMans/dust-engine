@@ -355,7 +355,6 @@ impl Tour {
                 for (i, w) in g.sim.world.staring.iter_mut().enumerate() {
                     if i == 0 { w.pos = spot; w.home = spot; w.from_night = 0; } else { w.from_night = 99; }
                 }
-                g.sim.oil = 0.5;
                 g.sim.flare_t = 1.0;
             } },
             Shot { name: "69_pad_prompt", settle: 30, setup: |g| {
@@ -372,6 +371,27 @@ impl Tour {
                 place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
                 g.sim.phase_t = 19.0;
                 g.pad_active = true;
+            } },
+            Shot { name: "72_lobby", settle: 40, setup: |g| {
+                g.stage_lobby();
+                g.pad_active = true;
+                g.lobby.slots = vec![
+                    crate::lobby::Slot { src: crate::lobby::Src::Pad(1), pick: 0, locked: true },
+                    crate::lobby::Slot { src: crate::lobby::Src::Pad(2), pick: 1, locked: true },
+                    crate::lobby::Slot { src: crate::lobby::Src::Pad(3), pick: 2, locked: false },
+                ];
+            } },
+            Shot { name: "73_party_play", settle: 30, setup: |g| {
+                use crate::party::Kind;
+                use crate::lobby::Src;
+                g.sim.configure(&[Kind::Walker, Kind::Wizard, Kind::Brannoc, Kind::Wren]);
+                g.party_mode = true;
+                g.sources = vec![Src::Pad(1), Src::Pad(2), Src::Pad(3), Src::Pad(4)];
+                place(g, (3.0, 12.0), 0.1, 0.18, 9.0, 1);
+                g.pad_active = true;
+                if let Some(c) = g.sim.party.iter_mut().find(|c| c.kind == Kind::Brannoc) {
+                    c.skill.active = 4.0;
+                }
             } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);

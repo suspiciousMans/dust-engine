@@ -9,6 +9,9 @@
 
 - moonlit_war is a full game: five regions, sculpted models, lived-in dressing and lighting, found objects and journal, stalking watchers with a lantern flare, richer echo scenes, 50 tests.
 
+- `Input` tracks every connected controller: the old accessors merge all pads, new `pad_count`/`pad_id`/`pad_index`/`pad_left_stick`/`pad_right_stick`/`pad_n_axis`/`pad_button_down`/`pad_just_pressed`/`pad_buttons_just_pressed` address one pad (couch co-op).
+- moonlit_war: couch co-op party mode (up to 4 players, lobby, per-character special moves, swap, dream shuffle, drop-in/out) and full controller support.
+
 ## v0.1.0-dust
 - Renamed Jame Engine → Dust Engine. Crate `engine` is now `dust_engine` (`use dust_engine::...`; Cargo: `dust_engine = { path = ".../engine" }`).
 - Env var renamed: `JAME_TUNABLES` → `DUST_TUNABLES`.
