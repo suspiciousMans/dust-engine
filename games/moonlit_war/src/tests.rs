@@ -361,3 +361,37 @@ fn steep_hillsides_cannot_be_climbed() {
     let gained = s.player.pos.y - y0;
     assert!(gained < 2.5, "walked straight up a slope of {best:.1}: gained {gained:.1}");
 }
+
+#[test]
+fn footsteps_follow_the_stride_and_change_on_steel() {
+    let mut s = play_sim();
+    place(&mut s, -6.0, 22.0);
+    s.cam_yaw = 0.0;
+    let (mut soft, mut metal) = (0, 0);
+    for _ in 0..(3.0 / DT) as usize {
+        s.step(&SimInput { mv: Vec2::Y, ..Default::default() }, DT);
+        for e in s.events.drain(..) {
+            if let Event::Footstep { metal: false } = e {
+                soft += 1;
+            }
+        }
+    }
+    assert!((4..=8).contains(&soft), "{soft} soft steps in 3 s");
+    // Up on the blade the same stride rings.
+    let a = SWORD;
+    place(&mut s, a.x + 80.0, a.z);
+    s.cam_yaw = -std::f32::consts::FRAC_PI_2;
+    for _ in 0..(3.0 / DT) as usize {
+        s.step(&SimInput { mv: Vec2::Y, ..Default::default() }, DT);
+        for e in s.events.drain(..) {
+            if let Event::Footstep { metal: true } = e {
+                metal += 1;
+            }
+        }
+    }
+    assert!(metal >= 4, "{metal} steel steps");
+    // Standing still is silent.
+    s.events.clear();
+    run(&mut s, SimInput::default(), 2.0);
+    assert!(!s.events.iter().any(|e| matches!(e, Event::Footstep { .. })));
+}

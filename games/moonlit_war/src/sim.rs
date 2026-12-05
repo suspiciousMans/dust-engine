@@ -37,7 +37,7 @@ pub enum Event {
     NightPassed(u32),
     PathLit,
     EndingStart,
-    Footstep,
+    Footstep { metal: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -377,7 +377,8 @@ impl Sim {
             let before = self.player.stride;
             self.player.stride += speed_stride(input.run) * dt;
             if (before * 0.5 / std::f32::consts::PI).floor() != (self.player.stride * 0.5 / std::f32::consts::PI).floor() {
-                self.events.push(Event::Footstep);
+                let on_platform = self.player.pos.y - self.world.map.height_at(self.player.pos.x, self.player.pos.z) > 0.3;
+                self.events.push(Event::Footstep { metal: on_platform });
             }
         }
         let ground = self.world.support_with(self.player.pos.x, self.player.pos.z, self.player.pos.y, lit);
