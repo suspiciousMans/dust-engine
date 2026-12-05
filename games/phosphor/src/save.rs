@@ -18,6 +18,12 @@ pub struct Save {
     /// Mail and documents from earlier nights (thread key, reply sent).
     #[serde(default)]
     pub inbox: Vec<(String, Option<usize>)>,
+    /// Endings reached on any playthrough; survives a new shift.
+    #[serde(default)]
+    pub endings_seen: BTreeSet<String>,
+    /// Times the cat has been scratched behind the ears.
+    #[serde(default)]
+    pub pets: u32,
 }
 
 impl Save {

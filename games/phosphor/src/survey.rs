@@ -124,8 +124,11 @@ impl Survey {
             }
             if let Some(m) = input.mouse {
                 if input.click {
-                    if let Some(i) = (0..self.entries.len()).find(|i| side_row(*i).contains(m)) {
-                        self.sel = i;
+                    let off = self.list_offset();
+                    if let Some(i) = (0..VISIBLE.min(self.entries.len() - off))
+                        .find(|i| side_row(*i).contains(m))
+                    {
+                        self.sel = i + off;
                         self.lock = 0.0;
                     }
                 }
@@ -292,8 +295,9 @@ impl Survey {
         // Source list.
         let side = kit::panel(c, SIDE, "SOURCES", false);
         let _ = side;
-        for (i, e) in self.entries.iter().enumerate().take(9) {
-            let r = side_row(i);
+        let off = self.list_offset();
+        for (i, e) in self.entries.iter().enumerate().skip(off).take(VISIBLE) {
+            let r = side_row(i - off);
             let Some(t) = story.targets.get(&e.key) else {
                 continue;
             };
@@ -302,20 +306,74 @@ impl Survey {
                 r,
                 i == self.sel,
                 &t.label,
-                if e.done { "OK" } else { "--" },
+                if e.done { "*" } else { "-" },
             );
         }
+        if self.entries.len() > VISIBLE {
+            // A thin scroll thumb on the list's right edge.
+            let (y0, y1) = (side_row(0).y, side_row(VISIBLE - 1).bottom());
+            let span = (y1 - y0) as f32;
+            let n = self.entries.len() as f32;
+            let top = y0 + (span * off as f32 / n) as i32;
+            let len = (span * VISIBLE as f32 / n) as i32;
+            c.vline(SIDE.right() - 2, top, top + len, MID);
+        }
+        // The Choir's key: one cell per note, lit once its source is sampled.
+        let ky = SIDE.bottom() - 25;
+        c.hline(SIDE.x + 4, SIDE.right() - 5, ky - 3, DIM);
+        let notes = self.notes_found(story);
+        let found = notes.iter().filter(|n| **n).count();
+        c.text(SIDE.x + 6, ky, "KEY", if found > 0 { MID } else { DIM });
+        c.text_right(
+            SIDE.right() - 6,
+            ky,
+            &format!("{found}/7"),
+            if found == 7 { BRIGHT } else { MID },
+        );
+        for (i, lit) in notes.iter().enumerate() {
+            let x = SIDE.x + 6 + i as i32 * 13;
+            let y = ky + 10;
+            if *lit {
+                let pulse = (time * 2.0 + i as f32 * 0.5).sin() > 0.6 && found < 7;
+                c.fill_rect(x, y, 10, 6, if pulse { MID } else { BRIGHT });
+            } else {
+                c.rect(x, y, 10, 6, DIM);
+            }
+        }
         if let Some(t) = self.current(story) {
-            if !t.hint.is_empty() {
-                let y0 = SIDE.bottom() - 4 - 8 * 4;
-                c.hline(SIDE.x + 4, SIDE.right() - 5, y0 - 3, DIM);
-                for (i, l) in kit::wrap(&t.hint, 16).iter().take(4).enumerate() {
-                    c.text(SIDE.x + 4, y0 + i as i32 * 8, l, DIM);
+            if !t.hint.is_empty() && !self.entries.get(self.sel).is_some_and(|e| e.done) {
+                for (i, l) in kit::wrap(&t.hint, 31).iter().take(2).enumerate() {
+                    c.text(inner.x + 1, inner.y + 1 + i as i32 * 8, l, DIM);
                 }
             }
         }
     }
+
+    /// First row shown, so the selection stays visible.
+    fn list_offset(&self) -> usize {
+        let n = self.entries.len();
+        if n <= VISIBLE {
+            0
+        } else {
+            self.sel.saturating_sub(VISIBLE - 1).min(n - VISIBLE)
+        }
+    }
+
+    /// Which of the seven notes have been sampled.
+    pub fn notes_found(&self, story: &Story) -> [bool; 7] {
+        let mut out = [false; 7];
+        for e in self.entries.iter().filter(|e| e.done) {
+            if let Some(n) = story.targets.get(&e.key).and_then(|t| t.note) {
+                if (1..=7).contains(&n) {
+                    out[n as usize - 1] = true;
+                }
+            }
+        }
+        out
+    }
 }
+
+const VISIBLE: usize = 8;
 
 fn side_row(i: usize) -> Rect {
     Rect::new(SIDE.x + 4, SIDE.y + 5 + i as i32 * 11, SIDE.w - 8, 10)

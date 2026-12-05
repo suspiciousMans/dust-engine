@@ -37,13 +37,13 @@ pub const UPGRADES: [Upgrade; 4] = [
         id: "autoplot",
         name: "AUTOPLOT",
         cost: 120,
-        blurb: "[P] PLOTS A LANE AROUND KNOWN ROCK",
+        blurb: "[P] PLOTS AROUND KNOWN ROCK",
     },
     Upgrade {
         id: "dish",
         name: "RELAY DISH",
         cost: 70,
-        blurb: "SURVEY FINDS PAY 25% MORE",
+        blurb: "DISH FINDS PAY 25% MORE",
     },
 ];
 
@@ -64,6 +64,8 @@ pub struct Report {
     wrote: Option<usize>,
     ships_home: u32,
     ships_lost: u32,
+    endings_seen: BTreeSet<String>,
+    pets: u32,
     pub time: f32,
 }
 
@@ -84,6 +86,8 @@ impl Report {
             wrote: None,
             ships_home: save.ships_home + result.home,
             ships_lost: save.ships_lost + result.lost,
+            endings_seen: save.endings_seen.clone(),
+            pets: save.pets + result.pets,
             upkeep,
             result,
             time: 0.0,
@@ -174,7 +178,15 @@ impl Report {
             ships_home: self.ships_home,
             ships_lost: self.ships_lost,
             inbox: self.result.inbox.clone(),
+            endings_seen: self.endings_seen.clone(),
+            pets: self.pets,
         }
+    }
+
+    /// Ledger figures roll up one after another as the report opens.
+    fn roll(&self, v: u32, slot: usize) -> u32 {
+        let t = ((self.time - 0.15 - slot as f32 * 0.25) / 0.45).clamp(0.0, 1.0);
+        (v as f32 * t).round() as u32
     }
 
     pub fn last_night(&self, story: &Story) -> bool {
@@ -205,8 +217,8 @@ impl Report {
         let mut y = inner.y + 2;
         let r = &self.result;
         for (label, value, hot) in [
-            ("SHIPS HOME", r.home.to_string(), r.home > 0),
-            ("SHIPS LOST", r.lost.to_string(), r.lost > 0),
+            ("SHIPS HOME", self.roll(r.home, 0).to_string(), r.home > 0),
+            ("SHIPS LOST", self.roll(r.lost, 1).to_string(), r.lost > 0),
         ] {
             kit::kv(
                 c,
@@ -227,7 +239,7 @@ impl Report {
             y,
             inner.w,
             "TOLLS",
-            &format!("+{}", kit::credits(r.tolls)),
+            &format!("+{}", kit::credits(self.roll(r.tolls, 2))),
             BRIGHT,
         );
         y += 10;
@@ -238,7 +250,7 @@ impl Report {
                 y,
                 inner.w,
                 "OTHER",
-                &format!("+{}", kit::credits(r.earned_other)),
+                &format!("+{}", kit::credits(self.roll(r.earned_other, 3))),
                 BRIGHT,
             );
             y += 10;
@@ -249,7 +261,7 @@ impl Report {
             y,
             inner.w,
             "UPKEEP",
-            &format!("-{}", self.upkeep),
+            &format!("-{}", self.roll(self.upkeep, 4)),
             MID,
         );
         y += 12;
@@ -260,7 +272,7 @@ impl Report {
             y,
             inner.w,
             "BALANCE",
-            &kit::credits(self.credits),
+            &kit::credits(self.roll(self.credits, 5)),
             BRIGHT,
         );
         y += 16;
@@ -269,6 +281,39 @@ impl Report {
             c.text(inner.x, y, "LOG ENTRY", DIM);
             for (k, line) in kit::wrap(&ch.label, 22).iter().enumerate() {
                 c.text(inner.x, y + 9 + k as i32 * 8, line, MID);
+            }
+        }
+        // The Choir's key so far: the long goal, one cell per tone.
+        let found: Vec<bool> = (1..=7)
+            .map(|n| self.flags.contains(&format!("note_{n}")))
+            .collect();
+        if found.iter().any(|f| *f) {
+            let ky = inner.bottom() - 8;
+            c.text(inner.x, ky, "KEY", MID);
+            for (i, lit) in found.iter().enumerate() {
+                let x = inner.x + 24 + i as i32 * 11;
+                if *lit {
+                    c.fill_rect(x, ky, 8, 7, BRIGHT);
+                } else {
+                    c.rect(x, ky, 8, 7, DIM);
+                }
+            }
+            let n = found.iter().filter(|f| **f).count();
+            c.text_right(
+                inner.right(),
+                ky,
+                &format!("{n}/7"),
+                if n == 7 { BRIGHT } else { MID },
+            );
+        }
+
+        // Tomorrow: an open question to sleep on.
+        let teaser = &story.night(r.night).teaser;
+        if !teaser.is_empty() && self.time > 1.6 {
+            let lines = kit::wrap(teaser, 42);
+            c.text(6, 171, "TOMORROW", MID);
+            for (k, l) in lines.iter().take(2).enumerate() {
+                c.text(60, 171 + k as i32 * 8, l, DIM);
             }
         }
 
@@ -379,6 +424,7 @@ mod tests {
             credits_end: credits,
             flags: Default::default(),
             inbox: Vec::new(),
+            pets: 0,
         }
     }
 

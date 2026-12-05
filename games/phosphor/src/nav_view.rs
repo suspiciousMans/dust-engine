@@ -43,8 +43,92 @@ fn ring(c: &mut PixelCanvas, center: Vec2, r: f32, every: i32, col: Color) {
     }
 }
 
+/// Places map labels so they never sit on each other, on the station or
+/// off the plot: tries right of the mark, then left, then above and below.
+struct Labels {
+    placed: Vec<Rect>,
+    queue: Vec<(i32, i32, Vec<(String, Color)>)>,
+}
+
+impl Labels {
+    fn new() -> Self {
+        Self {
+            placed: Vec::new(),
+            queue: Vec::new(),
+        }
+    }
+    fn reserve(&mut self, r: Rect) {
+        self.placed.push(r);
+    }
+    fn add(&mut self, x: i32, y: i32, lines: Vec<(String, Color)>) {
+        if !lines.is_empty() {
+            self.queue.push((x, y, lines));
+        }
+    }
+    fn hits(&self, r: Rect) -> bool {
+        self.placed
+            .iter()
+            .any(|p| r.x < p.right() && p.x < r.right() && r.y < p.bottom() && p.y < r.bottom())
+    }
+    fn flush(mut self, c: &mut PixelCanvas) {
+        let area = Rect::new(PLOT_X, PLOT_Y, PLOT_W as i32, PLOT_H as i32);
+        let queue = std::mem::take(&mut self.queue);
+        for (x, y, lines) in queue {
+            let w = lines
+                .iter()
+                .map(|(t, _)| PixelCanvas::text_width(t))
+                .max()
+                .unwrap_or(0);
+            let h = lines.len() as i32 * 9 - 2;
+            let tries = [
+                (x + 7, y - 3),
+                (x - 7 - w, y - 3),
+                (x + 7, y - 4 - h),
+                (x + 7, y + 6),
+                (x - 7 - w, y - 4 - h),
+                (x - 7 - w, y + 6),
+                (x - w / 2, y - 7 - h),
+                (x - w / 2, y + 7),
+            ];
+            let fits = |r: Rect| {
+                r.x >= area.x
+                    && r.y >= area.y
+                    && r.right() <= area.right()
+                    && r.bottom() <= area.bottom()
+            };
+            let pick = tries
+                .iter()
+                .map(|(lx, ly)| Rect::new(*lx, *ly, w + 1, h + 1))
+                .find(|r| fits(*r) && !self.hits(*r))
+                .or_else(|| {
+                    tries
+                        .iter()
+                        .map(|(lx, ly)| Rect::new(*lx, *ly, w + 1, h + 1))
+                        .find(|r| fits(*r))
+                })
+                .unwrap_or(Rect::new(
+                    (x + 7).clamp(area.x, area.right() - w - 1),
+                    (y - 3).clamp(area.y, area.bottom() - h - 1),
+                    w + 1,
+                    h + 1,
+                ));
+            for (i, (t, col)) in lines.iter().enumerate() {
+                c.text(pick.x, pick.y + i as i32 * 9, t, *col);
+            }
+            self.placed.push(pick);
+        }
+    }
+}
+
 pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>, time: f32) {
     kit::panel(c, PLOT_PANEL, &format!("NAV  {}", story.belt), true);
+    let mut labels = Labels::new();
+    {
+        let (x, y) = to_plot(STATION);
+        labels.reserve(Rect::new(x - 6, y - 6, 13, 13));
+        labels.reserve(Rect::new(x - 5, y + 10, 12, 7));
+        labels.reserve(Rect::new(PLOT_X + 3, PLOT_Y + PLOT_H as i32 - 9, 24, 7));
+    }
 
     // Reference grid: dim crosses every 40 px, dots every 20.
     for gx in (0..PLOT_W as i32).step_by(20) {
@@ -128,7 +212,7 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
         };
         c.rect(x - 2, y - 2, 5, 5, col);
         if g.alpha() > 0.4 {
-            c.text(x + 6, y - 3, &g.label, col);
+            labels.add(x, y, vec![(g.label.clone(), col)]);
         }
     }
 
@@ -149,7 +233,7 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
                         );
                     }
                 }
-                c.text(x + 6, y - 3, &ship.callsign, DIM);
+                labels.add(x, y, vec![(ship.callsign.clone(), DIM)]);
                 continue;
             }
             ShipState::Docked => continue,
@@ -188,21 +272,21 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
             ],
             BRIGHT,
         );
-        c.text(x + 7, y - 3, &ship.callsign, if sel { BRIGHT } else { MID });
+        let mut lines = vec![(ship.callsign.clone(), if sel { BRIGHT } else { MID })];
+        if ship.state == ShipState::Holding {
+            // The status keeps its slot while it blinks, so the label never jumps.
+            let on = (time * 2.0) as i32 % 2 == 0;
+            let word = if ship.waypoints.is_empty() {
+                "AWAITING LANE"
+            } else {
+                "HOLDING"
+            };
+            lines.push((word.to_string(), if on { MID } else { DIM }));
+        }
+        labels.add(x, y, lines);
+        labels.reserve(Rect::new(x - 4, y - 4, 9, 9));
         if sel {
             kit::brackets(c, Rect::new(x - 6, y - 6, 13, 13), 3, BRIGHT);
-        }
-        if ship.state == ShipState::Holding && (time * 2.0) as i32 % 2 == 0 {
-            c.text(
-                x + 7,
-                y + 6,
-                if ship.waypoints.is_empty() {
-                    "AWAITING LANE"
-                } else {
-                    "HOLDING"
-                },
-                MID,
-            );
         }
     }
 
@@ -212,6 +296,8 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
     c.polygon(&[(x, y - 4), (x + 4, y), (x, y + 4), (x - 4, y)], BRIGHT);
     c.fill_rect(x - 1, y - 1, 3, 3, BRIGHT);
     c.text(x - 5, y + 10, "V7", BRIGHT);
+
+    labels.flush(c);
 
     // Cursor and the waypoint it would place.
     if let Some(cur) = cursor {

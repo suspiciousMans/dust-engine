@@ -22,7 +22,14 @@ pub fn row_rect(i: usize) -> Rect {
     Rect::new(112, 124 + i as i32 * 13, 96, 11)
 }
 
-pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time: f32) {
+pub fn draw(
+    c: &mut PixelCanvas,
+    story: &Story,
+    items: &[&str],
+    sel: usize,
+    time: f32,
+    status: &[String],
+) {
     c.clear(BLACK);
     let center = Vec2::new(160.0, 100.0);
     // Backdrop radar: three dotted rings, a slow sweep and two drifting blips.
@@ -89,9 +96,18 @@ pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time
             if i == sel { BLACK } else { MID },
         );
     }
+    // Where the player stands: the night they are on, the key, the endings found.
+    for l in status.iter().filter(|l| !l.starts_with("ENDINGS")).take(1) {
+        let w = PixelCanvas::text_width(l) + 6;
+        c.fill_rect(160 - w / 2, 107, w, 9, BLACK);
+        c.text_centered(160, 108, l, MID);
+    }
+    if let Some(l) = status.iter().find(|l| l.starts_with("ENDINGS")) {
+        c.text_right(280, 189, l, MID);
+    }
     let x = kit::hint(c, 8, 189, "UP/DN", "SELECT");
     kit::hint(c, x + 6, 189, "ENTER", "CONFIRM");
-    c.text_right(312, 189, "V0.9", DIM);
+    c.text_right(314, 189, "V1.0", DIM);
 }
 
 #[cfg(test)]
@@ -107,7 +123,14 @@ mod tests {
     #[test]
     fn title_draws() {
         let mut c = PixelCanvas::new(320, 200);
-        draw(&mut c, &Story::builtin(), &items(true), 1, 2.0);
+        draw(
+            &mut c,
+            &Story::builtin(),
+            &items(true),
+            1,
+            2.0,
+            &["NIGHT 04".into()],
+        );
         assert!(c.pixels().chunks(4).filter(|p| p[1] > 0).count() > 800);
     }
 }

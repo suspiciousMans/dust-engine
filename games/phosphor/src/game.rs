@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use dust_engine::pixel::PixelCanvas;
 
 use crate::audio::Sfx;
-use crate::chrome;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
 use crate::palette::*;
@@ -28,6 +27,8 @@ pub enum Phase {
         ending: Option<usize>,
         save: Save,
         time: f32,
+        /// Epilogue page; the last page is the shift record.
+        page: usize,
     },
 }
 
@@ -163,7 +164,10 @@ impl Game {
                     match items[*sel] {
                         "CONTINUE" => next = Some(Phase::Boot(2.6)),
                         "NEW SHIFT" => {
-                            self.save = Save::default();
+                            self.save = Save {
+                                endings_seen: std::mem::take(&mut self.save.endings_seen),
+                                ..Save::default()
+                            };
                             next = Some(Phase::Boot(0.0));
                         }
                         "CONTROLS" => next = Some(Phase::Help),
@@ -242,11 +246,20 @@ impl Game {
                         let mut save = save;
                         save.finalize(story);
                         let ending = story.ending_index(&save.flags);
+                        if let Some(e) = ending.and_then(|i| story.endings.get(i)) {
+                            save.endings_seen.insert(e.id.clone());
+                            if let Some(p) = &self.save_path {
+                                if let Err(e) = save.write(p) {
+                                    log::error!("could not write save {}: {e}", p.display());
+                                }
+                            }
+                        }
                         self.save = save.clone();
                         next = Some(Phase::End {
                             ending,
                             save,
                             time: 0.0,
+                            page: 0,
                         });
                     } else {
                         self.save = save;
@@ -258,14 +271,30 @@ impl Game {
                     }
                 }
             }
-            Phase::End { time, .. } => {
+            Phase::End {
+                time,
+                page,
+                ending,
+                save,
+            } => {
                 *time += dt;
-                if *time > 1.0
-                    && (input.pressed(Key::Enter)
-                        || input.pressed(Key::Space)
-                        || input.pressed(Key::Esc))
+                let pages = crate::epilogue::pages(story, *ending, save);
+                let typing = *page < pages.len()
+                    && ((*time * crate::epilogue::TYPE_RATE) as usize)
+                        < crate::epilogue::page_chars(&pages[*page]);
+                if *time > 0.4
+                    && (input.pressed(Key::Enter) || input.pressed(Key::Space) || input.click)
                 {
                     sfx.push(Sfx::Confirm);
+                    if typing {
+                        *time = 1.0e4;
+                    } else if *page < pages.len() {
+                        *page += 1;
+                        *time = 0.0;
+                    } else {
+                        next = Some(Phase::Title { sel: 0 });
+                    }
+                } else if input.pressed(Key::Esc) && *time > 0.4 {
                     next = Some(Phase::Title { sel: 0 });
                 }
             }
@@ -281,11 +310,20 @@ impl Game {
         let story = &self.story;
         match &mut self.phase {
             Phase::Title { sel } => {
-                title::draw(c, story, &title::items(has_continue), *sel, self.time)
+                let status = title_status(story, &self.save, has_continue);
+                title::draw(
+                    c,
+                    story,
+                    &title::items(has_continue),
+                    *sel,
+                    self.time,
+                    &status,
+                )
             }
             Phase::Boot(t) => {
                 c.clear(BLACK);
                 boot_screen(c, &story.boot_lines, *t);
+                previously(c, story, &self.save, *t);
             }
             Phase::Shift(s) => {
                 s.render(c, story);
@@ -295,7 +333,12 @@ impl Game {
             }
             Phase::Help => crate::help::draw(c, self.time),
             Phase::Report(r) => r.render(c, story),
-            Phase::End { ending, save, time } => end_screen(c, story, *ending, save, *time),
+            Phase::End {
+                ending,
+                save,
+                time,
+                page,
+            } => crate::epilogue::draw(c, story, *ending, save, *page, *time),
         }
     }
 }
@@ -319,6 +362,61 @@ fn boot_screen(c: &mut PixelCanvas, lines: &[String], t: f32) {
     }
 }
 
+/// Lines under the title: the shift in progress and the endings found so far.
+fn title_status(story: &Story, save: &Save, has_continue: bool) -> Vec<String> {
+    let mut v = Vec::new();
+    if has_continue {
+        let n = save.night.min(story.night_count() - 1);
+        let mut l = format!("NIGHT {:02} OF {:02}", n + 1, story.night_count());
+        let key = crate::epilogue::notes_found(story, save);
+        if key > 0 {
+            l.push_str(&format!("   KEY {key}/7"));
+        }
+        v.push(l);
+    }
+    if !save.endings_seen.is_empty() {
+        v.push(format!(
+            "ENDINGS {}/{}",
+            save.endings_seen.len(),
+            story.endings.len()
+        ));
+    }
+    v
+}
+
+/// On a continue, the boot screen reminds you where you left off.
+fn previously(c: &mut PixelCanvas, story: &Story, save: &Save, t: f32) {
+    if save.night == 0 || save.night >= story.night_count() || t < 2.55 {
+        return;
+    }
+    let last = save.night - 1;
+    let r = Rect::new(12, 128, 296, 48);
+    let inner = kit::panel(c, r, "PREVIOUSLY", false);
+    let prev = story.night(last);
+    c.text(
+        inner.x,
+        inner.y + 2,
+        &format!("NIGHT {:02}  {}", last + 1, prev.title),
+        MID,
+    );
+    if let Some(ch) = prev
+        .log_choices
+        .iter()
+        .find(|c| save.flags.contains(&c.flag))
+    {
+        c.text(inner.x, inner.y + 12, "YOU WROTE", DIM);
+        let l: String = ch.label.chars().take(36).collect();
+        c.text(inner.x + 60, inner.y + 12, &format!("\"{l}\""), BRIGHT);
+    }
+    let next = story.night(save.night);
+    c.text(
+        inner.x,
+        inner.y + 26,
+        &format!("TONIGHT  NIGHT {:02}  {}", save.night + 1, next.title),
+        MID,
+    );
+}
+
 fn pause_menu(c: &mut PixelCanvas, sel: usize) {
     let r = Rect::new(112, 74, 96, 52);
     c.fill_rect(r.x, r.y, r.w, r.h, BLACK);
@@ -332,81 +430,6 @@ fn pause_menu(c: &mut PixelCanvas, sel: usize) {
             "",
         );
     }
-}
-
-fn end_screen(c: &mut PixelCanvas, story: &Story, ending: Option<usize>, save: &Save, time: f32) {
-    c.clear(BLACK);
-    chrome::status_bar(
-        c,
-        &story.station,
-        story.night_count() - 1,
-        480.0,
-        save.credits,
-    );
-    let r = Rect::new(24, 20, 272, 150);
-    let e = ending.and_then(|i| story.endings.get(i));
-    let inner = kit::panel(
-        c,
-        r,
-        e.map(|e| e.title.as_str()).unwrap_or("SHIFT COMPLETE"),
-        true,
-    );
-    let mut text = String::new();
-    if let Some(e) = e {
-        for (i, p) in e.text.iter().enumerate() {
-            if i > 0 {
-                text.push('\n');
-            }
-            text.push_str(p);
-        }
-        for (flag, line) in &e.extras {
-            if save.flags.contains(flag) {
-                text.push('\n');
-                text.push_str(line);
-            }
-        }
-    }
-    let shown = ((time * 45.0) as usize).min(text.chars().count());
-    let typed: String = text.chars().take(shown).collect();
-    let mut y = inner.y + 2;
-    for para in typed.split('\n') {
-        for line in kit::wrap(para, 42) {
-            c.text(inner.x, y, &line, BRIGHT);
-            y += 9;
-        }
-        y += 4;
-    }
-    let y = inner.bottom() - 28;
-    c.hline(inner.x, inner.right() - 1, y - 4, DIM);
-    kit::kv(
-        c,
-        inner.x,
-        y,
-        inner.w,
-        "SHIPS HOME",
-        &save.ships_home.to_string(),
-        BRIGHT,
-    );
-    kit::kv(
-        c,
-        inner.x,
-        y + 9,
-        inner.w,
-        "SHIPS LOST",
-        &save.ships_lost.to_string(),
-        if save.ships_lost > 0 { MID } else { DIM },
-    );
-    kit::kv(
-        c,
-        inner.x,
-        y + 18,
-        inner.w,
-        "CREDITS",
-        &kit::credits(save.credits),
-        BRIGHT,
-    );
-    c.text_centered(160, 175, story.line("demo_end"), MID);
-    kit::hint(c, 8, 189, "ENTER", "TITLE");
 }
 
 #[cfg(test)]
@@ -527,9 +550,9 @@ mod tests {
         let on_disk = Save::read(&path).expect("save written");
         assert_eq!(on_disk.night, nights);
         assert!(on_disk.flags.iter().any(|f| f.starts_with("log1")));
-        // And Enter returns to the title.
+        // Esc returns to the title.
         idle(&mut g, 1.2);
-        step(&mut g, &[Key::Enter]);
+        step(&mut g, &[Key::Esc]);
         assert!(matches!(g.phase, Phase::Title { .. }));
     }
 
@@ -596,9 +619,12 @@ mod tests {
             }
         }
         for i in 0..story.endings.len() {
-            end_screen(&mut c, &story, Some(i), &save, 99.0);
+            let n = crate::epilogue::pages(&story, Some(i), &save).len();
+            for p in 0..=n {
+                crate::epilogue::draw(&mut c, &story, Some(i), &save, p, 99.0);
+            }
         }
-        end_screen(&mut c, &story, None, &save, 1.0);
+        crate::epilogue::draw(&mut c, &story, None, &save, 0, 1.0);
     }
 
     #[test]

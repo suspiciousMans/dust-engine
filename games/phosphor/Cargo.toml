@@ -13,3 +13,6 @@ log.workspace = true
 env_logger.workspace = true
 serde.workspace = true
 ron.workspace = true
+
+[dev-dependencies]
+image.workspace = true
