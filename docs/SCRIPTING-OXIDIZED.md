@@ -189,7 +189,7 @@ Verified against `target/release/oxidized` (built 2026-10-16):
 * Static ship build, option (a): games currently need `oxidized` + `rustc` on the machine that *builds* scripts (first run);
   a player machine can run from a pre-filled `.ox-build` cache only if the `oxidized` binary is still discoverable (the cache key
   hashes the compiler binaries). A build-time/`build.rs` path or a keyed-by-source cache that does not need the compiler is open.
-* The bundled games apply `set_rot`/`set_scale` but only log `spawn`/`despawn` commands as unsupported.
+* `spawn`/`despawn`: the engine now has `ScriptSpawner` (register a template closure per name, then call `OxScripts::apply_commands_with(world, &mut spawner)`). The bundled games still use `apply_commands` and log `spawn`/`despawn` as unsupported until they register templates.
 * Natives for `screen_flash` are missing; `.ox` cannot trigger it.
 * `oxidized` discovery uses the CLI; if/when oxidized is vendored the same code could call `oxidized::pipeline::compile_file` in-process.
 * Windows/macOS lib naming is handled in `lib_file_name` but untested.
