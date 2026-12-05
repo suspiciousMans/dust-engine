@@ -26,6 +26,16 @@ fn aim(m: Model, at: Vec3, dir: Vec3) -> Part {
     mp(m, at, Quat::from_rotation_arc(-Vec3::Y, dir.normalize()))
 }
 
+/// A slow idle gesture: 0 most of the time, then a smooth 0..1..0 bump lasting a quarter
+/// of `period`. `flip` alternates its direction on each pass.
+fn bump(t: f32, period: f32, phase: f32) -> (f32, f32) {
+    let c = (t + phase) / period;
+    let f = c.fract();
+    let dir = if (c.floor() as i32) % 2 == 0 { 1.0 } else { -1.0 };
+    let v = if f < 0.25 { (f / 0.25 * std::f32::consts::PI).sin() } else { 0.0 };
+    (v, dir)
+}
+
 fn gait(stride: f32, moving: bool, t: f32, amp: f32) -> (f32, f32) {
     if moving {
         let s = stride.sin();
@@ -40,10 +50,13 @@ fn gait(stride: f32, moving: bool, t: f32, amp: f32) -> (f32, f32) {
 pub fn walker(stride: f32, moving: bool, t: f32) -> Vec<Part> {
     let (a, b) = gait(stride, moving, t, 0.55);
     let sway = if moving { 0.0 } else { (t * 1.1).sin() * 0.02 };
+    // Left alone, the Walker glances back over a shoulder.
+    let (g, d) = if moving { (0.0, 1.0) } else { bump(t, 16.0, 3.0) };
+    let head = Quat::from_rotation_y(g * d * 0.7) * Quat::from_rotation_x(g * 0.05);
     vec![
         mp(Model::WalkerBody, Vec3::ZERO, Quat::from_rotation_x(sway)),
-        mp(Model::WalkerHead, Vec3::ZERO, Quat::IDENTITY),
-        glow(Model::Eyes, Vec3::new(0.0, 1.73, -0.235), Quat::IDENTITY, Vec3::ONE, 2.4),
+        mp(Model::WalkerHead, Vec3::ZERO, head),
+        glow(Model::Eyes, head * Vec3::new(0.0, 1.73, -0.235), head, Vec3::ONE, 2.4),
         swing(Model::WalkerArm, Vec3::new(-0.35, 1.42, 0.0), b * 0.9),
         swing(Model::WalkerArm, Vec3::new(0.35, 1.42, 0.0), a * 0.9),
         swing(Model::WalkerLeg, Vec3::new(-0.11, 0.8, 0.0), a),
@@ -59,11 +72,15 @@ pub fn wizard(t: f32, moving: bool, phase: f32) -> Vec<Part> {
     let sway = (t * 1.1 + phase).sin() * 0.03;
     let staff_foot = Vec3::new(0.75, 0.0, 0.1);
     let swing_l = (t * 1.5 + phase).sin() * 0.04;
+    // Now and then he lifts the lantern to look at something only he sees, and bows his head.
+    let (g, d) = if moving { (0.0, 1.0) } else { bump(t, 19.0, phase * 3.0) };
+    let hood = Quat::from_rotation_z(s) * Quat::from_rotation_y(g * d * 0.35) * Quat::from_rotation_x(g * 0.12);
+    let arm_dir = Vec3::new(0.2, -0.75, -0.1).lerp(Vec3::new(0.55, 0.05, -0.35), g);
     vec![
         mp(Model::WizardRobe, Vec3::ZERO, Quat::from_rotation_z(s)),
-        mp(Model::WizardHood, Vec3::ZERO, Quat::from_rotation_z(s)),
+        mp(Model::WizardHood, Vec3::ZERO, hood),
         mp(Model::WizardArm, Vec3::new(-0.58, 2.12, 0.0), Quat::from_rotation_x(swing_l) * Quat::from_rotation_z(-0.08)),
-        aim(Model::WizardArm, Vec3::new(0.58, 2.12, 0.0), Vec3::new(0.2, -0.75, -0.1)),
+        aim(Model::WizardArm, Vec3::new(0.58, 2.12, 0.0), arm_dir),
         mp(Model::WizardStaff, staff_foot, Quat::from_rotation_z(-sway * 0.5)),
         mp(Model::Lantern, staff_foot + Vec3::new(0.5, 3.36, 0.0), Quat::from_rotation_z(sway)),
         glow(Model::Flame, staff_foot + Vec3::new(0.5, 2.92, 0.0), Quat::IDENTITY, Vec3::new(0.2, 0.22, 0.2) * (1.0 + 0.12 * (t * 13.0 + phase).sin()), 3.2),
@@ -73,9 +90,12 @@ pub fn wizard(t: f32, moving: bool, phase: f32) -> Vec<Part> {
 pub fn brannoc(stride: f32, moving: bool, t: f32) -> Vec<Part> {
     let (a, b) = gait(stride, moving, t, 0.5);
     let breathe = (t * 1.2).sin() * 0.008;
+    // On watch: his helm turns slowly to scan the dark.
+    let (g, d) = if moving { (0.0, 1.0) } else { bump(t, 13.0, 5.0) };
+    let helm = Quat::from_rotation_y(g * d * 0.55);
     vec![
         mp(Model::BrannocTorso, Vec3::new(0.0, breathe, 0.0), Quat::IDENTITY),
-        mp(Model::BrannocHelm, Vec3::new(0.0, breathe * 1.5, 0.0), Quat::IDENTITY),
+        mp(Model::BrannocHelm, Vec3::new(0.0, breathe * 1.5, 0.0), helm),
         swing(Model::BrannocLeg, Vec3::new(-0.2, 0.98, 0.0), a),
         swing(Model::BrannocLeg, Vec3::new(0.2, 0.98, 0.0), b),
         // Sword arm swings; the shield arm is held across the body.
@@ -89,11 +109,15 @@ pub fn brannoc(stride: f32, moving: bool, t: f32) -> Vec<Part> {
 pub fn wren(stride: f32, moving: bool, t: f32) -> Vec<Part> {
     let (a, b) = gait(stride * 1.3, moving, t, 0.6);
     let rat_bob = if moving { (stride * 2.0).sin() * 0.01 } else { (t * 3.0).sin() * 0.006 };
+    // Wren peers around, and sometimes reaches up to settle Crumb on her shoulder.
+    let (g, d) = if moving { (0.0, 1.0) } else { bump(t, 9.0, 2.0) };
+    let (h, _) = if moving { (0.0, 1.0) } else { bump(t, 14.0, 7.0) };
+    let head = Quat::from_rotation_y(g * d * 0.6);
     vec![
         mp(Model::WrenBody, Vec3::ZERO, Quat::IDENTITY),
-        mp(Model::WrenHead, Vec3::ZERO, Quat::IDENTITY),
-        glow(Model::Eyes, Vec3::new(0.0, 1.18, -0.115), Quat::IDENTITY, Vec3::splat(0.5), 2.2),
-        swing(Model::WrenArm, Vec3::new(-0.23, 0.97, 0.0), b * 0.8),
+        mp(Model::WrenHead, Vec3::ZERO, head),
+        glow(Model::Eyes, head * Vec3::new(0.0, 1.18, -0.115), head, Vec3::splat(0.5), 2.2),
+        swing(Model::WrenArm, Vec3::new(-0.23, 0.97, 0.0), b * 0.8 - h * 2.2),
         swing(Model::WrenArm, Vec3::new(0.23, 0.97, 0.0), a * 0.8),
         swing(Model::WrenLeg, Vec3::new(-0.08, 0.4, 0.0), a),
         swing(Model::WrenLeg, Vec3::new(0.08, 0.4, 0.0), b),

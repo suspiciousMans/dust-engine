@@ -282,6 +282,23 @@ pub fn synth_lap() -> Vec<f32> {
     out
 }
 
+/// Two slow low thuds, a pulse felt more than heard.
+pub fn synth_heartbeat() -> Vec<f32> {
+    let n = len(1.6);
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let thud = |t0: f32, f: f32| {
+                let x = t - t0;
+                if x < 0.0 { 0.0 } else { (std::f32::consts::TAU * f * x).sin() * (-x * 14.0).exp() * (x * 300.0).min(1.0) }
+            };
+            thud(0.0, 55.0) + 0.7 * thud(0.32, 48.0)
+        })
+        .collect();
+    normalize(&mut out, 0.45);
+    out
+}
+
 pub struct Audio {
     engine: Option<AudioContext>,
     steps: Vec<Vec<f32>>,
@@ -294,12 +311,13 @@ pub struct Audio {
     /// Far-off one-shots (bell, creak, voice, lap) and when the next is due.
     ambient: Vec<Vec<f32>>,
     next_ambient: f32,
+    heart: Vec<f32>,
 }
 
 impl Audio {
     pub fn new() -> Self {
         if std::env::var_os("MOONLIT_SHOTS").is_some() || std::env::var_os("MOONLIT_MUTE").is_some() {
-            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0, ambient: Vec::new(), next_ambient: 1e9 };
+            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0, ambient: Vec::new(), next_ambient: 1e9, heart: Vec::new() };
         }
         let engine = match AudioContext::new() {
             Ok(mut e) => {
@@ -319,7 +337,8 @@ impl Audio {
         let (chime, swell) = if engine.is_some() { (synth_chime(), synth_swell()) } else { (Vec::new(), Vec::new()) };
         let (blip, choice) = if engine.is_some() { (synth_blip(false), synth_blip(true)) } else { (Vec::new(), Vec::new()) };
         let ambient = if engine.is_some() { vec![synth_bell(), synth_creak(), synth_voice(), synth_lap()] } else { Vec::new() };
-        Self { engine, steps, metal, chime, swell, blip, choice, count: 0, ambient, next_ambient: 14.0 }
+        let heart = if engine.is_some() { synth_heartbeat() } else { Vec::new() };
+        Self { engine, steps, metal, chime, swell, blip, choice, count: 0, ambient, next_ambient: 14.0, heart }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -341,6 +360,8 @@ impl Audio {
             }
             Event::PathLit => eng.play_samples(&self.chime, RATE),
             Event::Blip => eng.play_samples(&self.blip, RATE),
+            Event::Stalked => eng.play_samples(&self.heart, RATE),
+            Event::Taken => eng.play_samples(&self.swell, RATE),
             Event::Stillness => {
                 if let Some(s) = self.ambient.get(self.count % 3) {
                     eng.play_samples(s, RATE);
@@ -402,6 +423,7 @@ mod tests {
         clean(&synth_swell());
         clean(&synth_blip(false));
         clean(&synth_blip(true));
+        clean(&synth_heartbeat());
         for b in [synth_bell(), synth_creak(), synth_voice(), synth_lap()] {
             clean(&b);
         }
