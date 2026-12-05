@@ -97,11 +97,18 @@ pub fn beam(c: &mut PixelCanvas, x: i32, y: i32, angle: f32, len: i32, spread: f
 /// `base` is the centre of its foot; `h` its height to the lantern top.
 /// Returns the lantern centre, for aiming a beam.
 pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f32) -> (i32, i32) {
-    let w0 = (h * 3 / 14).max(8); // half width at the foot
-    let w1 = (w0 * 11 / 20).max(5); // half width under the gallery
+    let small = h < 48;
+    let w0 = (h * 3 / 14).max(if small { 5 } else { 8 }); // half width at the foot
+    let w1 = (w0 * 11 / 20).max(if small { 3 } else { 5 }); // half width under the gallery
+    // Rock, cottage and sea shrink with the tower when it is small.
+    let sc = |v: i32| if small { (v + 1) / 2 } else { v };
     let top = base_y - h; // top of the finial
-    let lamp_h = (h / 8).max(7);
-    let gal_y = top + 9 + lamp_h; // gallery floor
+    // Small lighthouses (vignettes) get a compact lantern, rail and dome so the
+    // tower keeps most of the height instead of reading as a lantern on a rock.
+    let lamp_h = if small { 4 } else { (h / 8).max(7) };
+    let rail = if small { 3 } else { 5 };
+    let dome_k = |v: i32| if small { (v * 5 + 4) / 8 } else { v };
+    let gal_y = top + dome_k(8) + rail + lamp_h; // gallery floor
     let tower_h = base_y - gal_y;
     // Gently concave profile: wider near the rock, slim at the top.
     let half_at = |y: i32| -> i32 {
@@ -121,17 +128,17 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
     }
     // Rock: jagged mass with strata and a lit top edge.
     let rock: Vec<(i32, i32)> = vec![
-        (base_x - w0 - 20, base_y + 6),
-        (base_x - w0 - 15, base_y + 1),
-        (base_x - w0 - 8, base_y - 3),
-        (base_x - w0 - 2, base_y - 7),
-        (base_x - w0 + 5, base_y - 8),
-        (base_x + w0 - 4, base_y - 8),
-        (base_x + w0 + 2, base_y - 5),
-        (base_x + w0 + 9, base_y - 6),
-        (base_x + w0 + 26, base_y - 6),
-        (base_x + w0 + 29, base_y - 1),
-        (base_x + w0 + 32, base_y + 6),
+        (base_x - w0 - sc(20), base_y + sc(6)),
+        (base_x - w0 - sc(15), base_y + sc(1)),
+        (base_x - w0 - sc(8), base_y - sc(3)),
+        (base_x - w0 - sc(2), base_y - sc(7)),
+        (base_x - w0 + sc(5), base_y - sc(8)),
+        (base_x + w0 - sc(4), base_y - sc(8)),
+        (base_x + w0 + sc(2), base_y - sc(5)),
+        (base_x + w0 + sc(9), base_y - sc(6)),
+        (base_x + w0 + sc(26), base_y - sc(6)),
+        (base_x + w0 + sc(29), base_y - sc(1)),
+        (base_x + w0 + sc(32), base_y + sc(6)),
     ];
     c.polygon(&rock, DIM);
     for (i, p) in rock.windows(2).enumerate() {
@@ -139,32 +146,43 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
             c.line(p[0].0, p[0].1, p[1].0, p[1].1, MID);
         }
     }
-    for k in 0..3 {
-        let y = base_y - 4 + k * 3;
-        let x0 = base_x - w0 - 12 + k * 5;
-        c.hline(x0, x0 + 9 + k * 4, y, BLACK);
-        c.hline(x0 + 14, x0 + 20 + k * 3, y + 1, MID);
-        c.hline(base_x + w0 - 4 + k * 3, base_x + w0 + 5 + k * 4, y, BLACK);
-    }
-    // Foam breathing at the foot of the rock.
-    let foam = ((time * 2.0).sin() * 0.5 + 0.5) * 3.0;
-    for (x, w) in [(-w0 - 22, 7), (-w0 - 10, 5), (w0 + 14, 8), (w0 + 26, 5)] {
-        let f = foam as i32;
-        c.hline(base_x + x - f, base_x + x + w + f, base_y + 6, BRIGHT);
+    if !small {
+        for k in 0..3 {
+            let y = base_y - 4 + k * 3;
+            let x0 = base_x - w0 - 12 + k * 5;
+            c.hline(x0, x0 + 9 + k * 4, y, BLACK);
+            c.hline(x0 + 14, x0 + 20 + k * 3, y + 1, MID);
+            c.hline(base_x + w0 - 4 + k * 3, base_x + w0 + 5 + k * 4, y, BLACK);
+        }
+        // Foam breathing at the foot of the rock.
+        let foam = ((time * 2.0).sin() * 0.5 + 0.5) * 3.0;
+        for (x, w) in [(-w0 - 22, 7), (-w0 - 10, 5), (w0 + 14, 8), (w0 + 26, 5)] {
+            let f = foam as i32;
+            c.hline(base_x + x - f, base_x + x + w + f, base_y + 6, BRIGHT);
+        }
     }
 
     // Keeper's cottage tucked against the rock, one window lit.
-    let hx = base_x + w0 + 7;
-    let hy = base_y - 6;
-    c.fill_rect(hx, hy - 9, 15, 9, DIM);
-    c.rect(hx, hy - 9, 15, 9, MID);
-    c.polygon(&[(hx - 2, hy - 9), (hx + 16, hy - 9), (hx + 7, hy - 15)], MID);
-    c.vline(hx + 11, hy - 14, hy - 11, MID);
-    c.fill_rect(hx + 3, hy - 6, 3, 3, BRIGHT);
-    c.fill_rect(hx + 9, hy - 5, 3, 5, BLACK);
+    if small {
+        let hx = base_x + w0 + 4;
+        let hy = base_y - 4;
+        c.fill_rect(hx, hy - 6, 9, 6, DIM);
+        c.rect(hx, hy - 6, 9, 6, MID);
+        c.polygon(&[(hx - 1, hy - 6), (hx + 9, hy - 6), (hx + 4, hy - 10)], MID);
+        c.fill_rect(hx + 2, hy - 4, 2, 2, BRIGHT);
+    } else {
+        let hx = base_x + w0 + 7;
+        let hy = base_y - 6;
+        c.fill_rect(hx, hy - 9, 15, 9, DIM);
+        c.rect(hx, hy - 9, 15, 9, MID);
+        c.polygon(&[(hx - 2, hy - 9), (hx + 16, hy - 9), (hx + 7, hy - 15)], MID);
+        c.vline(hx + 11, hy - 14, hy - 11, MID);
+        c.fill_rect(hx + 3, hy - 6, 3, 3, BRIGHT);
+        c.fill_rect(hx + 9, hy - 5, 3, 5, BLACK);
+    }
 
     // Tower: banded, shaded left to right, with a lit right-hand rim.
-    let band = (h / 8).max(5);
+    let band = if small { 4 } else { (h / 8).max(5) };
     for y in gal_y + 3..base_y - 4 {
         let half = half_at(y);
         let k = (base_y - y) / band;
@@ -200,33 +218,43 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
         y -= band;
     }
     // Base plinth and door.
-    c.fill_rect(base_x - w0 - 1, base_y - 5, 2 * w0 + 3, 3, MID);
-    c.hline(base_x - w0 - 1, base_x + w0 + 1, base_y - 5, BRIGHT);
-    c.fill_rect(base_x - 2, base_y - 11, 5, 7, BLACK);
-    c.hline(base_x - 1, base_x + 1, base_y - 12, BLACK);
-    c.rect(base_x - 3, base_y - 12, 7, 8, MID);
-    c.set(base_x + 1, base_y - 8, BRIGHT);
-    // Windows: arched slits, the middle one lit.
-    for (i, wy) in [base_y - 3 * h / 8, base_y - 5 * h / 8].into_iter().enumerate() {
-        let lit = i == 0 || (time * 0.7).sin() > -0.2;
-        c.fill_rect(base_x - 1, wy, 2, 4, if lit { BRIGHT } else { BLACK });
-        c.rect(base_x - 2, wy - 1, 4, 6, MID);
+    if small {
+        c.fill_rect(base_x - w0 - 1, base_y - 3, 2 * w0 + 3, 2, MID);
+        c.fill_rect(base_x - 1, base_y - 6, 3, 3, BLACK);
+        c.set(base_x + 1, base_y - 5, BRIGHT);
+        let wy = base_y - h / 2;
+        c.fill_rect(base_x, wy, 1, 3, BRIGHT);
+    } else {
+        c.fill_rect(base_x - w0 - 1, base_y - 5, 2 * w0 + 3, 3, MID);
+        c.hline(base_x - w0 - 1, base_x + w0 + 1, base_y - 5, BRIGHT);
+        c.fill_rect(base_x - 2, base_y - 11, 5, 7, BLACK);
+        c.hline(base_x - 1, base_x + 1, base_y - 12, BLACK);
+        c.rect(base_x - 3, base_y - 12, 7, 8, MID);
+        c.set(base_x + 1, base_y - 8, BRIGHT);
+        // Windows: arched slits, the middle one lit.
+        for (i, wy) in [base_y - 3 * h / 8, base_y - 5 * h / 8].into_iter().enumerate() {
+            let lit = i == 0 || (time * 0.7).sin() > -0.2;
+            c.fill_rect(base_x - 1, wy, 2, 4, if lit { BRIGHT } else { BLACK });
+            c.rect(base_x - 2, wy - 1, 4, 6, MID);
+        }
     }
 
     // Gallery: corbelled floor, balusters, bright handrail.
     c.fill_rect(base_x - w1 - 5, gal_y, 2 * w1 + 11, 2, MID);
     c.hline(base_x - w1 - 5, base_x + w1 + 5, gal_y, BRIGHT);
     for dx in (-(w1 + 3)..=w1 + 3).step_by(2) {
-        c.vline(base_x + dx, gal_y - 4, gal_y - 1, MID);
+        c.vline(base_x + dx, gal_y - rail + 1, gal_y - 1, MID);
     }
-    c.hline(base_x - w1 - 4, base_x + w1 + 4, gal_y - 5, BRIGHT);
-    for k in 0..3 {
-        c.hline(base_x - w1 + k * 2, base_x + w1 - k * 2, gal_y + 2 + k, DIM);
+    c.hline(base_x - w1 - 4, base_x + w1 + 4, gal_y - rail, BRIGHT);
+    if !small {
+        for k in 0..3 {
+            c.hline(base_x - w1 + k * 2, base_x + w1 - k * 2, gal_y + 2 + k, DIM);
+        }
     }
 
     // Lantern room: glass, glow, mullions, dome.
     let lw = w1 - 1;
-    let ly = gal_y - 5 - lamp_h; // top of the glass
+    let ly = gal_y - rail - lamp_h; // top of the glass
     let pulse = ((time * 3.0).sin() * 0.5 + 0.5) as f32;
     // Halo.
     let cx = base_x;
@@ -250,19 +278,19 @@ pub fn lighthouse(c: &mut PixelCanvas, base_x: i32, base_y: i32, h: i32, time: f
     c.hline(base_x - lw - 2, base_x + lw + 2, ly - 1, BRIGHT);
     // Dome and finial with a little rod.
     let dome: Vec<(i32, i32)> = vec![
-        (base_x - lw - 2, ly - 2),
-        (base_x - lw, ly - 5),
-        (base_x - lw / 2, ly - 7),
-        (base_x, ly - 8),
-        (base_x + lw / 2, ly - 7),
-        (base_x + lw, ly - 5),
-        (base_x + lw + 2, ly - 2),
+        (base_x - lw - 2, ly - dome_k(2)),
+        (base_x - lw, ly - dome_k(5)),
+        (base_x - lw / 2, ly - dome_k(7)),
+        (base_x, ly - dome_k(8)),
+        (base_x + lw / 2, ly - dome_k(7)),
+        (base_x + lw, ly - dome_k(5)),
+        (base_x + lw + 2, ly - dome_k(2)),
     ];
     c.polygon(&dome, MID);
-    c.line(base_x + 1, ly - 7, base_x + lw - 1, ly - 5, BRIGHT);
-    c.vline(base_x, top, ly - 8, BRIGHT);
-    c.set(base_x - 1, top + 2, BRIGHT);
-    c.set(base_x + 1, top + 2, BRIGHT);
+    c.line(base_x + 1, ly - dome_k(7), base_x + lw - 1, ly - dome_k(5), BRIGHT);
+    c.vline(base_x, top, ly - dome_k(8), BRIGHT);
+    c.set(base_x - 1, top + 1, BRIGHT);
+    c.set(base_x + 1, top + 1, BRIGHT);
     (base_x, cy)
 }
 

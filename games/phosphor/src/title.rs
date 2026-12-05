@@ -81,7 +81,7 @@ pub fn draw(
         c.polygon(&pts, DIM);
     }
     let drift = (time * 4.0) as i32 % 120;
-    art::ship(c, 200 + drift / 2, 150 - drift / 6, time, MID);
+    art::ship(c, 236 + drift / 3, 170 - drift / 8, time, MID);
     // Name plate over a black box so the radar never fights the letters.
     // Feathered: solid core, ordered-dither falloff over 10px so beams and the
     // radar fade out behind the title instead of ending on a hard edge.

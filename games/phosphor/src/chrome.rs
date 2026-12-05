@@ -184,7 +184,7 @@ pub fn log_box(c: &mut PixelCanvas, log: &Log, time: f32) {
             (total, if idx + 1 == group { MID } else { DIM })
         };
         let text: String = line.chars().take(shown).collect();
-        let y = inner.y + row as i32 * 8;
+        let y = inner.y + 1 + row as i32 * 8;
         let end = c.text(inner.x, y, &text, col);
         if idx >= group && (shown < total || idx + 1 == n) && cursor.is_none() {
             cursor = Some((end, y));
