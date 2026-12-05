@@ -281,7 +281,7 @@ impl Moonlit {
                 Event::EchoEnd(_) => self.set_banner("", "Echo heard", 3.0),
                 Event::NightPassed(n) => self.set_banner("", &format!("Night {}", ui::roman(n)), 4.0),
                 Event::PathLit => self.set_banner("", "The path is lit", 3.5),
-                Event::EndingStart | Event::Footstep => {}
+                Event::EndingStart | Event::Footstep { .. } => {}
             }
         }
     }
@@ -460,12 +460,9 @@ impl Game for Moonlit {
         let res = self.settings.res_scale();
         let internal = ((size.0 as f32 * res).round(), (size.1 as f32 * res).round());
 
-        let (flicker, fog) = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night);
-        {
-            let sc = self.scene.as_mut().unwrap();
-            sc.flicker = flicker;
-            sc.fog = fog;
-        }
+        let echo_t = scene::echo_clock(&self.sim).map(|(_, t)| t).unwrap_or(0.0);
+        let mood = self.scripts.tick(self.sim.time, 1.0 / 60.0, self.sim.night, echo_t, sim::ECHO_LEN);
+        self.scene.as_mut().unwrap().mood = mood;
         let mut renderer = self.renderer.take().unwrap();
         renderer.resize_if_needed(gl, size)?;
         renderer.set_time(self.sim.time);

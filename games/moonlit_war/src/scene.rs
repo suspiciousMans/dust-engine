@@ -39,14 +39,18 @@ pub struct Scene {
     chunk_lod: HashMap<(usize, usize), usize>,
     motes: Vec<Vec3>,
     /// Campfire flicker and fog colour, supplied each frame by the scripts.
-    pub flicker: f32,
-    pub fog: [f32; 3],
+    pub mood: crate::scripting::Mood,
 }
 
-pub fn echo_alpha(t: f32) -> f32 {
-    let fin = (t / 2.5).clamp(0.0, 1.0);
-    let fout = ((ECHO_LEN - t) / 2.5).clamp(0.0, 1.0);
-    fin.min(fout)
+/// Which echo scene is on screen and how far into it (the ending replays the last one).
+pub fn echo_clock(sim: &Sim) -> Option<(usize, f32)> {
+    if let Some(e) = sim.echo {
+        Some((e.index, e.t))
+    } else if sim.phase == Phase::Ending {
+        Some((2, (sim.phase_t * 1.4).min(ECHO_LEN - 3.0)))
+    } else {
+        None
+    }
 }
 
 fn hash(i: f32) -> f32 {
@@ -75,7 +79,7 @@ impl Scene {
                 Vec3::new(hash(f) * 90.0 - 45.0, hash(f + 400.0) * 5.0 + 0.5, hash(f + 800.0) * 90.0 - 45.0)
             })
             .collect();
-        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, flicker: 0.82, fog: [0.032, 0.048, 0.092] })
+        Ok(Self { gfx: Gfx::new(gl)?, chunk_meshes: HashMap::new(), chunk_lod: HashMap::new(), motes, mood: crate::scripting::fallback(0.0, 0, 0.0, ECHO_LEN) })
     }
 
     /// Streams terrain chunk meshes in for the LOD each chunk currently wants.
@@ -107,19 +111,20 @@ impl Scene {
     }
 
     pub fn lights(&self, sim: &Sim) -> Vec<(Vec3, f32, [f32; 3])> {
-        let fl = self.flicker;
+        let fl = self.mood.flicker;
         let f = sim.fire_pos();
         let mut l = vec![(f + Vec3::new(0.0, 1.8, 0.0), 30.0, [1.25 * fl, 0.62 * fl, 0.24 * fl])];
         for c in &sim.party {
             if let Some(p) = c.light() {
-                l.push((p, 18.0, [0.95, 0.62, 0.3]));
+                let k = self.mood.lantern;
+                l.push((p, 18.0, [0.95 * k, 0.62 * k, 0.3 * k]));
             }
         }
         // Pilgrim lantern on the Riverblade steps.
         l.push((SWORD + Vec3::new(104.0, 2.4, -13.0), 14.0, [0.9, 0.55, 0.25]));
-        if let Some(e) = sim.echo {
-            let a = echo_alpha(e.t);
-            let site = sim.world.echoes[e.index.min(sim.world.echoes.len() - 1)].pos;
+        if let Some((index, _)) = echo_clock(sim) {
+            let a = self.mood.echo_alpha;
+            let site = sim.world.echoes[index.min(sim.world.echoes.len() - 1)].pos;
             l.push((site + Vec3::new(0.0, 12.0, 0.0), 70.0, [0.3 * a, 0.55 * a, 1.0 * a]));
         }
         if sim.lantern_anim > 0.01 {
@@ -137,7 +142,7 @@ impl Scene {
             time: sim.time,
             moon_dir: moon_sky_dir(),
             light_dir: moon_light_dir(),
-            fog_color: self.fog,
+            fog_color: self.mood.fog,
             fog_start: 18.0,
             fog_end: 430.0,
             snap: [internal.0, internal.1],
@@ -220,7 +225,7 @@ impl Scene {
 
     fn draw_fire(&self, gl: &glow::Context, sim: &Sim) {
         let g = &self.gfx;
-        let fl = self.flicker;
+        let fl = self.mood.flicker;
         let fire_pos = sim.fire_pos();
         let flame = [
             part(Shape::Cone, Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, Vec3::new(1.5 * fl, 2.2 * fl, 1.5 * fl), [1.0, 0.45, 0.12], 1.6),
@@ -247,19 +252,45 @@ impl Scene {
         self.gfx.draw(gl, &self.gfx.prims.cylinder, &m, [0.0, 0.0, 0.0, 0.5], 0.0);
     }
 
+    /// Draws `parts` flattened onto the ground along the moonlight: a cast shadow.
+    fn cast_shadow(&self, gl: &glow::Context, ground_y: f32, base: &Mat4, parts: &[Part]) {
+        let l = moon_light_dir();
+        let (kx, kz) = (l.x / l.y, l.z / l.y);
+        // x' = x - kx (y - gy), y' = gy + lift, z' = z - kz (y - gy)
+        let proj = Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, -kx, 0.0, -kz, 0.0, 0.0, 0.0, 1.0, 0.0, kx * ground_y, ground_y + 0.04, kz * ground_y, 1.0]);
+        for p in parts {
+            if p.emissive > 0.6 {
+                continue;
+            }
+            let mesh = match p.shape {
+                Shape::Cube => &self.gfx.prims.cube,
+                Shape::Sphere => &self.gfx.prims.sphere,
+                Shape::Cylinder => &self.gfx.prims.cylinder,
+                Shape::Cone => &self.gfx.prims.cone,
+            };
+            self.gfx.draw(gl, mesh, &(proj * *base * p.local), [0.025, 0.04, 0.08, 1.0], 0.0);
+        }
+    }
+
     fn draw_actors(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
         let g = &self.gfx;
-        // Shadows first, blended, so figures stand on them.
+        // Contact blobs, then moonlight shadows, so figures stand on them.
         g.set_blend(gl, true);
         self.blob_shadow(gl, sim, sim.player.pos, 0.7);
         for c in &sim.party {
             self.blob_shadow(gl, sim, c.pos, 0.7);
         }
         g.set_blend(gl, false);
-
-        let p = &sim.player;
+        g.set_fog_cap(gl, 1.0);
         let mut pp = figure_parts([0.16, 0.30, 0.36], 1.85, true);
         pp.push(part(Shape::Cone, Vec3::new(0.0, 0.7, 0.18), Quat::IDENTITY, Vec3::new(0.95, 1.4, 0.35), [0.12, 0.22, 0.27], 0.3));
+        let ground = |p: Vec3| sim.world.support_with(p.x, p.z, p.y + 0.6, sim.lantern_lit);
+        self.cast_shadow(gl, ground(sim.player.pos), &(Mat4::from_translation(sim.player.pos) * Mat4::from_rotation_y(sim.player.yaw)), &pp);
+        for c in &sim.party {
+            self.cast_shadow(gl, ground(c.pos), &(Mat4::from_translation(c.pos) * Mat4::from_rotation_y(c.yaw)), &c.parts(anim_time));
+        }
+
+        let p = &sim.player;
         let (bob, sway) = if p.moving { ((p.stride).sin().abs() * 0.1, (p.stride).sin() * 0.05) } else { ((anim_time * 1.3).sin() * 0.012, 0.0) };
         let pbase = Mat4::from_translation(p.pos + Vec3::new(0.0, bob, 0.0)) * Mat4::from_rotation_y(p.yaw) * Mat4::from_rotation_z(sway);
         draw_parts(gl, g, &pbase, &pp, 1.0, 0.0);
@@ -321,16 +352,10 @@ impl Scene {
     }
 
     fn draw_echo(&self, gl: &glow::Context, sim: &Sim) {
-        let (index, t, a_scale) = if let Some(e) = sim.echo {
-            (e.index, e.t, 1.0)
-        } else if sim.phase == Phase::Ending {
-            (2, (sim.phase_t * 1.4).min(ECHO_LEN - 3.0), 1.0)
-        } else {
-            return;
-        };
+        let Some((index, t)) = echo_clock(sim) else { return };
         let g = &self.gfx;
         g.set_blend(gl, true);
-        let a = echo_alpha(t) * 0.7 * a_scale;
+        let a = self.mood.echo_alpha * 0.7;
         let u = (t / ECHO_LEN).clamp(0.0, 1.0);
         let spear = |x: f32| part(Shape::Cylinder, Vec3::new(x, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8);
         let half = std::f32::consts::FRAC_PI_2;
