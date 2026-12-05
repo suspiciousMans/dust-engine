@@ -237,7 +237,7 @@ void main() { FragColor = vec4(1.0); }
             include_str!("../../../games/sandbox/assets/shaders/mesh.vert"),
             include_str!("../../../games/sandbox/assets/shaders/mesh.frag"),
             0x10e82c4202e2216,
-            0x56229633d0213087,
+            0x7eb4486bcef01382,
         ),
     ];
 
