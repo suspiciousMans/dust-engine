@@ -17,6 +17,7 @@ use crate::nav::{self, Nav, NavEvent, ShipState};
 use crate::nav_view;
 use crate::palette::*;
 use crate::save::Save;
+use crate::station::{self, Station, StationEvent};
 use crate::story::{on_event, Ev, Night, Story, StoryEvent};
 use crate::survey::{Survey, SurveyEvent};
 
@@ -56,6 +57,7 @@ pub struct Shift {
     follow: Vec<(f32, String)>,
     /// Seconds of dimmed beacon left, and the undimmed ranges.
     pub dim: f32,
+    pub station: Station,
     /// A scripted player for tests and demos: answers mail, samples the dish and
     /// makes the final choice ("final_sing", "final_fire", "final_hold" or "" for none).
     pub bot: Option<&'static str>,
@@ -110,6 +112,8 @@ impl Shift {
         if let Some(line) = on_event(story, &StoryEvent::NightStart { night }) {
             log.push(line);
         }
+        let mut station = Station::new(seed.wrapping_add(night as u64 * 31));
+        station.set_faults(night >= 3);
         let survey = Survey::new(&save.flags, story);
         let mut inbox = Inbox::default();
         inbox.restore(&save.inbox, story);
@@ -123,6 +127,7 @@ impl Shift {
             inbox,
             follow: Vec::new(),
             dim: 0.0,
+            station,
             bot: None,
             base_ranges,
             plan,
@@ -179,7 +184,13 @@ impl Shift {
             earned_other: self.earned_other,
             credits_end: self.credits(),
             flags,
-            inbox: self.inbox.items.iter().rev().map(|i| (i.key.clone(), i.answered)).collect(),
+            inbox: self
+                .inbox
+                .items
+                .iter()
+                .rev()
+                .map(|i| (i.key.clone(), i.answered))
+                .collect(),
         }
     }
 
@@ -254,9 +265,17 @@ impl Shift {
 
         // A dimmed beacon reaches less far, and eases back.
         self.dim = (self.dim - dt).max(0.0);
-        let k = if self.dim > 0.0 { 0.6 } else { 1.0 };
+        self.station.brownout = self.dim > 0.0;
+        self.station.forced =
+            (self.dim > 0.0 && self.flags.contains("dish_given")).then_some((station::DISH, 2));
+        let on_station = self.view == View::Console && self.lean > 0.85 && self.tab == Tab::Station;
+        for e in self.station.update(dt, input, on_station) {
+            self.station_event(e, story, &mut sfx);
+        }
+        let k = self.station.beacon_scale();
         self.nav.tune.sweep_range = self.base_ranges.0 * k;
         self.nav.tune.pulse_range = self.base_ranges.1 * k;
+        self.survey.speed = self.station.dish_speed();
 
         self.run_director(story, &mut sfx);
 
@@ -289,7 +308,10 @@ impl Shift {
         self.run_bot(story);
         let on_survey = (self.view == View::Console && self.lean > 0.85 && self.tab == Tab::Survey)
             || self.bot.is_some();
-        for e in self.survey.update(dt, input, story, on_survey, 1.0) {
+        for e in self
+            .survey
+            .update(dt, input, story, on_survey, self.station.dish_power())
+        {
             match e {
                 SurveyEvent::Tick(sig) => {
                     sfx.push(if sig > 0.6 { Sfx::TickHot } else { Sfx::Tick })
@@ -301,6 +323,7 @@ impl Shift {
         // Tension: a night-long baseline, the dead hours, and what has gone wrong.
         let dead = ((self.frac() - 0.72) / 0.28).clamp(0.0, 1.0);
         let target = (self.plan.tension
+            + self.station.dread()
             + 0.45 * dead
             + 0.08 * self.nav.stats.lost as f32
             + if self.glitch > 0.0 { 0.2 } else { 0.0 })
@@ -379,6 +402,19 @@ impl Shift {
             }
             Ev::Flag(f) => {
                 self.flags.insert(f);
+            }
+            Ev::Figure(cam, secs) => {
+                if let Some(i) = station::CAMS.iter().position(|c| *c == cam) {
+                    self.station.summon(i, secs);
+                    self.flags.insert("figure_seen".into());
+                }
+            }
+            Ev::Trip(sys) => {
+                if let Some(i) = station::SYSTEMS.iter().position(|s| *s == sys) {
+                    if self.station.trip(i) {
+                        self.station_event(StationEvent::Tripped(i), story, sfx);
+                    }
+                }
             }
             Ev::Dim(secs) => {
                 self.dim = self.dim.max(secs);
@@ -498,6 +534,9 @@ impl Shift {
                 self.comms_event(ev, story, &mut sink);
             }
         }
+        for t in self.station.tripped.iter_mut() {
+            *t = false;
+        }
         if let Some(i) = self.survey.entries.iter().position(|e| !e.done) {
             self.survey.sel = i;
             if let Some(t) = story.targets.get(&self.survey.entries[i].key) {
@@ -509,12 +548,44 @@ impl Shift {
 
     /// Screenshot aid: park the dish a hair off the first open source.
     pub fn demo_tune(&mut self, story: &Story) {
+        if let Some(f) = self.station.figure.as_mut() {
+            f.stage = 3;
+        }
         if let Some(i) = self.survey.entries.iter().position(|e| !e.done) {
             self.survey.sel = i;
             if let Some(t) = story.targets.get(&self.survey.entries[i].key) {
                 self.survey.freq = t.freq + 0.012;
                 self.survey.gain = t.gain - 0.04;
             }
+        }
+    }
+
+    fn station_event(&mut self, ev: StationEvent, _story: &Story, sfx: &mut Vec<Sfx>) {
+        match ev {
+            StationEvent::Tripped(s) => {
+                self.log
+                    .push(format!("FAULT: {} BREAKER TRIPPED", station::SYSTEMS[s]));
+                sfx.push(Sfx::Warn);
+                self.glitch = self.glitch.max(0.3);
+            }
+            StationEvent::Reset(s) => {
+                self.log
+                    .push(format!("{} BREAKER CLOSED", station::SYSTEMS[s]));
+                sfx.push(Sfx::Confirm);
+            }
+            StationEvent::FigureStep(_) => {
+                sfx.push(Sfx::Heartbeat);
+                self.glitch = self.glitch.max(0.25);
+            }
+            StationEvent::FigureClose => {
+                self.flags.insert("figure_close".into());
+                self.log
+                    .push("THE FIGURE IS AT THE GLASS. IT IS LOOKING AT YOU. THEN IT IS NOT.");
+                self.glitch = self.glitch.max(1.2);
+                sfx.push(Sfx::Static);
+                sfx.push(Sfx::Heartbeat);
+            }
+            StationEvent::FigureGone => {}
         }
     }
 
@@ -640,7 +711,11 @@ impl Shift {
         [
             Badge(self.waiting().min(9) as u8),
             Badge(new_target as u8),
-            Badge(0),
+            Badge(
+                (self.station.any_tripped()
+                    || self.station.figure.is_some()
+                    || self.station.brownout) as u8,
+            ),
             Badge(
                 (self.inbox.unread()
                     + self
@@ -682,7 +757,11 @@ impl Shift {
                 self.inbox.draw(&mut c, story, &self.flags, self.time);
                 kit::hint(&mut c, 252, 14, "1-3", "REPLY");
             }
-            other => chrome::offline(&mut c, other, self.time, self.seed as u32),
+            Tab::Station => {
+                self.station
+                    .draw(&mut c, &self.flags, self.time, self.tension);
+                kit::hint(&mut c, 252, 14, "1-3", "CAM");
+            }
         }
         chrome::log_box(&mut c, &self.log, self.time);
         self.console = c;

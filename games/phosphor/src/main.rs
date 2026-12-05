@@ -15,6 +15,7 @@ mod report;
 mod rng;
 mod save;
 mod shift;
+mod station;
 mod story;
 mod survey;
 mod title;
@@ -49,6 +50,10 @@ struct Opts {
     nobot: bool,
     /// With --night: play the earlier nights with the scripted player first.
     ff: bool,
+    /// Camera to show on the STATION tab.
+    cam: Option<usize>,
+    /// Seconds of game time per frame in --shot mode.
+    step: f32,
     /// Hold the dish just off its target (for screenshots).
     tune: bool,
     seed: u64,
@@ -63,6 +68,7 @@ struct Opts {
 fn parse_args() -> Opts {
     let mut o = Opts {
         frames: 600,
+        step: 1.0 / 60.0,
         seed: 1,
         ..Default::default()
     };
@@ -90,6 +96,13 @@ fn parse_args() -> Opts {
             "--mute" => o.mute = true,
             "--nobot" => o.nobot = true,
             "--ff" => o.ff = true,
+            "--cam" => {
+                o.cam = args
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .map(|n| n.saturating_sub(1))
+            }
+            "--step" => o.step = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.step),
             "--tune" => o.tune = true,
             "--fresh" => o.fresh = true,
             other => eprintln!("unknown argument {other}"),
@@ -229,6 +242,9 @@ impl EngineGame for App2 {
         ctx.platform.sdl.mouse().show_cursor(false);
         self.jump();
         if let Phase::Shift(s) = &mut self.game.phase {
+            if let Some(c) = self.opts.cam {
+                s.station.cam = c;
+            }
             if self.opts.lean {
                 s.view = shift::View::Console;
                 s.lean = 1.0;
@@ -245,7 +261,7 @@ impl EngineGame for App2 {
 
     fn update(&mut self, ctx: &mut Context, dt: f32) -> anyhow::Result<()> {
         let dt = if self.opts.shot.is_some() {
-            1.0 / 60.0
+            self.opts.step
         } else {
             dt.min(0.1)
         };

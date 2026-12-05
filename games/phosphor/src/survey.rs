@@ -41,6 +41,8 @@ pub struct Survey {
     time: f32,
     /// Flash after a sample.
     pub flash: f32,
+    /// Lock speed multiplier (a fully fed dish locks faster).
+    pub speed: f32,
 }
 
 pub const SCOPE: Rect = Rect::new(4, 28, 204, 84);
@@ -72,6 +74,7 @@ impl Survey {
             tick_acc: 0.0,
             time: 0.0,
             flash: 0.0,
+            speed: 1.0,
         }
     }
 
@@ -159,7 +162,7 @@ impl Survey {
                 }
             }
             if self.signal >= LOCK_LEVEL {
-                self.lock += dt / LOCK_SECS;
+                self.lock += dt * self.speed / LOCK_SECS;
             } else {
                 self.lock = (self.lock - dt * 1.2).max(0.0);
             }
