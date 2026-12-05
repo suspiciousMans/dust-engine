@@ -1,0 +1,24 @@
+[package]
+name = "phosphor"
+version = "1.0.0"
+edition = "2021"
+description = "PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt."
+
+[dependencies]
+# The Dust engine, pinned. Needs access to the private suspiciousMans/dust-engine repo.
+dust_engine = { git = "https://github.com/suspiciousMans/dust-engine", rev = "b59297c27c10a1ac3d78aa55902812c79ec50705" }
+sdl2 = "0.37"
+glam = { version = "0.29", features = ["bytemuck"] }
+anyhow = "1.0"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+ron = "0.8"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
