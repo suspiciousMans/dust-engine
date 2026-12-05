@@ -6,6 +6,7 @@ pub mod behavior;
 pub mod camera;
 pub mod camera_rail;
 pub mod class;
+pub mod dialogue;
 pub mod ecs;
 pub mod editor;
 pub mod effects;
