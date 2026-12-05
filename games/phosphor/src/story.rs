@@ -513,7 +513,7 @@ mod tests {
                 i + 1
             );
             assert!(
-                n.title.chars().count() <= 18,
+                n.title.chars().count() <= 16,
                 "night {} title too wide for the card",
                 i + 1
             );

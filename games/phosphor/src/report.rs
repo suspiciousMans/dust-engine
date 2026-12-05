@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::art;
 use crate::audio::Sfx;
 use crate::chrome;
 use crate::input::{Input, Key};
@@ -322,6 +323,13 @@ impl Report {
         match self.stage {
             Stage::Log => {
                 let inner = kit::panel(c, right, "WRITE YOUR LOG", true);
+                art::dawn(
+                    c,
+                    Rect::new(inner.x, inner.bottom() - 46, inner.w, 46),
+                    self.time,
+                    r.home,
+                    r.lost,
+                );
                 let n = story.night(r.night);
                 let mut y = inner.y + 2;
                 for line in kit::wrap(&n.log_prompt, 24) {

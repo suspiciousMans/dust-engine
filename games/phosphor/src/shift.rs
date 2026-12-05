@@ -960,8 +960,19 @@ impl Shift {
         if open < 1.0 {
             return;
         }
-        let head = format!("NIGHT {:02}", self.night + 1);
+        let head = format!(
+            "NIGHT {:02}  {}",
+            self.night + 1,
+            chrome::clock_text(self.clock_min())
+        );
         c.text(r.x + 8, r.y + 5, &head, MID);
+        crate::art::portrait(
+            c,
+            r.right() - 28,
+            r.y + 5,
+            crate::art::Who::Vesper,
+            self.time,
+        );
         let typed = ((t - 0.4) * 30.0).max(0.0) as usize;
         let title: String = self.plan.title.chars().take(typed).collect();
         c.text_scaled(r.x + 8, r.y + 15, &title, BRIGHT, 2);
@@ -980,8 +991,6 @@ impl Shift {
             left = left.saturating_sub(n);
             c.text(r.x + 8, r.y + 36 + i as i32 * 9, &shown, MID);
         }
-        let clock = chrome::clock_text(self.clock_min());
-        c.text_right(r.right() - 8, r.y + 5, &clock, DIM);
     }
 
     /// Layout tests: record every label the console draws.
