@@ -24,6 +24,9 @@ pub struct Save {
     /// Times the cat has been scratched behind the ears.
     #[serde(default)]
     pub pets: u32,
+    /// Slow mode: more room between ships, longer reply timers. Survives a new shift.
+    #[serde(default)]
+    pub slow: bool,
 }
 
 impl Save {

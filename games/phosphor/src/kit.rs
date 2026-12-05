@@ -30,7 +30,7 @@ pub fn pad_label(key: &str) -> &str {
         "ENTER" | "CLICK" => "A",
         "HOLD ENTER" => "HOLD A",
         "ESC" => "B",
-        "R-CLICK" | "C" => "X",
+        "R-CLICK" | "C" | "BKSP" => "X",
         "TAB" | "1-3" => "Y",
         "SPC" | "SPACE" => "RT",
         "SHIFT" => "LT",
@@ -96,6 +96,17 @@ pub fn panel(c: &mut PixelCanvas, r: Rect, title: &str, active: bool) -> Rect {
         c.text(r.x + 8, r.y - 3, title, if active { BRIGHT } else { MID });
     }
     r.inset(4)
+}
+
+/// Blacks out `r` and forgets any recorded text under it, so a note laid over
+/// the picture does not count as overlapping what it hides.
+pub fn cover(c: &mut PixelCanvas, r: Rect) {
+    c.fill_rect(r.x, r.y, r.w, r.h, BLACK);
+    if let Some(log) = &mut c.text_log {
+        log.retain(|b| {
+            b.x >= r.right() || b.x + b.w <= r.x || b.y >= r.bottom() || b.y + b.h <= r.y
+        });
+    }
 }
 
 /// Corner brackets (selection / focus).

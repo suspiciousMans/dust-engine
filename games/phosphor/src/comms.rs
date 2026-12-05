@@ -181,6 +181,11 @@ impl Inbox {
     }
 
     /// Time passing: expiry of threads. `active` is true while the player is on this tab.
+    /// A message is on screen (the clock waits while the player reads).
+    pub fn is_reading(&self) -> bool {
+        !self.items.is_empty()
+    }
+
     pub fn tick(&mut self, dt: f32) -> Vec<CommsEvent> {
         let mut ev = Vec::new();
         for it in &mut self.items {

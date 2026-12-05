@@ -70,6 +70,7 @@
             cues: [
                 (at: 0.02, ev: Message("varga_survey")),
                 (at: 0.04, ev: Target("hiss")),
+                (at: 0.06, ev: Say("n2_dish")),
                 (at: 0.22, ev: Target("u1")),
                 (at: 0.55, ev: SkipBeat),
                 (at: 0.78, ev: Say("n2_dead")),
@@ -95,6 +96,7 @@
             secs: 270.0, spawn_gap: (17.0, 25.0), spawn_until: 0.66, max_ships: 3, tension: 0.4,
             locked: ["STATION"],
             cues: [
+                (at: 0.02, ev: Say("n3_replies")),
                 (at: 0.03, ev: Target("u2")),
                 (at: 0.12, ev: Target("u3")),
                 (at: 0.30, ev: Say("n3_open")),
@@ -125,6 +127,7 @@
             locked: [],
             cues: [
                 (at: 0.02, ev: Message("hale_dez")),
+                (at: 0.04, ev: Say("n4_breakers")),
                 (at: 0.06, ev: Target("u4")),
                 (at: 0.20, ev: Message("orrin_n4")),
                 (at: 0.34, ev: Say("n4_cam")),
@@ -293,6 +296,19 @@
         "home_KESTREL-3": "THE DOCK LIGHT HOLDS GREEN FOR ELEVEN MINUTES. YOU COUNT THEM.",
         "lost_KESTREL-3": "ELEVEN MINUTES OF STATIC. THEN THE SONG, VERY FAR AWAY.",
         // night one
+        // the guided first night (Anselm's notes, found as you go)
+        "tut_plot": "ANSELM'S NOTE: CLICK THE RADAR TO PLOT A LINE HOME FOR THE NEW SHIP. RIGHT-CLICK UNDOES A POINT.",
+        "tut_plot_again": "ANSELM'S NOTE: CLICK WHERE YOU WANT THE SHIP TO GO. THE LAST POINT SHOULD BE THE STATION.",
+        "tut_good": "THE LINE HOLDS. THE SHIP FOLLOWS IT. NO ROCK CAN TAKE A SHIP TONIGHT.",
+        "tut_home": "DOCKED. THAT IS THE WHOLE JOB. ANOTHER SHIP IS COMING: STEER CLEAR OF THE ROCKS.",
+        "tut_second": "NEW CONTACT. PLOT AROUND THE ROCKS. ON LATER NIGHTS THEY SINK SHIPS.",
+        "tut_pulse": "ANSELM'S NOTE: SPACE FIRES THE BEACON PULSE. FIRE IT WHEN A PILOT IS LOST. NOT OFTEN.",
+        "tut_done": "THE NIGHT IS YOURS, KEEPER. ROCKS SINK SHIPS NOW.",
+        "tut_skip": "ANSELM'S NOTE SKIPPED. THE NIGHT IS YOURS.",
+        "hint_plot": "A SHIP IS WAITING FOR A LANE. CLICK THE RADAR TO PLOT A LINE HOME.",
+        "n2_dish": "ANSELM'S NOTE: THE BELT HUMS. OPEN F2 AND TUNE THE DISH WITH THE ARROWS UNTIL THE LOCK FILLS.",
+        "n3_replies": "ANSELM'S NOTE: ANSWER THE ONES YOU CAN. REPLIES HAVE A CLOCK. F4 SHOWS IT, AND THE CLOCK WAITS WHILE YOU READ.",
+        "n4_breakers": "ANSELM'S NOTE: THE BOARD TRIPS BREAKERS. OPEN F3 AND HOLD ENTER ON ONE TO CLOSE IT.",
         "n1_cold": "RELAY ROOM TEMP DROPPING. NO FAULT FOUND.",
         "n1_dead": "ALL SHIPS HOME. THE STATION SETTLES.",
         // night two

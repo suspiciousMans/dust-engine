@@ -139,7 +139,10 @@ impl Game {
         match &mut self.phase {
             Phase::Title { sel } => {
                 let items =
-                    title::items(self.save.night > 0 && self.save.night < story.night_count());
+                    title::items(
+                        self.save.night > 0 && self.save.night < story.night_count(),
+                        self.save.slow,
+                    );
                 let n = items.len();
                 if input.pressed(Key::Down) {
                     *sel = (*sel + 1) % n;
@@ -167,11 +170,20 @@ impl Game {
                         "NEW SHIFT" => {
                             self.save = Save {
                                 endings_seen: std::mem::take(&mut self.save.endings_seen),
+                                slow: self.save.slow,
                                 ..Save::default()
                             };
                             next = Some(Phase::Boot(0.0));
                         }
                         "CONTROLS" => next = Some(Phase::Help),
+                        "PACE: NORMAL" | "PACE: SLOW" => {
+                            self.save.slow = !self.save.slow;
+                            if let Some(p) = &self.save_path {
+                                if let Err(e) = self.save.write(p) {
+                                    log::error!("could not write save {}: {e}", p.display());
+                                }
+                            }
+                        }
                         _ => self.quit = true,
                     }
                 }
@@ -319,7 +331,7 @@ impl Game {
                 title::draw(
                     c,
                     story,
-                    &title::items(has_continue),
+                    &title::items(has_continue, self.save.slow),
                     *sel,
                     self.time,
                     &status,
@@ -492,8 +504,9 @@ mod tests {
     #[test]
     fn quit_item_quits() {
         let (mut g, _) = game("quit");
-        step(&mut g, &[Key::Down]);
-        step(&mut g, &[Key::Down]);
+        for _ in 0..3 {
+            step(&mut g, &[Key::Down]);
+        }
         step(&mut g, &[Key::Enter]);
         assert!(g.quit);
     }
