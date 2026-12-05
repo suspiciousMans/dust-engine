@@ -331,6 +331,22 @@ impl Tour {
                 place_r(g, 4, (0.0, -72.0), 0.0, 0.14, 12.0, 3);
                 free(g, [6.0, 4.0, -70.0], [0.0, 1.0, -88.0]);
             } },
+            Shot { name: "65_look_closer", settle: 24, setup: |g| {
+                place_r(g, 2, (-5.0, -62.0), 0.0, 0.14, 12.0, 1);
+                free(g, [-3.0, 3.2, -56.0], [-8.0, 1.0, -68.0]);
+            } },
+            Shot { name: "66_note_read", settle: 24, setup: |g| {
+                place_r(g, 2, (-7.0, -64.0), 0.0, 0.14, 12.0, 1);
+                g.sim.notes_seen = 0b101;
+                g.sim.say("Dinner for eleven", "Eleven places laid. Seven chairs pulled out for the ones who came. Four pushed in, neatly, for the ones who were never going to.", 99.0);
+                free(g, [-3.0, 3.2, -56.0], [-8.0, 1.0, -68.0]);
+            } },
+            Shot { name: "67_journal", settle: 12, setup: |g| {
+                place_r(g, 2, (-7.0, -64.0), 0.0, 0.14, 12.0, 1);
+                g.sim.notes_seen = (1 << 16) | (1 << 17) | (1 << 18);
+                g.journal_page = 2;
+                g.set_screen(Screen::Journal);
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

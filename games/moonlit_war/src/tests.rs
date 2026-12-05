@@ -768,3 +768,38 @@ fn the_bolt_can_be_climbed_but_only_crossed_with_the_line() {
     assert!(walk_east(0) < 7.0, "crossed the break without the line");
     assert!(walk_east(1 << 4) > 20.0, "could not cross with the line");
 }
+
+#[test]
+fn found_objects_can_be_read_and_survive_a_save() {
+    let mut s = play_sim();
+    // Every note is somewhere a walker can stand.
+    for (i, n) in crate::notes::NOTES.iter().enumerate() {
+        enter(&mut s, n.region);
+        place(&mut s, n.at.0, n.at.1);
+        assert_eq!(s.note_here(), Some(i), "note {} is out of reach", n.title);
+        assert!(s.player.pos.y > -2.0, "note {} is over the void", n.title);
+    }
+    enter(&mut s, 0);
+    place(&mut s, -20.0, -28.0);
+    assert!(!s.note_seen(0));
+    run(&mut s, SimInput { interact: true, ..Default::default() }, 0.05);
+    assert!(s.note_seen(0));
+    assert!(s.line.is_some() || !s.lines.is_empty());
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert!(t.note_seen(0) && !t.note_seen(1));
+}
+
+#[test]
+fn standing_still_makes_the_world_notice() {
+    let mut s = play_sim();
+    place(&mut s, 0.0, 30.0);
+    run(&mut s, SimInput::default(), 14.0);
+    assert!(s.stills_seen & 1 != 0, "no stillness moment after 14s of standing");
+    assert!(s.lines.iter().any(|l| l.text.contains("sword breathing")) || s.line.is_some());
+    // They do not repeat back to back.
+    let before = s.stills_seen;
+    run(&mut s, SimInput::default(), 10.0);
+    assert_eq!(before, s.stills_seen);
+}
