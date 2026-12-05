@@ -24,7 +24,10 @@ impl Rect {
         Self { x, y, w, h }
     }
     pub fn contains(&self, p: Vec2) -> bool {
-        p.x >= self.x as f32 && p.y >= self.y as f32 && p.x < (self.x + self.w) as f32 && p.y < (self.y + self.h) as f32
+        p.x >= self.x as f32
+            && p.y >= self.y as f32
+            && p.x < (self.x + self.w) as f32
+            && p.y < (self.y + self.h) as f32
     }
     pub fn right(&self) -> i32 {
         self.x + self.w
@@ -33,7 +36,12 @@ impl Rect {
         self.y + self.h
     }
     pub fn inset(&self, d: i32) -> Rect {
-        Rect::new(self.x + d, self.y + d, (self.w - 2 * d).max(0), (self.h - 2 * d).max(0))
+        Rect::new(
+            self.x + d,
+            self.y + d,
+            (self.w - 2 * d).max(0),
+            (self.h - 2 * d).max(0),
+        )
     }
 }
 
@@ -156,7 +164,10 @@ mod tests {
         let l = wrap("THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG", 12);
         assert!(l.iter().all(|s| s.chars().count() <= 12), "{l:?}");
         assert_eq!(l.join(" "), "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG");
-        assert_eq!(wrap("SUPERCALIFRAGILISTIC", 5), vec!["SUPERCALIFRAGILISTIC"]);
+        assert_eq!(
+            wrap("SUPERCALIFRAGILISTIC", 5),
+            vec!["SUPERCALIFRAGILISTIC"]
+        );
         assert!(wrap("", 10).is_empty());
     }
 
@@ -181,7 +192,13 @@ mod tests {
         let mut c = PixelCanvas::new(320, 200);
         let inner = panel(&mut c, Rect::new(4, 25, 100, 60), "TITLE", true);
         meter(&mut c, Rect::new(inner.x, inner.y, 60, 7), 0.5, BRIGHT);
-        row(&mut c, Rect::new(inner.x, inner.y + 10, 90, 9), true, "ROW", "OK");
+        row(
+            &mut c,
+            Rect::new(inner.x, inner.y + 10, 90, 9),
+            true,
+            "ROW",
+            "OK",
+        );
         hint(&mut c, 8, 190, "ENTER", "LOCK");
         button(&mut c, Rect::new(200, 100, 40, 11), "GO", true, true);
         brackets(&mut c, Rect::new(0, 0, 320, 200), 5, BRIGHT);

@@ -98,7 +98,13 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
         if r.glow < 0.04 {
             continue;
         }
-        let col = if r.glow > 0.66 { BRIGHT } else if r.glow > 0.3 { MID } else { DIM };
+        let col = if r.glow > 0.66 {
+            BRIGHT
+        } else if r.glow > 0.3 {
+            MID
+        } else {
+            DIM
+        };
         let pts: Vec<(i32, i32)> = r.outline().iter().map(|p| to_plot(*p)).collect();
         c.polygon(&pts, col);
         if r.glow > 0.8 {
@@ -113,7 +119,13 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
             continue;
         }
         let (x, y) = to_plot(g.pos);
-        let col = if g.alpha() > 0.6 { BRIGHT } else if g.alpha() > 0.3 { MID } else { DIM };
+        let col = if g.alpha() > 0.6 {
+            BRIGHT
+        } else if g.alpha() > 0.3 {
+            MID
+        } else {
+            DIM
+        };
         c.rect(x - 2, y - 2, 5, 5, col);
         if g.alpha() > 0.4 {
             c.text(x + 6, y - 3, &g.label, col);
@@ -130,7 +142,11 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
                     let spread = (ship.gone_for * 9.0) as i32 + 2;
                     for k in 0..8 {
                         let a = k as f32 * 0.785 + 0.3;
-                        c.set(x + (a.cos() * spread as f32) as i32, y + (a.sin() * spread as f32) as i32, if ship.gone_for < 1.5 { BRIGHT } else { DIM });
+                        c.set(
+                            x + (a.cos() * spread as f32) as i32,
+                            y + (a.sin() * spread as f32) as i32,
+                            if ship.gone_for < 1.5 { BRIGHT } else { DIM },
+                        );
                     }
                 }
                 c.text(x + 6, y - 3, &ship.callsign, DIM);
@@ -147,7 +163,12 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
             if sel {
                 let d = (*wp - prev).normalize_or_zero();
                 let n = Vec2::new(-d.y, d.x) * 6.0;
-                let (a1, a2, b1, b2) = (to_plot(prev + n), to_plot(prev - n), to_plot(*wp + n), to_plot(*wp - n));
+                let (a1, a2, b1, b2) = (
+                    to_plot(prev + n),
+                    to_plot(prev - n),
+                    to_plot(*wp + n),
+                    to_plot(*wp - n),
+                );
                 c.dotted_line(a1.0, a1.1, b1.0, b1.1, 4, DIM);
                 c.dotted_line(a2.0, a2.1, b2.0, b2.1, 4, DIM);
             }
@@ -159,13 +180,29 @@ pub fn draw(c: &mut PixelCanvas, nav: &Nav, story: &Story, cursor: Option<Vec2>,
         let (x, y) = to_plot(ship.pos);
         let h = ship.heading();
         let n = Vec2::new(-h.y, h.x);
-        c.polygon(&[to_plot(ship.pos + h * 4.0), to_plot(ship.pos - h * 2.5 + n * 2.5), to_plot(ship.pos - h * 2.5 - n * 2.5)], BRIGHT);
+        c.polygon(
+            &[
+                to_plot(ship.pos + h * 4.0),
+                to_plot(ship.pos - h * 2.5 + n * 2.5),
+                to_plot(ship.pos - h * 2.5 - n * 2.5),
+            ],
+            BRIGHT,
+        );
         c.text(x + 7, y - 3, &ship.callsign, if sel { BRIGHT } else { MID });
         if sel {
             kit::brackets(c, Rect::new(x - 6, y - 6, 13, 13), 3, BRIGHT);
         }
         if ship.state == ShipState::Holding && (time * 2.0) as i32 % 2 == 0 {
-            c.text(x + 7, y + 6, if ship.waypoints.is_empty() { "AWAITING LANE" } else { "HOLDING" }, MID);
+            c.text(
+                x + 7,
+                y + 6,
+                if ship.waypoints.is_empty() {
+                    "AWAITING LANE"
+                } else {
+                    "HOLDING"
+                },
+                MID,
+            );
         }
     }
 
@@ -214,16 +251,63 @@ fn side(c: &mut PixelCanvas, nav: &Nav) {
             ShipState::Docked => "HOME",
             ShipState::Lost => "LOST",
         };
-        kit::row(c, Rect::new(inner.x, y, inner.w, 9), sel, &ship.callsign, "");
-        c.text(inner.x + 3, y + 10, status, if ship.state == ShipState::Lost { DIM } else if sel { BRIGHT } else { MID });
+        kit::row(
+            c,
+            Rect::new(inner.x, y, inner.w, 9),
+            sel,
+            &ship.callsign,
+            "",
+        );
+        c.text(
+            inner.x + 3,
+            y + 10,
+            status,
+            if ship.state == ShipState::Lost {
+                DIM
+            } else if sel {
+                BRIGHT
+            } else {
+                MID
+            },
+        );
         y += 22;
     }
 
     let by = SIDE_PANEL.bottom() - 52;
     c.hline(inner.x, inner.right() - 1, by - 3, DIM);
-    kit::kv(c, inner.x, by, inner.w, "HOME", &nav.stats.home.to_string(), BRIGHT);
-    kit::kv(c, inner.x, by + 9, inner.w, "LOST", &nav.stats.lost.to_string(), if nav.stats.lost > 0 { BRIGHT } else { DIM });
+    kit::kv(
+        c,
+        inner.x,
+        by,
+        inner.w,
+        "HOME",
+        &nav.stats.home.to_string(),
+        BRIGHT,
+    );
+    kit::kv(
+        c,
+        inner.x,
+        by + 9,
+        inner.w,
+        "LOST",
+        &nav.stats.lost.to_string(),
+        if nav.stats.lost > 0 { BRIGHT } else { DIM },
+    );
     let ready = 1.0 - nav.pulse_cooldown / nav.tune.pulse_cooldown;
-    c.text(inner.x, by + 22, if nav.pulse_cooldown <= 0.0 { "BEACON READY" } else { "CHARGING" }, if ready >= 1.0 { BRIGHT } else { MID });
-    kit::meter(c, Rect::new(inner.x, by + 31, inner.w, 7), ready, if ready >= 1.0 { BRIGHT } else { MID });
+    c.text(
+        inner.x,
+        by + 22,
+        if nav.pulse_cooldown <= 0.0 {
+            "BEACON READY"
+        } else {
+            "CHARGING"
+        },
+        if ready >= 1.0 { BRIGHT } else { MID },
+    );
+    kit::meter(
+        c,
+        Rect::new(inner.x, by + 31, inner.w, 7),
+        ready,
+        if ready >= 1.0 { BRIGHT } else { MID },
+    );
 }

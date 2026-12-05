@@ -15,11 +15,34 @@ pub struct Save {
     pub flags: BTreeSet<String>,
     pub ships_home: u32,
     pub ships_lost: u32,
+    /// Mail and documents from earlier nights (thread key, reply sent).
+    #[serde(default)]
+    pub inbox: Vec<(String, Option<usize>)>,
 }
 
 impl Save {
+    /// Adds the flags that are worked out from the whole playthrough, just
+    /// before the ending is chosen: `notes_all`, `lost_many`, `lost_none`.
+    pub fn finalize(&mut self, story: &crate::story::Story) {
+        let notes = story.note_targets();
+        if !notes.is_empty()
+            && notes
+                .iter()
+                .all(|(n, _)| self.flags.contains(&format!("note_{n}")))
+        {
+            self.flags.insert("notes_all".into());
+        }
+        if self.ships_lost >= 6 {
+            self.flags.insert("lost_many".into());
+        }
+        if self.ships_lost == 0 {
+            self.flags.insert("lost_none".into());
+        }
+    }
+
     pub fn to_text(&self) -> String {
-        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).expect("save serialises")
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .expect("save serialises")
     }
 
     pub fn from_text(s: &str) -> Result<Self, ron::error::SpannedError> {
@@ -66,7 +89,13 @@ mod tests {
     use super::*;
 
     fn sample() -> Save {
-        let mut s = Save { night: 2, credits: 140, ships_home: 7, ships_lost: 1, ..Default::default() };
+        let mut s = Save {
+            night: 2,
+            credits: 140,
+            ships_home: 7,
+            ships_lost: 1,
+            ..Default::default()
+        };
         s.upgrades.insert("lens".into());
         s.flags.insert("said_goodnight_to_dez".into());
         s

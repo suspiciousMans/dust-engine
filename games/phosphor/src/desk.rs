@@ -49,7 +49,17 @@ fn window(c: &mut PixelCanvas, v: &View) {
         let x = w.x + 3 + (h >> 8) as i32 % (w.w - 6);
         let y = w.y + 3 + (h >> 18) as i32 % (w.h - 18);
         let tw = ((v.time * (0.6 + (h % 7) as f32 * 0.15) + i as f32).sin() > 0.82) as i32;
-        c.set(x, y, if tw == 1 { BRIGHT } else if h % 5 == 0 { MID } else { DIM });
+        c.set(
+            x,
+            y,
+            if tw == 1 {
+                BRIGHT
+            } else if h % 5 == 0 {
+                MID
+            } else {
+                DIM
+            },
+        );
     }
     // The moonlet and the beacon mast.
     let ground = w.y + w.h - 12;
@@ -70,16 +80,32 @@ fn window(c: &mut PixelCanvas, v: &View) {
     for k in 0..6 {
         let spread = (k as f32 - 2.5) * 0.045;
         for d in (4..reach as i32).step_by(2) {
-            let p = Vec2::new(mx as f32, (my) as f32) + (dir + Vec2::new(0.0, spread)).normalize() * d as f32;
+            let p = Vec2::new(mx as f32, (my) as f32)
+                + (dir + Vec2::new(0.0, spread)).normalize() * d as f32;
             let (x, y) = (p.x as i32, p.y as i32);
             if x > w.x + 1 && y > w.y + 1 && y < ground - 1 && (x + y + k) % 2 == 0 {
                 c.set(x, y, if k == 2 || k == 3 { MID } else { DIM });
             }
         }
     }
-    c.fill_rect(mx - 1, my - 2, 3, 3, if facing > 0.0 || v.pulse > 0.2 { BRIGHT } else { MID });
+    c.fill_rect(
+        mx - 1,
+        my - 2,
+        3,
+        3,
+        if facing > 0.0 || v.pulse > 0.2 {
+            BRIGHT
+        } else {
+            MID
+        },
+    );
     if v.pulse > 0.0 {
-        c.circle(mx, my - 1, (v.pulse * 18.0) as i32 + 3, if v.pulse > 0.5 { BRIGHT } else { MID });
+        c.circle(
+            mx,
+            my - 1,
+            (v.pulse * 18.0) as i32 + 3,
+            if v.pulse > 0.5 { BRIGHT } else { MID },
+        );
     }
     // Frame with a deep sill.
     c.rect(w.x - 2, w.y - 2, w.w + 4, w.h + 4, MID);
@@ -113,17 +139,40 @@ fn cat(c: &mut PixelCanvas, v: &View) {
     c.rect(x - 22, y + 14, 66, 22, MID);
     c.hline(x - 20, x + 40, y + 18, DIM);
     for i in 0..6 {
-        c.set(x - 16 + i * 5, y + 26, if ((v.time * 1.5) as i32 + i) % 3 == 0 { BRIGHT } else { DIM });
+        c.set(
+            x - 16 + i * 5,
+            y + 26,
+            if ((v.time * 1.5) as i32 + i) % 3 == 0 {
+                BRIGHT
+            } else {
+                DIM
+            },
+        );
     }
     let breathe = ((v.time * 1.1).sin() * 0.6) as i32;
     // Loaf body and head.
-    blob(c, &[(x, y + 6 - breathe, 11), (x + 14, y + 8, 8), (x - 10, y + 8, 7)], &[(x - 12, y + 6, 36, 8)]);
+    blob(
+        c,
+        &[
+            (x, y + 6 - breathe, 11),
+            (x + 14, y + 8, 8),
+            (x - 10, y + 8, 7),
+        ],
+        &[(x - 12, y + 6, 36, 8)],
+    );
     let head_up = v.tension > 0.55;
     let (hx, hy) = (x - 14, y + if head_up { -1 } else { 4 });
     blob(c, &[(hx, hy, 6)], &[]);
     // Ears.
     for (ex, dir) in [(hx - 5, -1), (hx + 2, 1)] {
-        c.polygon(&[(ex, hy - 4), (ex + 3, hy - 4), (ex + if dir < 0 { 0 } else { 3 }, hy - 9)], MID);
+        c.polygon(
+            &[
+                (ex, hy - 4),
+                (ex + 3, hy - 4),
+                (ex + if dir < 0 { 0 } else { 3 }, hy - 9),
+            ],
+            MID,
+        );
     }
     // Eyes: closed lines most of the time, amber slits when she wakes, rarely a blink.
     let open = head_up || ((v.time * 0.37).sin() > 0.97);
@@ -202,7 +251,13 @@ fn ledger(c: &mut PixelCanvas, v: &View) {
         c.line(lx + 4, ly, lx, ly + 4, MID);
     }
     // A pen.
-    c.line(r.right() - 6, r.bottom() + 6, r.right() + 8, r.bottom() - 6, MID);
+    c.line(
+        r.right() - 6,
+        r.bottom() + 6,
+        r.right() + 8,
+        r.bottom() - 6,
+        MID,
+    );
 }
 
 fn keyboard(c: &mut PixelCanvas, v: &View) {
@@ -212,7 +267,13 @@ fn keyboard(c: &mut PixelCanvas, v: &View) {
     for row in 0..3 {
         for col in 0..20 {
             let lit = ((v.time * 7.0) as i32 + col * 3 + row) % 97 == 0;
-            c.fill_rect(r.x + 3 + col * 6, r.y + 3 + row * 4, 4, 2, if lit { BRIGHT } else { DIM });
+            c.fill_rect(
+                r.x + 3 + col * 6,
+                r.y + 3 + row * 4,
+                4,
+                2,
+                if lit { BRIGHT } else { DIM },
+            );
         }
     }
 }
@@ -224,7 +285,17 @@ fn monitor(c: &mut PixelCanvas, v: &View, lean: f32) {
     c.rect(94, 84, 132, 88, DIM);
     c.hline(120, 200, 178, DIM);
     // Screen: the live console, shrunk.
-    c.blit_scaled(v.console, 0, 0, v.console.width(), v.console.height(), SCREEN.x, SCREEN.y, SCREEN.w, SCREEN.h);
+    c.blit_scaled(
+        v.console,
+        0,
+        0,
+        v.console.width(),
+        v.console.height(),
+        SCREEN.x,
+        SCREEN.y,
+        SCREEN.w,
+        SCREEN.h,
+    );
     if lean < 0.05 {
         // A slight glass reflection and a status LED.
         for i in 0..SCREEN.w / 3 {
@@ -232,7 +303,12 @@ fn monitor(c: &mut PixelCanvas, v: &View, lean: f32) {
         }
         let blink = v.waiting > 0 && (v.time * 3.0) as i32 % 2 == 0;
         c.fill_rect(212 + 4, 168, 4, 2, if blink { BRIGHT } else { DIM });
-        c.text(100, 164, if v.waiting > 0 { "CONTACT" } else { "" }, if blink { BRIGHT } else { MID });
+        c.text(
+            100,
+            164,
+            if v.waiting > 0 { "CONTACT" } else { "" },
+            if blink { BRIGHT } else { MID },
+        );
     }
 }
 
@@ -255,12 +331,27 @@ pub fn draw(c: &mut PixelCanvas, v: &View, lean: f32) {
         let e = lean * lean * (3.0 - 2.0 * lean);
         let l = |a: i32, b: i32| (a as f32 + (b - a) as f32 * e).round() as i32;
         c.fill_rect(0, 0, 0, 0, BLACK);
-        let (x, y, w, h) = (l(SCREEN.x, 0), l(SCREEN.y, 0), l(SCREEN.w, 320), l(SCREEN.h, 200));
+        let (x, y, w, h) = (
+            l(SCREEN.x, 0),
+            l(SCREEN.y, 0),
+            l(SCREEN.w, 320),
+            l(SCREEN.h, 200),
+        );
         // Dim the room as we lean in.
         if lean > 0.3 {
             c.fill_rect(0, 0, 320, 200, BLACK);
         }
-        c.blit_scaled(v.console, 0, 0, v.console.width(), v.console.height(), x, y, w, h);
+        c.blit_scaled(
+            v.console,
+            0,
+            0,
+            v.console.width(),
+            v.console.height(),
+            x,
+            y,
+            w,
+            h,
+        );
     }
 }
 
@@ -280,18 +371,37 @@ mod tests {
     fn booth_draws_and_uses_amber_only_where_allowed() {
         let console = PixelCanvas::new(320, 200);
         let mut c = PixelCanvas::new(320, 200);
-        let v = View { time: 3.0, sweep: 0.5, pulse: 0.0, tension: 0.8, waiting: 1, home: 7, lost: 2, console: &console };
+        let v = View {
+            time: 3.0,
+            sweep: 0.5,
+            pulse: 0.0,
+            tension: 0.8,
+            waiting: 1,
+            home: 7,
+            lost: 2,
+            console: &console,
+        };
         draw(&mut c, &v, 0.0);
         assert!(lit(&c) > 1500, "booth is nearly empty");
-        let amber = c.pixels().chunks(4).filter(|p| p[0] == 255 && p[1] == 0xB3).count();
+        let amber = c
+            .pixels()
+            .chunks(4)
+            .filter(|p| p[0] == 255 && p[1] == 0xB3)
+            .count();
         assert!(amber > 20, "the mug should be amber");
         // Amber lives only on the mug (left) and the cat (right), never in the window or on the monitor.
         for y in 0..200 {
             for x in 0..320 {
                 let p = c.get(x, y).unwrap();
                 if p == AMBER {
-                    assert!(!(WINDOW.contains(Vec2::new(x as f32, y as f32))), "amber in the window at {x},{y}");
-                    assert!(!SCREEN.contains(Vec2::new(x as f32, y as f32)), "amber on the screen at {x},{y}");
+                    assert!(
+                        !(WINDOW.contains(Vec2::new(x as f32, y as f32))),
+                        "amber in the window at {x},{y}"
+                    );
+                    assert!(
+                        !SCREEN.contains(Vec2::new(x as f32, y as f32)),
+                        "amber on the screen at {x},{y}"
+                    );
                 }
             }
         }
@@ -302,7 +412,16 @@ mod tests {
         let mut console = PixelCanvas::new(320, 200);
         console.fill_rect(10, 10, 50, 50, BRIGHT);
         let mut c = PixelCanvas::new(320, 200);
-        let v = View { time: 0.0, sweep: 0.0, pulse: 0.0, tension: 0.0, waiting: 0, home: 0, lost: 0, console: &console };
+        let v = View {
+            time: 0.0,
+            sweep: 0.0,
+            pulse: 0.0,
+            tension: 0.0,
+            waiting: 0,
+            home: 0,
+            lost: 0,
+            console: &console,
+        };
         draw(&mut c, &v, 1.0);
         assert_eq!(c.pixels(), console.pixels());
     }

@@ -60,14 +60,26 @@ impl Input {
     /// A script-friendly constructor for tests.
     #[allow(dead_code)]
     pub fn with_pressed(keys: &[Key]) -> Self {
-        Self { pressed: keys.to_vec(), held: keys.to_vec(), ..Default::default() }
+        Self {
+            pressed: keys.to_vec(),
+            held: keys.to_vec(),
+            ..Default::default()
+        }
     }
     #[allow(dead_code)]
     pub fn with_held(keys: &[Key]) -> Self {
-        Self { held: keys.to_vec(), ..Default::default() }
+        Self {
+            held: keys.to_vec(),
+            ..Default::default()
+        }
     }
     #[allow(dead_code)]
     pub fn clicking(at: Vec2) -> Self {
-        Self { mouse: Some(at), click: true, mouse_moved: true, ..Default::default() }
+        Self {
+            mouse: Some(at),
+            click: true,
+            mouse_moved: true,
+            ..Default::default()
+        }
     }
 }
