@@ -12,11 +12,13 @@ pub struct Settings {
     pub pixel: u8,
     pub volume: f32,
     pub fov: f32,
+    /// The siege at the fire from the second night on.
+    pub long_night: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { sensitivity: 1.0, invert_y: false, bloom: true, pixel: 1, volume: 0.8, fov: 58.0 }
+        Self { sensitivity: 1.0, invert_y: false, bloom: true, pixel: 1, volume: 0.8, fov: 58.0, long_night: true }
     }
 }
 

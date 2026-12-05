@@ -130,6 +130,14 @@ impl Scene {
                 l.push((p, 18.0, [0.95 * k, 0.62 * k, 0.3 * k]));
             }
         }
+        // Lit rune plates glow.
+        for v in &sim.world.vaults {
+            for k in 0..2 {
+                if v.hold[k] > 0.0 && v.open < 1.0 {
+                    l.push((v.plates[k] + Vec3::new(0.0, 1.2, 0.0), 12.0, [0.35, 0.55, 1.0]));
+                }
+            }
+        }
         // The Wizard's lantern when a player (or the leader's body) carries it.
         if sim.kind_of(0) == crate::party::Kind::Wizard {
             let k = self.mood.lantern;
@@ -275,8 +283,11 @@ impl Scene {
 
         self.draw_pools(gl, sim, eye);
         self.draw_fire(gl, sim);
+        self.draw_vaults(gl, sim, anim_time);
+        self.draw_song_plates(gl, sim, anim_time);
         self.draw_actors(gl, sim, anim_time);
         self.draw_watchers(gl, sim, eye);
+        self.draw_siege(gl, sim, anim_time);
         self.draw_motes(gl, sim);
         self.draw_drift(gl, sim);
         self.draw_echo(gl, sim);
@@ -352,6 +363,22 @@ impl Scene {
         }
     }
 
+    /// The vault's moving parts: the door slab and the two rune plates.
+    fn draw_vaults(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        for v in &sim.world.vaults {
+            let sink = v.open * v.open * (3.0 - 2.0 * v.open) * 5.3;
+            let door = crate::world::part(Shape::Model(Model::SealDoor), v.center + Vec3::new(0.0, -sink, 4.5), Quat::IDENTITY, Vec3::ONE, [1.0; 3], 0.0);
+            draw_parts(gl, g, &Mat4::IDENTITY, &[door], 1.0, 0.0);
+            for k in 0..2 {
+                let lit = (v.hold[k] / 3.0).clamp(0.0, 1.0);
+                let pulse = if v.open >= 1.0 { 0.9 } else { 0.25 + 1.7 * lit * (0.85 + 0.15 * (anim_time * 6.0).sin()) };
+                let plate = crate::world::part(Shape::Model(Model::RunePlate), v.plates[k] + Vec3::new(0.0, -0.05 - 0.12 * lit, 0.0), Quat::IDENTITY, Vec3::ONE, [1.0; 3], pulse);
+                draw_parts(gl, g, &Mat4::IDENTITY, &[plate], 1.0, 0.0);
+            }
+        }
+    }
+
     fn draw_actors(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
         let g = &self.gfx;
         // Contact blobs, then moonlight shadows, so figures stand on them.
@@ -392,6 +419,42 @@ impl Scene {
             }
             g.set_blend(gl, false);
         }
+    }
+
+    /// Four plates around the camp fire; they glow when the stones sing.
+    fn draw_song_plates(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        let tint = [[0.45, 0.85, 0.8], [0.75, 0.55, 1.0], [0.9, 0.75, 0.45], [1.0, 0.55, 0.45]];
+        for k in 0..4 {
+            let lit = sim.song.as_ref().map_or(0.0, |s| (s.lit[k] / 0.75).clamp(0.0, 1.0));
+            let on = sim.song.as_ref().map_or(false, |s| s.on[k]);
+            let done = sim.song_done();
+            let glow = 0.12 + 1.9 * lit + if on { 0.6 } else { 0.0 } + if done { 0.25 + 0.1 * (anim_time * 2.0 + k as f32).sin() } else { 0.0 };
+            let c = tint[k];
+            let p = sim.plate_pos(k) + Vec3::new(0.0, -0.05 - 0.1 * lit, 0.0);
+            let plate = crate::world::part(Shape::Model(Model::RunePlate), p, Quat::IDENTITY, Vec3::ONE, c, glow);
+            draw_parts(gl, g, &Mat4::IDENTITY, &[plate], 1.0, 0.0);
+        }
+    }
+
+    /// The Long Night: shades walking in, and a ring of pale light where someone is down.
+    fn draw_siege(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        let Some(siege) = sim.siege.as_ref() else { return };
+        for (i, sh) in siege.shades.iter().enumerate() {
+            let sway = 1.0 + 0.06 * (anim_time * 2.3 + i as f32 * 1.7).sin();
+            let base = Mat4::from_translation(sh.pos) * Mat4::from_rotation_y(sh.yaw + std::f32::consts::PI) * Mat4::from_scale(Vec3::new(sway, 0.92, sway));
+            draw_parts(gl, g, &base, &crate::cast::watcher(2.9, true), 1.0, 0.0);
+        }
+        g.set_blend(gl, true);
+        for i in 0..sim.players() {
+            let Some(prog) = sim.downed.get(i).copied().flatten() else { continue };
+            let p = sim.pos_of(i);
+            let pulse = 0.7 + 0.3 * (anim_time * 5.0).sin();
+            let ring = crate::world::part(Shape::Cylinder, Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Vec3::new(5.0 + prog * 2.0, 0.05, 5.0 + prog * 2.0), [1.0, 0.55 + 0.4 * prog, 0.5 + 0.4 * prog], 1.0);
+            draw_parts_vc(gl, g, &Mat4::from_translation(p), &[ring], 0.35 * pulse, 0.5, 0.0);
+        }
+        g.set_blend(gl, false);
     }
 
     fn draw_watchers(&self, gl: &glow::Context, sim: &Sim, eye: Vec3) {
