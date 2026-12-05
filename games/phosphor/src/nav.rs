@@ -150,13 +150,13 @@ impl Nav {
     fn make_belt(rng: &mut Rng) -> Vec<Rock> {
         let mut rocks: Vec<Rock> = Vec::new();
         let mut tries = 0;
-        while rocks.len() < 26 && tries < 2000 {
+        while rocks.len() < 22 && tries < 4000 {
             tries += 1;
             let anchor = Vec2::new(rng.range(58.0, 172.0), rng.range(8.0, PLOT_H - 8.0));
             if anchor.distance(STATION) < 40.0 {
                 continue;
             }
-            if rocks.iter().any(|r| r.anchor.distance(anchor) < 19.0) {
+            if rocks.iter().any(|r| r.anchor.distance(anchor) < 24.0) {
                 continue;
             }
             let mut shape = [1.0; 8];
@@ -165,14 +165,14 @@ impl Nav {
             }
             let omega = rng.range(0.07, 0.22) * if rng.f32() < 0.5 { -1.0 } else { 1.0 };
             let phase = rng.range(0.0, std::f32::consts::TAU);
-            let orbit_r = rng.range(4.0, 11.0);
+            let orbit_r = rng.range(3.0, 8.0);
             rocks.push(Rock {
                 anchor,
                 orbit_r,
                 phase,
                 omega,
                 pos: anchor + Vec2::new(phase.cos(), phase.sin()) * orbit_r,
-                radius: rng.range(3.0, 6.5),
+                radius: rng.range(2.8, 6.0),
                 shape,
                 angle: rng.range(0.0, 6.28),
                 spin: rng.range(-0.6, 0.6),
@@ -355,7 +355,7 @@ impl Nav {
 
     fn fly(ship: &mut Ship, rocks: &[Rock], dt: f32, time: f32) {
         let cruise = 6.0 + 3.5 * ship.skill;
-        let max_accel = 7.0;
+        let max_accel = 11.0;
 
         let mut desired = Vec2::ZERO;
         if ship.next < ship.waypoints.len() {
@@ -368,7 +368,7 @@ impl Nav {
                 // Unsteady pilots weave a little around the line they were given.
                 let dir = to / dist;
                 let perp = Vec2::new(-dir.y, dir.x);
-                let weave = (time * 1.3 + ship.wobble_phase).sin() * (1.0 - ship.skill) * 0.9;
+                let weave = (time * 1.3 + ship.wobble_phase).sin() * (1.0 - ship.skill) * 0.45;
                 let mut speed = cruise.min(dist * 2.0 + 1.0);
                 // Nervous pilots slow down when something unseen might be ahead.
                 let ahead = ship.pos + ship.heading() * 20.0;
@@ -394,45 +394,78 @@ impl Nav {
     }
 
     /// Plots a corridor for the selected ship the way a careful player would:
-    /// a few waypoints that swerve around rocks as they are *right now*.
-    /// Used by the demo/autoplay mode and by tests.
+    /// the cheapest path to the dock that keeps clear of rocks *as they are
+    /// right now* (Dijkstra over a 4 px grid). Used by the demo/autoplay mode
+    /// and tests, and a natural base for an "auto-plot" station upgrade.
     pub fn auto_corridor(&mut self) {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+
         let Some(i) = self.selected else { return };
         let start = self.ships[i].pos;
-        let n = 7;
-        let mut prev_off = 0.0f32;
-        let mut prev = start;
-        let mut pts = Vec::new();
-        for k in 1..n {
-            let t = k as f32 / n as f32;
-            let base = start.lerp(STATION, t);
-            let mut best = (f32::MAX, 0.0f32);
-            for off in (-9..=9).map(|o| o as f32 * 7.0) {
-                let p = base + Vec2::new(0.0, off);
-                if p.y < 6.0 || p.y > PLOT_H - 6.0 {
-                    continue;
-                }
-                let mut cost = (off - prev_off).abs() * 0.15 + off.abs() * 0.05;
-                // Judge the whole leg, not just its end point.
-                for s in 0..=6 {
-                    let q = prev.lerp(p, s as f32 / 6.0);
-                    for r in &self.rocks {
-                        let gap = r.pos.distance(q) - r.radius;
-                        if gap < 14.0 {
-                            cost += (14.0 - gap) * 4.0;
-                        }
+        const CELL: f32 = 4.0;
+        let (gw, gh) = ((PLOT_W / CELL) as i32 + 1, (PLOT_H / CELL) as i32 + 1);
+        let idx = |x: i32, y: i32| (y * gw + x) as usize;
+        let center = |x: i32, y: i32| Vec2::new(x as f32 * CELL, y as f32 * CELL);
+
+        // Per-cell step cost: 10 = free space, more near rocks, huge inside the safety margin.
+        let mut cost = vec![10u32; (gw * gh) as usize];
+        for y in 0..gh {
+            for x in 0..gw {
+                let p = center(x, y);
+                for r in &self.rocks {
+                    let gap = r.pos.distance(p).min(r.anchor.distance(p) - r.orbit_r * 0.5) - r.radius;
+                    if gap < 8.5 {
+                        cost[idx(x, y)] += 4000;
+                    } else if gap < 15.0 {
+                        cost[idx(x, y)] += ((15.0 - gap) * 14.0) as u32;
                     }
                 }
-                if cost < best.0 {
-                    best = (cost, off);
+            }
+        }
+        let cell_of = |p: Vec2| ((p.x / CELL).round().clamp(0.0, (gw - 1) as f32) as i32, (p.y / CELL).round().clamp(0.0, (gh - 1) as f32) as i32);
+        let (sx, sy) = cell_of(start);
+        let (tx, ty) = cell_of(STATION);
+        let mut dist = vec![u32::MAX; (gw * gh) as usize];
+        let mut from = vec![usize::MAX; (gw * gh) as usize];
+        let mut heap = BinaryHeap::new();
+        dist[idx(sx, sy)] = 0;
+        heap.push(Reverse((0u32, sx, sy)));
+        while let Some(Reverse((d, x, y))) = heap.pop() {
+            if d > dist[idx(x, y)] {
+                continue;
+            }
+            if (x, y) == (tx, ty) {
+                break;
+            }
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= gw || ny >= gh {
+                    continue;
+                }
+                let step = if dx != 0 && dy != 0 { 14 } else { 10 };
+                let nd = d + cost[idx(nx, ny)] * step / 10;
+                if nd < dist[idx(nx, ny)] {
+                    dist[idx(nx, ny)] = nd;
+                    from[idx(nx, ny)] = idx(x, y);
+                    heap.push(Reverse((nd, nx, ny)));
                 }
             }
-            prev_off = best.1;
-            prev = base + Vec2::new(0.0, best.1);
-            pts.push(prev);
         }
-        for p in pts {
-            self.add_waypoint(p);
+        let mut path = Vec::new();
+        let mut cur = idx(tx, ty);
+        while cur != usize::MAX && cur != idx(sx, sy) {
+            path.push(Vec2::new((cur as i32 % gw) as f32 * CELL, (cur as i32 / gw) as f32 * CELL));
+            cur = from[cur];
+        }
+        path.reverse();
+        // Keep a waypoint roughly every 24 px; the last one is the dock.
+        let mut last = start;
+        for p in path {
+            if p.distance(last) >= 24.0 && p.distance(STATION) > DOCK_R + 14.0 {
+                self.add_waypoint(p);
+                last = p;
+            }
         }
         self.add_waypoint(STATION);
     }
@@ -451,7 +484,7 @@ mod tests {
         let a = Nav::new(7);
         let b = Nav::new(7);
         assert_eq!(a.rocks.len(), b.rocks.len());
-        assert!(a.rocks.len() >= 18);
+        assert!(a.rocks.len() >= 16);
         for (x, y) in a.rocks.iter().zip(&b.rocks) {
             assert_eq!(x.pos, y.pos);
         }
@@ -572,5 +605,56 @@ mod tests {
             assert!(n.ships.iter().filter(|s| s.active()).count() <= MAX_ACTIVE_SHIPS);
         }
         assert!(n.ships.len() + (n.stats.home + n.stats.lost) as usize >= 3);
+    }
+}
+
+#[cfg(test)]
+mod balance {
+    use super::*;
+
+    /// A careful (auto) player should get most ships home; a careless one should not.
+    #[test]
+    fn careful_play_mostly_succeeds() {
+        let s = Story::builtin();
+        let (mut home, mut lost) = (0, 0);
+        for seed in 1..=12u64 {
+            let mut n = Nav::new(seed);
+            for step in 0..(240.0 * 30.0) as usize {
+                for i in 0..n.ships.len() {
+                    if n.ships[i].active() && n.ships[i].waypoints.is_empty() && n.ships[i].age_secs() > 1.0 {
+                        n.selected = Some(i);
+                        n.auto_corridor();
+                    }
+                }
+                n.update(1.0 / 30.0, &s, true);
+                let _ = step;
+            }
+            home += n.stats.home;
+            lost += n.stats.lost;
+        }
+        println!("careful play: home {home} lost {lost}");
+        assert!(home as f32 / (home + lost).max(1) as f32 > 0.75, "home {home} lost {lost}");
+    }
+
+    /// Ignoring the rocks should be punished.
+    #[test]
+    fn careless_play_loses_ships() {
+        let s = Story::builtin();
+        let (mut home, mut lost) = (0, 0);
+        for seed in 1..=12u64 {
+            let mut n = Nav::new(seed);
+            for _ in 0..(240.0 * 30.0) as usize {
+                for i in 0..n.ships.len() {
+                    if n.ships[i].active() && n.ships[i].waypoints.is_empty() && n.ships[i].age_secs() > 1.0 {
+                        n.selected = Some(i);
+                        n.add_waypoint(STATION);
+                    }
+                }
+                n.update(1.0 / 30.0, &s, true);
+            }
+            home += n.stats.home;
+            lost += n.stats.lost;
+        }
+        assert!(lost > home, "straight lines should usually fail: home {home} lost {lost}");
     }
 }
