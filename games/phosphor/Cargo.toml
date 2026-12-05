@@ -1,0 +1,15 @@
+[package]
+name = "phosphor"
+version = "0.1.0"
+edition = "2021"
+description = "PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+sdl2.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
