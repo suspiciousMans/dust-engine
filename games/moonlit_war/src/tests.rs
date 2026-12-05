@@ -382,6 +382,7 @@ fn fuzzed_input_never_breaks_the_world() {
             run: rnd() > 0.3,
             interact: rnd() > 0.99,
             ability: rnd() > 0.995,
+            flare: rnd() > 0.99,
             look: Vec2::new(rnd() * 0.2, rnd() * 0.1),
             confirm: rnd() > 0.9,
             nav: (rnd() * 2.0) as i32,
@@ -833,4 +834,33 @@ fn watchers_creep_only_when_unseen() {
         s.events.clear();
     }
     assert!(taken, "an unwatched watcher never reached the Walker");
+}
+
+#[test]
+fn flare_holds_watchers_back() {
+    let mut s = play_sim();
+    place(&mut s, 0.0, 60.0);
+    s.last_safe = s.player.pos;
+    let w0 = s.world.staring.iter().position(|w| w.from_night == 0).expect("a night-0 watcher");
+    let spot = Vec3::new(0.0, 0.0, 40.0);
+    s.world.staring[w0].pos = spot;
+    s.world.staring[w0].home = spot;
+    for w in s.world.staring.iter_mut().enumerate().filter(|(i, _)| *i != w0) {
+        w.1.from_night = 99;
+    }
+    s.cam_yaw = std::f32::consts::PI;
+    let flare = SimInput { flare: true, ..Default::default() };
+    s.step(&flare, DT);
+    assert!(s.events.iter().any(|e| *e == Event::Flare));
+    assert!(s.oil < 0.6, "a flare costs oil");
+    let after = s.world.staring[w0].pos;
+    assert!(after.z < spot.z - 10.0, "the flare should drive it away: {after:?}");
+    // Held: looking away for a few seconds does not bring it closer.
+    run(&mut s, SimInput::default(), 5.0);
+    assert!((s.world.staring[w0].pos.z - after.z).abs() < 0.5, "it crept while held");
+    // A second flare needs oil.
+    s.oil = 0.2;
+    s.events.clear();
+    s.step(&flare, DT);
+    assert!(!s.events.iter().any(|e| *e == Event::Flare), "flared without oil");
 }

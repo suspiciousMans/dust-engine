@@ -257,6 +257,7 @@ impl Moonlit {
             run: inp.is_key_down(Keycode::LShift) || inp.is_key_down(Keycode::RShift),
             interact: inp.just_pressed(Keycode::E),
             ability: inp.just_pressed(Keycode::Q),
+            flare: inp.just_pressed(Keycode::F),
             look,
             confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left),
             nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S)) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W)) as i32,
@@ -304,7 +305,7 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked | Event::Flare => {}
                 Event::Taken => self.set_banner("", "They were close. The dream sets you back.", 3.0),
             }
         }
@@ -374,6 +375,7 @@ impl Moonlit {
             fade,
             center_text: None,
             controls_hint: if s.phase == Phase::Play { (1.0 - (s.phase_t - 18.0) / 3.0).clamp(0.0, 1.0) * (s.night == 0) as u8 as f32 } else { 0.0 },
+            oil: (s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none() && (s.oil < 0.999 || s.flare_t > 0.0 || s.watcher_near(50.0))).then(|| (s.oil, s.flare_t)),
             show_hud: s.phase == Phase::Play && s.echo.is_none() && s.dialogue.is_none(),
             dialogue: s.dialogue_view().map(|v| ui::DialogueModel { speaker: v.speaker, text: v.text, visible: v.visible, choices: v.choices, cursor: v.cursor, t: v.age, line_done: v.line_done }),
         }

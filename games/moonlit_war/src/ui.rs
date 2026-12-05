@@ -150,6 +150,8 @@ pub struct HudModel {
     pub fade: f32,
     pub center_text: Option<String>,
     pub controls_hint: f32,
+    /// Lantern oil (0..1) and the flare flash, shown while either matters.
+    pub oil: Option<(f32, f32)>,
     pub show_hud: bool,
     pub dialogue: Option<DialogueModel>,
 }
@@ -282,7 +284,24 @@ pub fn draw_hud(p: &Painter, m: &Metrics, h: &HudModel) {
     }
     // First-minute controls hint.
     if h.controls_hint > 0.01 {
-        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+        tracked(p, Pos2::new(mg, m.h - 26.0 * u), Align2::LEFT_BOTTOM, "WASD  MOVE      MOUSE  LOOK      SHIFT  RUN      M  MAP      J  JOURNAL      F  FLARE      ESC  PAUSE", FontId::new(10.0 * u, medium()), a(DIM, h.controls_hint), 2.2 * u);
+    }
+    if let Some((oil, flash)) = h.oil {
+        // A slim lantern gauge, bottom right: two halves, one per flare.
+        let w = 74.0 * u;
+        let x1 = m.w - mg;
+        let y = m.h - 34.0 * u;
+        tracked(p, Pos2::new(x1, y - 10.0 * u), Align2::RIGHT_BOTTOM, "F  LANTERN", FontId::new(9.5 * u, medium()), a(DIM, 0.9), 2.2 * u);
+        for k in 0..2 {
+            let r = Rect::from_min_size(Pos2::new(x1 - w + k as f32 * (w * 0.5 + 2.0 * u), y), egui::vec2(w * 0.5 - 2.0 * u, 3.0 * u));
+            p.rect_filled(r, 1.0, a(Color32::BLACK, 0.5));
+            let fill = ((oil - k as f32 * 0.5) / 0.5).clamp(0.0, 1.0);
+            let fr = Rect::from_min_size(r.min, egui::vec2(r.width() * fill, r.height()));
+            p.rect_filled(fr, 1.0, a(EMBER, 0.9));
+        }
+        if flash > 0.01 {
+            p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(Color32::from_rgb(255, 232, 190), flash * flash * 0.16));
+        }
     }
     if let Some(d) = &h.dialogue {
         draw_dialogue(p, m, d);

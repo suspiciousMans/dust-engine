@@ -362,6 +362,10 @@ impl Audio {
             Event::Blip => eng.play_samples(&self.blip, RATE),
             Event::Stalked => eng.play_samples(&self.heart, RATE),
             Event::Taken => eng.play_samples(&self.swell, RATE),
+            Event::Flare => {
+                eng.play_samples(&self.chime, RATE);
+                eng.play_samples(&self.swell, RATE);
+            }
             Event::Stillness => {
                 if let Some(s) = self.ambient.get(self.count % 3) {
                     eng.play_samples(s, RATE);

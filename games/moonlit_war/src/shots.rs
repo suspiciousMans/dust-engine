@@ -347,6 +347,16 @@ impl Tour {
                 g.journal_page = 2;
                 g.set_screen(Screen::Journal);
             } },
+            Shot { name: "68_flare", settle: 3, setup: |g| {
+                place_r(g, 0, (0.0, 60.0), 0.0, 0.12, 9.0, 1);
+                g.sim.watchers_stalk = false;
+                let spot = Vec3::new(-6.0, 0.0, 44.0);
+                for (i, w) in g.sim.world.staring.iter_mut().enumerate() {
+                    if i == 0 { w.pos = spot; w.home = spot; w.from_night = 0; } else { w.from_night = 99; }
+                }
+                g.sim.oil = 0.5;
+                g.sim.flare_t = 1.0;
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

@@ -28,6 +28,8 @@ pub struct SimInput {
     /// Pressed this frame.
     pub interact: bool,
     pub ability: bool,
+    /// Lantern flare, pressed this frame.
+    pub flare: bool,
     /// Camera look this frame, radians (x = yaw, y = pitch).
     pub look: Vec2,
     /// Advance / choose in a conversation (pressed this frame).
@@ -53,6 +55,8 @@ pub enum Event {
     Blip,
     /// The world answers a long pause.
     Stillness,
+    /// The lantern flares and the watchers recoil.
+    Flare,
     /// A watcher is close and nobody is looking at it.
     Stalked,
     /// The watchers reached the Walker; the dream sets them back.
@@ -114,6 +118,11 @@ pub struct Sim {
     pub stills_seen: u32,
     pub still_cooldown: f32,
     pub stalk_cooldown: f32,
+    /// Lantern oil, 0..1; a flare costs half and it slowly refills.
+    pub oil: f32,
+    /// Counts down from 1 after a flare (drives the light and the HUD).
+    pub flare_t: f32,
+    pub flare_tip: bool,
     /// Watchers creep closer whenever they are not looked at (switch off for movement tests).
     pub watchers_stalk: bool,
     pub echo: Option<EchoPlay>,
@@ -176,6 +185,9 @@ impl Sim {
             stills_seen: 0,
             still_cooldown: 12.0,
             stalk_cooldown: 0.0,
+            oil: 1.0,
+            flare_t: 0.0,
+            flare_tip: false,
             watchers_stalk: true,
             echo: None,
             echo_cooldown: 0.0,
@@ -458,6 +470,7 @@ impl Sim {
         self.update_rest(dt, &input);
         self.update_notes(&input);
         self.update_stillness(dt);
+        self.update_flare(dt, &input);
         self.update_watchers(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
@@ -596,6 +609,45 @@ impl Sim {
     }
 
     /// The watchers move only when unseen: look at one and it freezes, look away and it is closer.
+    /// F: the lantern flares. Every watcher near enough is driven back and held for a while.
+    fn update_flare(&mut self, dt: f32, input: &SimInput) {
+        self.flare_t = (self.flare_t - dt * 1.1).max(0.0);
+        self.oil = (self.oil + dt * 0.045).min(1.0);
+        let can = self.phase == Phase::Play && self.dialogue.is_none() && self.echo.is_none() && self.rest.is_none();
+        if input.flare && can && self.oil >= 0.5 {
+            self.oil -= 0.5;
+            self.flare_t = 1.0;
+            self.idle_for = 0.0;
+            let p = self.player.pos;
+            for i in 0..self.world.staring.len() {
+                let (pos, home) = (self.world.staring[i].pos, self.world.staring[i].home);
+                let away = Vec2::new(pos.x - p.x, pos.z - p.z);
+                let d = away.length();
+                if d < 34.0 {
+                    let dir = if d > 0.01 { away / d } else { Vec2::X };
+                    let mut np = pos + Vec3::new(dir.x, 0.0, dir.y) * 18.0;
+                    // Never push one past the point it would take to walk home.
+                    if Vec2::new(np.x - home.x, np.z - home.z).length() > 60.0 {
+                        np = home;
+                    }
+                    np.y = self.world.map.height_at(np.x, np.z);
+                    self.world.staring[i].pos = np;
+                    self.world.staring[i].stun = 9.0;
+                }
+            }
+            self.events.push(Event::Flare);
+        }
+        for s in &mut self.world.staring {
+            s.stun = (s.stun - dt).max(0.0);
+        }
+    }
+
+    /// Is any watcher that has appeared within `r` of the Walker?
+    pub fn watcher_near(&self, r: f32) -> bool {
+        let p = self.player.pos;
+        self.world.staring.iter().any(|s| s.from_night <= self.night && Vec2::new(p.x - s.pos.x, p.z - s.pos.z).length() < r)
+    }
+
     fn update_watchers(&mut self, dt: f32) {
         let live = self.watchers_stalk && self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none() && self.echo.is_none();
         self.stalk_cooldown = (self.stalk_cooldown - dt).max(0.0);
@@ -619,7 +671,8 @@ impl Sim {
             // In view: roughly the camera's cone, close enough to see.
             let seen = d < 90.0 && fwd.dot(-dir) > 0.5;
             let mut np = pos;
-            if live && !safe && d < 80.0 && !seen {
+            let held = self.world.staring[i].stun > 0.0;
+            if live && !safe && !held && d < 80.0 && !seen {
                 let speed = 2.2 + 0.35 * night as f32;
                 np.x += dir.x * speed * dt;
                 np.z += dir.y * speed * dt;
@@ -636,12 +689,16 @@ impl Sim {
             }
             np.y = self.world.map.height_at(np.x, np.z);
             self.world.staring[i].pos = np;
-            if live && !safe && d < 2.4 {
+            if live && !safe && !held && d < 2.4 {
                 taken = true;
                 self.world.staring[i].pos = home;
             }
         }
         if stalked {
+            if !self.flare_tip {
+                self.flare_tip = true;
+                self.say("", "Something moves when you look away. Press F: the lantern can flare.", 6.5);
+            }
             self.stalk_cooldown = 3.5;
             self.events.push(Event::Stalked);
         }
