@@ -14,4 +14,3 @@ pub const BRIGHT: Color = hex(0x39FF6E);
 /// Reserved. See module docs.
 #[allow(dead_code)]
 pub const AMBER: Color = hex(0xFFB347);
-

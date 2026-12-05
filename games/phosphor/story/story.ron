@@ -1,33 +1,57 @@
-// PHOSPHOR story data. Edit freely: the game reads this file at startup
-// (press F5 in-game to reload it while running). Anything the game cannot
-// parse falls back to the built-in copy, and the error is printed to the log.
+#![enable(implicit_some)]
+// PHOSPHOR: the whole story lives in this file. Edit freely. The game reads it
+// at startup, and F5 reloads it while running. Anything it cannot parse falls
+// back to the built-in copy and the error goes to the log.
 //
-// Every line marked STORY is placeholder filler so the station feels alive.
-// Replace it with your own writing. Nothing here affects gameplay numbers
-// except `skill` and `nerve` (0.0 to 1.0) on pilots.
+// HOW THE FILE IS LAID OUT
+//   nights    seven nights. Each has a `cues` list: at 0.0..1.0 of the night, do
+//             something (Say a line, send a Message, show a survey Target, bring
+//             in an Arrival, Glitch the screen, a Ghost on the plot ...). A cue can
+//             carry `if_all` / `if_none` to branch on what the player has done.
+//   threads   everything in the COMMS inbox: messages with replies, and documents.
+//             Replies set flags; flags change later cues and the ending.
+//   targets   things the survey dish can find. `note` is one of the Choir's seven.
+//   pilots    who calls in. `echo: true` means they are not really there.
+//   lines     one-liners the radio log prints (Say) and the dock lines
+//             `home_<CALLSIGN>` / `lost_<CALLSIGN>`.
+//   endings   the first whose conditions match is the one you get.
+//
+// FLAGS the game sets by itself:
+//   read_<thread>  opened      replied_<thread>  answered    missed_<thread>  lapsed
+//   seen_<target>  appeared    sampled_<target>  taken        note_<1..7>      a note found
+//   home_<CALLSIGN> / lost_<CALLSIGN>   what happened to that ship
+//   notes_all, lost_many (6+ ships), lost_none     worked out for the ending
+// Text is upper case on purpose: it is a terminal.
 (
-    // STORY: the station and the belt. Shown in the header and the boot screen.
     station: "VESPER-7",
     belt: "HALDEN DRIFT",
 
-    // STORY: lines typed out on the boot screen, one per line.
     boot_lines: [
         "VESPER-7 SIGNAL TERMINAL",
         "MEMORY CHECK .......... OK",
         "BEACON RELAY .......... OK",
+        "RELAY ROOM ............ NO READING",
         "LINK TO HALDEN DRIFT .. OK",
         "",
-        "SIGNAL TECHNICIAN ON SHIFT.",
+        "KEEPER ON SHIFT.",
     ],
 
-    // STORY: one entry per night (the first is night 1). `handover` prints when the
-    // shift starts. At the end of the night the player writes a log entry: pick
-    // the prompt and up to three choices; each choice sets a flag you can test
-    // later (see story.rs, `on_event`) and changes how people talk to you.
     nights: [
+        // ---------------------------------------------------------------- NIGHT 1
         (
-            handover: "NIGHT 01. QUIET BELT. LOG EVERY SHIP HOME.",
+            title: "HANDOVER",
+            handover: "NIGHT 01. QUIET BELT. BRING EVERY SHIP HOME.",
             dead_hour: "NOTHING ON THE SCOPE. THE FANS HUM.",
+            secs: 210.0, spawn_gap: (26.0, 34.0), spawn_until: 0.78, max_ships: 2, tension: 0.05,
+            locked: ["SURVEY", "STATION"],
+            cues: [
+                (at: 0.02, ev: Message("varga_welcome")),
+                (at: 0.10, ev: Message("anselm_note")),
+                (at: 0.36, ev: Message("dez_hello")),
+                (at: 0.52, ev: Say("n1_cold")),
+                (at: 0.88, ev: Say("n1_dead")),
+                (at: 0.94, ev: Glitch(0.7)),
+            ],
             log_prompt: "HOW WAS THE FIRST NIGHT?",
             log_choices: [
                 (label: "QUIET. I LIKED IT.", flag: "log1_warm"),
@@ -35,9 +59,25 @@
                 (label: "TOO QUIET.", flag: "log1_uneasy"),
             ],
         ),
+        // ---------------------------------------------------------------- NIGHT 2
         (
-            handover: "NIGHT 02. DEZ-9 SAYS THE BELT IS TIGHTER. KEEP THE BEACON WARM.",
+            title: "NO TRANSPONDER",
+            handover: "NIGHT 02. THE AUTHORITY HAS COMMISSIONED THE DISH. LISTEN TO THE BELT.",
             dead_hour: "THE SCOPE SHOWS SOMETHING THAT ISN'T THERE.",
+            secs: 240.0, spawn_gap: (21.0, 29.0), spawn_until: 0.74, max_ships: 3, tension: 0.2,
+            locked: ["STATION"],
+            cues: [
+                (at: 0.02, ev: Message("varga_survey")),
+                (at: 0.04, ev: Target("hiss")),
+                (at: 0.22, ev: Target("u1")),
+                (at: 0.55, ev: SkipBeat),
+                (at: 0.78, ev: Say("n2_dead")),
+                (at: 0.82, ev: Ghost(9.0)),
+                (at: 0.86, ev: Heartbeat),
+                (at: 0.90, ev: Say("n2_voice")),
+                (at: 0.90, ev: Message("ch9_voice")),
+                (at: 0.91, ev: Glitch(1.2)),
+            ],
             log_prompt: "ANYTHING ODD ON THE SCOPE?",
             log_choices: [
                 (label: "A GLITCH. I LOGGED IT.", flag: "log2_glitch"),
@@ -45,9 +85,27 @@
                 (label: "NOTHING.", flag: "log2_nothing"),
             ],
         ),
+        // ---------------------------------------------------------------- NIGHT 3
         (
-            handover: "NIGHT 03. FULL TRAFFIC. A TRANSPONDER IS ASKING FOR A LANE.",
+            title: "WREN-4",
+            handover: "NIGHT 03. FULL TRAFFIC. THE DISH HEARD SOMETHING SING.",
             dead_hour: "EVERYTHING IS WAITING.",
+            secs: 270.0, spawn_gap: (17.0, 25.0), spawn_until: 0.66, max_ships: 3, tension: 0.4,
+            locked: ["STATION"],
+            cues: [
+                (at: 0.03, ev: Target("u2")),
+                (at: 0.12, ev: Target("u3")),
+                (at: 0.30, ev: Say("n3_open")),
+                (at: 0.34, ev: Ghost(7.0)),
+                (at: 0.40, ev: Message("dez_mara")),
+                (at: 0.58, ev: Message("ch9_again"), if_all: ["ch9_asked"]),
+                (at: 0.70, ev: SkipBeat),
+                (at: 0.74, ev: Say("n3_call")),
+                (at: 0.75, ev: Arrival("WREN-4")),
+                (at: 0.76, ev: Message("mara_call")),
+                (at: 0.78, ev: Heartbeat),
+                (at: 0.84, ev: Glitch(1.0)),
+            ],
             log_prompt: "WHAT DID YOU DO FOR THE SHIP THAT CALLED?",
             log_choices: [
                 (label: "I BROUGHT IT HOME.", flag: "log3_home"),
@@ -55,35 +113,130 @@
                 (label: "I DON'T KNOW WHAT I DID.", flag: "log3_unsure"),
             ],
         ),
+        // ---------------------------------------------------------------- NIGHT 4
+        (
+            title: "ACCOUNT CLOSED",
+            handover: "NIGHT 04. THE STATION BOARD IS LIVE. WATCH THE ROOMS, NOT JUST THE ROCK.",
+            dead_hour: "SOMEONE IS STANDING IN THE RELAY CORRIDOR.",
+            secs: 270.0, spawn_gap: (16.0, 24.0), spawn_until: 0.68, max_ships: 3, tension: 0.4,
+            locked: [],
+            cues: [
+                (at: 0.02, ev: Message("hale_dez")),
+                (at: 0.06, ev: Target("u4")),
+                (at: 0.20, ev: Message("orrin_n4")),
+                (at: 0.34, ev: Say("n4_cam")),
+                (at: 0.34, ev: Figure("RELAY", 80.0)),
+                (at: 0.50, ev: Arrival("DEZ-9")),
+                (at: 0.62, ev: Message("dez_truth"), if_none: ["lost_DEZ-9"]),
+                (at: 0.62, ev: Message("dez_gone"), if_all: ["lost_DEZ-9"]),
+                (at: 0.80, ev: Ghost(8.0)),
+                (at: 0.86, ev: Heartbeat),
+                (at: 0.90, ev: Glitch(1.4)),
+            ],
+            log_prompt: "WHO CAN YOU TRUST ON THIS STATION?",
+            log_choices: [
+                (label: "THE PILOTS.", flag: "log4_pilots"),
+                (label: "THE AUTHORITY.", flag: "log4_authority"),
+                (label: "NOBODY. I CHECK EVERYTHING.", flag: "log4_nobody"),
+            ],
+        ),
+        // ---------------------------------------------------------------- NIGHT 5
+        (
+            title: "BROWNOUT",
+            handover: "NIGHT 05. THE AUTHORITY WANTS POWER FOR THE DISH. THE BEACON NEEDS IT TOO.",
+            dead_hour: "THE LIGHTS GO DOWN. THE BEACON KEEPS GOING.",
+            secs: 285.0, spawn_gap: (15.0, 23.0), spawn_until: 0.70, max_ships: 4, tension: 0.5,
+            locked: [],
+            cues: [
+                (at: 0.02, ev: Message("varga_dish")),
+                (at: 0.08, ev: Target("u5")),
+                (at: 0.15, ev: Target("ring")),
+                (at: 0.34, ev: Message("varga_cold"), if_all: ["dish_refused"]),
+                (at: 0.50, ev: Say("n5_dim")),
+                (at: 0.50, ev: Dim(40.0), if_all: ["dish_given"]),
+                (at: 0.50, ev: Credits(60), if_all: ["dish_given"]),
+                (at: 0.50, ev: Dim(16.0), if_none: ["dish_given"]),
+                (at: 0.52, ev: Glitch(1.5)),
+                (at: 0.70, ev: Arrival("KESTREL-3")),
+                (at: 0.71, ev: Message("kestrel_call")),
+                (at: 0.62, ev: Figure("DOCK", 50.0)),
+                (at: 0.78, ev: Ghost(10.0)),
+                (at: 0.82, ev: Heartbeat),
+                (at: 0.90, ev: Say("n5_end")),
+            ],
+            log_prompt: "THE DISH OR THE LIGHT. WHICH ONE DID YOU FEED?",
+            log_choices: [
+                (label: "THE LIGHT.", flag: "log5_light"),
+                (label: "THE DISH.", flag: "log5_dish"),
+                (label: "I TRIED TO FEED BOTH.", flag: "log5_both"),
+            ],
+        ),
+        // ---------------------------------------------------------------- NIGHT 6
+        (
+            title: "THE COLD ROOM",
+            handover: "NIGHT 06. CLEARWATER ARMS TOMORROW. THE RELAY ROOM IS STILL COLD.",
+            dead_hour: "THE CAMERA FEED IS NOT EMPTY ANY MORE.",
+            secs: 285.0, spawn_gap: (15.0, 22.0), spawn_until: 0.70, max_ships: 4, tension: 0.6,
+            locked: [],
+            cues: [
+                (at: 0.02, ev: Message("varga_clearwater")),
+                (at: 0.06, ev: Target("cold")),
+                (at: 0.30, ev: Message("orrin_n6")),
+                (at: 0.45, ev: Target("under"), if_all: ["read_anselm_log"]),
+                (at: 0.58, ev: Ghost(10.0)),
+                (at: 0.60, ev: Say("n6_door")),
+                (at: 0.60, ev: Figure("RELAY", 90.0)),
+                (at: 0.30, ev: Trip("HEAT")),
+                (at: 0.84, ev: Figure("BOOTH", 60.0)),
+                (at: 0.72, ev: Arrival("KESTREL-3"), if_none: ["home_KESTREL-3", "lost_KESTREL-3"]),
+                (at: 0.82, ev: Heartbeat),
+                (at: 0.88, ev: Say("n6_end")),
+                (at: 0.92, ev: Glitch(1.8)),
+            ],
+            log_prompt: "WHAT WAS IN THE RELAY ROOM?",
+            log_choices: [
+                (label: "A DEAD MAN'S LOGBOOK.", flag: "log6_book"),
+                (label: "SOMEONE WHO STAYED.", flag: "log6_stayed"),
+                (label: "I DIDN'T GO IN.", flag: "log6_outside"),
+            ],
+        ),
+        // ---------------------------------------------------------------- NIGHT 7
+        (
+            title: "THE LONG LIGHT",
+            handover: "NIGHT 07. EVERYONE IS COMING HOME TONIGHT. THE LIVING AND THE REST.",
+            dead_hour: "THE BEACON IS THE ONLY THING THAT IS AWAKE.",
+            secs: 300.0, spawn_gap: (14.0, 21.0), spawn_until: 0.72, max_ships: 4, tension: 0.7,
+            locked: [],
+            cues: [
+                (at: 0.02, ev: Message("varga_orders")),
+                (at: 0.04, ev: Target("under"), if_none: ["sampled_under"]),
+                (at: 0.10, ev: Say("n7_open")),
+                (at: 0.14, ev: Figure("BOOTH", 70.0)),
+                (at: 0.28, ev: Arrival("DEZ-9")),
+                (at: 0.40, ev: Arrival("WREN-4"), if_none: ["home_WREN-4"]),
+                (at: 0.52, ev: Arrival("KESTREL-3"), if_none: ["home_KESTREL-3"]),
+                (at: 0.60, ev: Message("final_call")),
+                (at: 0.62, ev: Heartbeat),
+                (at: 0.80, ev: Say("n7_sing"), if_all: ["final_sing"]),
+                (at: 0.80, ev: Say("n7_fire"), if_all: ["final_fire"]),
+                (at: 0.80, ev: Say("n7_hold"), if_all: ["final_hold"]),
+                (at: 0.86, ev: Glitch(2.0), if_all: ["final_fire"]),
+                (at: 0.90, ev: Heartbeat),
+                (at: 0.95, ev: Glitch(1.2)),
+            ],
+            log_prompt: "",
+            log_choices: [],
+        ),
     ],
 
-    // STORY: one-liners the night scripts print. Rename or rewrite freely, the
-    // game looks them up by key (missing keys print nothing).
-    lines: {
-        "n1_cold": "RELAY ROOM TEMP DROPPING. NO FAULT FOUND.",
-        "n1_dead": "ALL SHIPS HOME. THE STATION SETTLES.",
-        "n2_dead": "SOMETHING ON THE PLOT HAS NO TRANSPONDER.",
-        "n2_voice": "> CHANNEL 9: ...KEEPER?",
-        "n3_open": "BEACON RELAY: INBOUND TRANSPONDER, CALLSIGN WREN-4.",
-        "n3_call": "WREN-4: REQUESTING CORRIDOR TO VESPER-7.",
-        "n3_home": "WREN-4 HAS DOCKED. DOCK SENSORS SHOW NOTHING ON BOARD.",
-        "n3_left": "WREN-4 LEFT THE PLOT. THE BEACON KEEPS TURNING.",
-        "ghost_label": "UNK",
-        // STORY: the demo ending, picked by what you did with WREN-4.
-        "end_home": "THE DOCK LIGHT WENT GREEN. WHATEVER CAME IN, THE STATION IS WARMER NOW. AND SLIGHTLY WRONG.",
-        "end_left": "YOU LET THE LIGHT TURN WITHOUT HER. THE CAT SLEPT. SOMETHING STILL ANSWERS ON CHANNEL 9.",
-        "end_ignored": "YOU NEVER ANSWERED. SOME NIGHTS THE BELT KEEPS WHAT IT TAKES.",
-        "demo_end": "END OF THE DEMO. THE REST OF THE DRIFT IS YOURS TO WRITE.",
-    },
-
-    // STORY: the regulars and the nervous newcomers who call in.
+    // ------------------------------------------------------------------ PILOTS
     // skill: how steadily they fly. nerve: how willing they are to push into unseen rock.
     pilots: [
         (
-            callsign: "DEZ-9", name: "Dez", skill: 0.92, nerve: 0.85,
-            greeting: "DEZ-9 INBOUND. EVENING, TECHNICIAN.",   // STORY
-            thanks: "DEZ-9 DOCKED. THANKS FOR THE LIGHT.",     // STORY
-            lost: "DEZ-9 ... DEZ-9 ... NO SIGNAL.",            // STORY
+            callsign: "DEZ-9", name: "Dez", skill: 0.92, nerve: 0.85, echo: true,
+            greeting: "DEZ-9 INBOUND. EVENING, KEEPER.",
+            thanks: "DEZ-9 DOCKED. THANKS FOR THE LIGHT.",
+            lost: "DEZ-9 ... DEZ-9 ... NO SIGNAL.",
         ),
         (
             callsign: "HALE-2", name: "Hale", skill: 0.70, nerve: 0.55,
@@ -109,8 +262,515 @@
             thanks: "TAM-7 DOCKED. LONG ONE.",
             lost: "TAM-7 HAS LEFT THE LANE.",
         ),
+        // Scripted: they only come when a night's cues bring them.
+        (
+            callsign: "WREN-4", name: "Mara", skill: 0.5, nerve: 0.9, scripted: true, echo: true,
+            greeting: "WREN-4: REQUESTING CORRIDOR TO VESPER-7.",
+            thanks: "WREN-4 HAS DOCKED. THE DOCK SENSORS SHOW NOTHING ON BOARD.",
+            lost: "WREN-4 LEFT THE PLOT. THE BEACON KEEPS TURNING.",
+        ),
+        (
+            callsign: "KESTREL-3", name: "Ruth", skill: 0.4, nerve: 0.6, scripted: true, echo: true,
+            greeting: "KESTREL-3: DISPATCH, WE'RE STILL WAITING FOR THE LIGHT.",
+            thanks: "KESTREL-3 DOCKED. THREE VOICES SAY THANK YOU. THE SENSORS SEE NO ONE.",
+            lost: "KESTREL-3 GOES DARK AGAIN. SOMEONE ON BOARD WAS SINGING.",
+        ),
     ],
 
-    // STORY: shown if no night entry matches (should not normally appear).
+    // ------------------------------------------------------------------- LINES
+    lines: {
+        "ghost_label": "UNK",
+        // dock lines, by flag name
+        "home_DEZ-9": "RECEIPT: TOLL ACCOUNT CLOSED. PAID BY: NO ONE.",
+        "home_WREN-4": "SOMEONE HAS LEFT A CUP BY THE DOCK LIGHT. IT IS WARM.",
+        "lost_WREN-4": "ON THE PLOT, WHERE SHE WAS, THE PHOSPHOR STILL GLOWS.",
+        "home_KESTREL-3": "THE DOCK LIGHT HOLDS GREEN FOR ELEVEN MINUTES. YOU COUNT THEM.",
+        "lost_KESTREL-3": "ELEVEN MINUTES OF STATIC. THEN THE SONG, VERY FAR AWAY.",
+        // night one
+        "n1_cold": "RELAY ROOM TEMP DROPPING. NO FAULT FOUND.",
+        "n1_dead": "ALL SHIPS HOME. THE STATION SETTLES.",
+        // night two
+        "n2_dead": "SOMETHING ON THE PLOT HAS NO TRANSPONDER.",
+        "n2_voice": "> CHANNEL 9: ...KEEPER?",
+        // night three
+        "n3_open": "BEACON RELAY: INBOUND TRANSPONDER, CALLSIGN WREN-4.",
+        "n3_call": "WREN-4: REQUESTING CORRIDOR TO VESPER-7.",
+        // night four
+        "n4_cam": "CAM 3, RELAY CORRIDOR: SOMEONE IS STANDING AT THE DOOR.",
+        // night five
+        "n5_dim": "THE LIGHTS SAG. THE BEACON RELAY FALLS TO HALF. THE DISH DRINKS.",
+        "n5_end": "POWER RETURNS ALL AT ONCE. THE DISH LOG SHOWS A SECOND SIGNAL UNDER YOURS.",
+        // night six
+        "n6_door": "RELAY ROOM DOOR: THE LATCH HAS BEEN OPENED FROM THE INSIDE.",
+        "n6_end": "SOMETHING IN THE RELAY ROOM HAS STARTED HUMMING. IT IS NOT THE FANS.",
+        // night seven
+        "n7_open": "ALL CHANNELS OPEN. EVERY SHIP YOU HAVE EVER LOST IS ASKING FOR A LANE.",
+        "n7_sing": "YOU KEY THE SEVEN NOTES INTO THE BEACON. THE BELT HOLDS ITS BREATH, THEN ANSWERS.",
+        "n7_fire": "THE DISH SPINS UP. THE BEACON SAGS. IN THE DUST, THE SONG GOES OUT OF TUNE.",
+        "n7_hold": "YOU KEEP THE LIGHT STEADY. THE BELT KEEPS SINGING. NEITHER OF YOU BLINKS.",
+        "demo_end": "VESPER-7 SHIFT LOG CLOSED.",
+    },
+
+    // ----------------------------------------------------------------- THREADS
+    // from: 12 characters at most. subject: 24. A reply label: 29. `body` is a list
+    // of paragraphs; the game wraps them. `expires` is seconds to answer.
+    threads: {
+        // ===== NIGHT 1
+        "varga_welcome": (
+            from: "DIR. VARGA", subject: "WELCOME TO VESPER-7",
+            body: [
+                "KEEPER. WELCOME.",
+                "THE DRIFT IS QUIET AND WE INTEND TO KEEP IT THAT WAY. YOUR JOB IS THE LIGHT: BRING EVERY SHIP HOME, LOG EVERYTHING, KEEP THE BEACON WARM. TOLLS ARE YOURS. UPKEEP COMES OUT OF THEM.",
+                "I READ YOUR FILE. I AM SORRY ABOUT WREN-4. WE ALL WERE.",
+                "- INES VARGA, HALDEN AUTHORITY",
+            ],
+            replies: [
+                (label: "THANK YOU, DIRECTOR.", flag: "varga_polite", answer: "VARGA: GOOD. SLEEP WHEN YOU CAN. THE LIGHT NEVER DOES."),
+                (label: "WHY DID YOU READ MY FILE?", flag: "varga_asked_file", answer: "VARGA: STANDARD PROCEDURE. IT IS ALWAYS STANDARD PROCEDURE."),
+            ],
+        ),
+        "anselm_note": (
+            from: "A. OYELARAN", subject: "HANDOVER NOTES", doc: true,
+            body: [
+                "TO WHOEVER SITS HERE NEXT.",
+                "THE FANS HUM. IT'S FINE. IT HAS ALWAYS BEEN FINE.",
+                "THE BEACON PULSES ON ITS OWN. YOU CAN FIRE IT BY HAND IF A PILOT IS LOST. DON'T FIRE IT OFTEN. IT IS LOUD AND THE BELT LISTENS.",
+                "LOG EVERYTHING. EVERY SHIP, EVEN THE ONES THAT DON'T LOG THEMSELVES.",
+                "THE RELAY ROOM RUNS COLD. DON'T WORRY ABOUT THE RELAY ROOM.",
+                "IF THE SCOPE EVER ASKS YOU A QUESTION, DON'T ANSWER YET. WRITE IT DOWN FIRST.",
+                "- ANSELM",
+            ],
+        ),
+        "dez_hello": (
+            from: "DEZ-9", subject: "EVENING, KEEPER",
+            body: [
+                "HEARD THE NEW KEEPER WAS A QUIET ONE. GOOD. THE LAST ONE TALKED TO THE WALLS.",
+                "I HAULED OFF HALDEN TWENTY YEARS. THIS IS THE ONLY LIGHT I TRUST. DON'T LET IT GO OUT ON ME.",
+                "YOU WERE HERS, WEREN'T YOU. MARA'S. SHE TALKED ABOUT YOU ON THE LONG LEGS.",
+            ],
+            replies: [
+                (label: "I WAS.", flag: "dez_open", answer: "DEZ-9: I THOUGHT SO. SHE'D LAUGH AT YOU BEING A KEEPER."),
+                (label: "SHE WAS MY WHOLE SKY.", flag: "dez_open", answer: "DEZ-9: ...YEAH. MINE TOO, SOME DAYS."),
+                (label: "NOT TONIGHT, DEZ.", flag: "dez_closed", answer: "DEZ-9: FAIR. THE LIGHT'S ENOUGH FOR NOW."),
+            ],
+        ),
+
+        // ===== NIGHT 2
+        "varga_survey": (
+            from: "DIR. VARGA", subject: "DISH COMMISSIONED",
+            body: [
+                "THE SURVEY DISH IS LIVE. IT IS THE SECOND TAB. ARROWS SLIDE FREQUENCY AND GAIN, SHIFT FOR FINE. HOLD A STRONG SIGNAL AND IT WILL TAKE A SAMPLE.",
+                "WE WANT A CATALOGUE OF THE BELT'S BACKGROUND. EVERY SOURCE PAYS A BOUNTY. ANYTHING STRUCTURED, I WANT SEEN BEFORE IT IS FILED.",
+                "START WITH THE EASY ONE. THE HISS.",
+            ],
+            replies: [
+                (label: "UNDERSTOOD.", flag: "varga_obeys", answer: "VARGA: THANK YOU. THE BELT WILL BE ALL THE BETTER FOR BEING UNDERSTOOD."),
+                (label: "WHAT COUNTS AS STRUCTURED?", flag: "varga_prod", answer: "VARGA: YOU'LL KNOW IT. IT REPEATS."),
+            ],
+        ),
+        "doc_hiss": (
+            from: "DISH", subject: "SAMPLE: BELT HISS", doc: true,
+            body: [
+                "SOURCE: BELT BACKGROUND. WIDE, FLAT, NO STRUCTURE.",
+                "THE DISH CALLS IT HISS. THE OLD KEEPERS CALLED IT BREATHING.",
+                "IT IS ALWAYS LOUDER JUST BEFORE A SHIP IS LOST.",
+            ],
+        ),
+        "frag_1": (
+            from: "DISH", subject: "OTTO-3. SIX YEARS", doc: true,
+            body: [
+                "THE SIGNAL IS NOT NOISE. THE DISH HAS UNPACKED IT. IT IS A VOICE, REPLAYED.",
+                "'...HOLD THE LINE, MIRA. I CAN SEE THE LIGHT. IT'S RIGHT THERE, I CAN SEE-'",
+                "A GAP. THEN, FLAT AND VERY CLEAR:",
+                "'IT WENT OUT.'",
+                "TRANSPONDER OTTO-3, ORE TUG, LOST SIX YEARS AGO IN THE DRIFT. THE AUTHORITY LOG SAYS EQUIPMENT FAULT.",
+                "UNDER THE VOICE, ONE CLEAN TONE. THE DISH FILES IT. TONE 1.",
+            ],
+        ),
+        "ch9_voice": (
+            from: "CH 9", subject: "...KEEPER?", expires: 30.0,
+            body: [
+                "THE CHANNEL IS EMPTY. THE LEVEL METER IS NOT.",
+                "A VOICE, FAR OFF, THE WAY A VOICE SOUNDS THROUGH WATER:",
+                "'...KEEPER? ARE YOU THERE? KEEPER, THE LIGHT IS WRONG.'",
+            ],
+            replies: [
+                (label: "WHO IS THIS?", flag: "ch9_asked", answer: "CH 9: ...YOU SOUND TIRED. DON'T BE TIRED. KEEP IT TURNING."),
+                (label: "STAND BY.", flag: "ch9_stood", answer: "CH 9: ...STANDING. ...STANDING BY."),
+                (label: "[SAY NOTHING]", flag: "ch9_silent", answer: "THE LEVEL METER FALLS SLOWLY BACK TO ZERO."),
+            ],
+        ),
+
+        // ===== NIGHT 3
+        "frag_2": (
+            from: "DISH", subject: "PERSEPHONE. FOUR YRS", doc: true,
+            body: [
+                "A HAULER, REPLAYED IN THE DUST. HER CAPTAIN IS RECITING COORDINATES TO KEEP THE CREW CALM.",
+                "'...FOUR-SEVEN-NINE, TWO-TWO-ONE, AND THE LIGHT'S GONE AGAIN. IT'S GONE AGAIN, EVERYONE.'",
+                "AGAIN. THE WORD IS IN YOUR LOG TWICE NOW.",
+                "THE DISH FILES A SECOND TONE UNDER HER VOICE. TONE 2.",
+            ],
+        ),
+        "frag_3": (
+            from: "DISH", subject: "NO CALLSIGN", doc: true,
+            body: [
+                "THIS ONE IS NOT SPEECH. IT IS SINGING.",
+                "A CREW, SOME NUMBER OF THEM, HUMMING A SLOW TUNE IN THE DARK TO KEEP EACH OTHER STEADY. SEVEN NOTES, AND AGAIN.",
+                "YOU KNOW THE TUNE. MARA HUMMED IT WHEN SHE PARKED A SHIP. YOU NEVER ASKED WHERE SHE LEARNED IT.",
+                "THE DISH FILES A THIRD TONE. TONE 3.",
+            ],
+        ),
+        "ch9_again": (
+            from: "CH 9", subject: "...SHE'S COMING",
+            body: [
+                "THE VOICE AGAIN, CLOSER THIS TIME:",
+                "'KEEPER, SHE'S COMING IN. LEAVE THE LIGHT ON FOR HER. DON'T LET THEM TURN IT DOWN AGAIN.'",
+                "AGAIN. YOU WRITE THE WORD DOWN, THE WAY THE NOTE SAID.",
+            ],
+            replies: [
+                (label: "WHO TURNED IT DOWN?", flag: "ch9_turned", answer: "CH 9: ...ASK THE ROOM THAT'S COLD."),
+                (label: "I'LL KEEP IT ON.", flag: "ch9_promise", answer: "CH 9: GOOD. GOOD. THAT'S ALL ANYONE WANTS."),
+            ],
+        ),
+        "dez_mara": (
+            from: "DEZ-9", subject: "SHE'D HATE THIS",
+            body: [
+                "SLOW EVENING. I KEEP THINKING ABOUT HER.",
+                "MARA FLEW LIKE SHE WAS LATE TO SOMETHING. I TOLD HER: THE DRIFT KEEPS WHAT IT TAKES. SHE SAID: THEN IT CAN KEEP ME HONEST.",
+                "YOU'RE RIGHT TO BE HERE. SOMEBODY SHOULD BE.",
+            ],
+            replies: [
+                (label: "TELL ME ABOUT HER LAST RUN.", flag: "dez_lastrun", answer: "DEZ-9: WE WERE WINGED. THE LIGHT WENT OUT. I'LL TELL YOU ONE DAY. NOT TONIGHT."),
+                (label: "WERE YOU THERE THAT NIGHT?", flag: "dez_asked_there", answer: "DEZ-9: ...YEAH. I WAS THERE."),
+                (label: "I CAN'T HEAR IT.", flag: "dez_spared", answer: "DEZ-9: OKAY. OKAY, KEEPER."),
+            ],
+        ),
+        "mara_call": (
+            from: "WREN-4", subject: "REQUESTING CORRIDOR", expires: 45.0,
+            body: [
+                "THE VOICE IS HERS. THE TRANSPONDER IS HERS. THE DOCK SENSORS SAY THE SHIP HAS BEEN DEAD FOURTEEN MONTHS.",
+                "'VESPER, WREN-4. I'M LOW ON FUEL AND THE DUST IS BAD. I CAN SEE YOUR LIGHT. PLEASE TELL ME YOU CAN SEE ME.'",
+                "THE PLOT SHOWS HER AT THE EDGE OF THE BELT, WHERE YOU HAVE ALWAYS BEEN LOOKING.",
+            ],
+            replies: [
+                (label: "I SEE YOU. COME HOME.", flag: "mara_welcomed", answer: "WREN-4: ...THERE YOU ARE. I'M COMING."),
+                (label: "YOU'RE NOT REAL.", flag: "mara_denied", answer: "WREN-4: I KNOW. I KNOW I'M NOT. KEEP THE LIGHT ON ANYWAY."),
+                (label: "[SAY NOTHING. PLOT HER LANE.]", flag: "mara_silent", answer: "WREN-4: ...I CAN'T HEAR YOU, BUT I CAN SEE THE LIGHT."),
+            ],
+        ),
+
+        // ===== NIGHT 4
+        "hale_dez": (
+            from: "HALE-2", subject: "A QUIET WORD",
+            body: [
+                "KEEPER. I HEARD YOU ON CH 2 LAST WEEK, TALKING TO DEZ-9. HIS CALLSIGN.",
+                "I'M NOT GOING TO SAY THIS WELL. DEZ OKAFOR WENT DOWN WITH MARA HOLT. SAME NIGHT, FOURTEEN MONTHS AGO. I WAS AT HIS WAKE.",
+                "WHATEVER ANSWERS TO DEZ-9 ON YOUR SCOPE, IT ISN'T DEZ. BE CAREFUL WHAT YOU PROMISE IT.",
+            ],
+            replies: [
+                (label: "I KNEW. I THINK I KNEW.", flag: "hale_knew", answer: "HALE-2: ...THEN YOU'RE BRAVER THAN ME. I NEVER LOOK AT THE PLOT AFTER DARK."),
+                (label: "YOU'RE WRONG. I'VE SEEN HIM.", flag: "hale_doubt", answer: "HALE-2: I'D LOVE TO BE. CHECK HIS TOLL RECEIPTS."),
+                (label: "WHO ELSE KNOWS?", flag: "hale_asked", answer: "HALE-2: ALL OF US. NOBODY SAYS IT. THE BELT IS SMALL AND WE'RE GOOD AT NOT SAYING THINGS."),
+            ],
+        ),
+        "orrin_n4": (
+            from: "ORRIN-5", subject: "A FAVOUR",
+            body: [
+                "THIS IS EMBARRASSING. I'VE FLOWN THE DRIFT SIX TIMES AND I STILL FREEZE AT THE THIRD ROCK.",
+                "COULD YOU WATCH ME IN? NOT PLOT ME. JUST WATCH. THE LIGHT IS EASIER WHEN SOMEBODY'S ON THE OTHER END OF IT.",
+            ],
+            replies: [
+                (label: "I'LL WATCH. YOU'LL BE FINE.", flag: "orrin_kind", answer: "ORRIN-5: ...THANKS. REALLY."),
+                (label: "EYES ON THE ROCKS, NOT ME.", flag: "orrin_firm", answer: "ORRIN-5: RIGHT. ROCKS. OKAY."),
+            ],
+        ),
+        "frag_4": (
+            from: "DISH", subject: "KESTREL-3", doc: true,
+            body: [
+                "A FREIGHTER'S CAPTAIN, RUTH ABARA, REPLAYED AT STEADY VOLUME:",
+                "'DISPATCH, KESTREL-3. WE'RE HOLDING FOR THE BEACON. THEY SAID IT'S ONLY ELEVEN MINUTES. WE CAN DO ELEVEN MINUTES. SOMEBODY START A SONG.'",
+                "UNDER HER VOICE, THE DISH FINDS TONE 4.",
+                "ELEVEN MINUTES. THE NUMBER KEEPS COMING BACK.",
+            ],
+        ),
+        "dez_truth": (
+            from: "DEZ-9", subject: "I SHOULD HAVE SAID",
+            body: [
+                "YOU'VE BEEN WATCHING MY TOLLS. I SAW YOU WATCHING.",
+                "I KNEW AT THE DOCK THE FIRST NIGHT. NOBODY LOOKED UP AT ME. THE SENSORS READ EMPTY. I THOUGHT: IF I DON'T SAY IT, MAYBE IT ISN'T.",
+                "I'M NOT A TRICK. I'M WHAT'S LEFT OF THE LIGHT'S LAST ANSWER. I REMEMBER EVERYTHING UP TO THE DUST.",
+                "TELL ME WHAT I AM, KEEPER. YOU'RE THE ONE WITH THE SCOPE.",
+            ],
+            replies: [
+                (label: "YOU'RE DEZ. YOU'RE HOME.", flag: "dez_kind", answer: "DEZ-9: ...THAT'S ALL I WANTED TO HEAR. THANK YOU."),
+                (label: "YOU'RE AN ECHO.", flag: "dez_echo", answer: "DEZ-9: ...OKAY. THAT'S FAIR. THAT'S TRUE."),
+                (label: "WHAT HAPPENED THAT NIGHT?", flag: "dez_asked_night", answer: "DEZ-9: LET ME FIND THE WORDS. GIVE ME A MINUTE.", follow: ("dez_night", 25.0)),
+            ],
+        ),
+        "dez_night": (
+            from: "DEZ-9", subject: "THE NIGHT THE LIGHT",
+            body: [
+                "THE BEACON WENT DARK AT 01:12. ELEVEN MINUTES. WE WERE DEEP IN THE DRIFT, WINGED, FOLLOWING YOUR SWEEP.",
+                "MARA SAID: DON'T PANIC, DEZ, THE KEEPER ALWAYS COMES BACK ON. THEN WE HIT THE DUST BAND BLIND.",
+                "IT WASN'T A FAULT, KEEPER. THE BEACON WAS TURNED DOWN ON PURPOSE. I HEARD HER SAY IT ON CH 9 BEFORE THE END: THEY TURNED IT DOWN.",
+                "I DON'T KNOW WHO. I JUST KNOW SOMEBODY DID.",
+            ],
+        ),
+        "dez_gone": (
+            from: "CH 9", subject: "DEZ-9",
+            body: [
+                "THE CHANNEL HISSES. A VOICE THAT COULD BE DEZ:",
+                "'...DON'T BLAME YOURSELF. I'VE BEEN LOST BEFORE. YOU'RE THE FIRST ONE WHO CAME BACK TO LOOK.'",
+            ],
+            replies: [
+                (label: "I'M SORRY.", flag: "dez_lost_sorry", answer: "THE CHANNEL HOLDS A LONG QUIET. THEN: 'IT'S ALL RIGHT.'"),
+                (label: "NEXT TIME I'LL BRING YOU HOME", flag: "dez_promised", answer: "CH 9: ...I'LL HOLD YOU TO THAT."),
+            ],
+        ),
+
+        // ===== NIGHT 5
+        "varga_dish": (
+            from: "DIR. VARGA", subject: "POWER REQUEST", expires: 60.0,
+            body: [
+                "KEEPER. TONIGHT THE DISH NEEDS THE RELAY'S POWER FOR A CALIBRATION RUN. THE BEACON WILL DIM FOR A WHILE. THE AUTHORITY WILL PAY A BONUS.",
+                "IT IS NOT NEGLIGENT. IT IS SCHEDULED. THE SHIPS ARE ABOVE THE DRIFT-LINE. NOTHING IS LOST.",
+                "PLEASE CONFIRM.",
+            ],
+            replies: [
+                (label: "ROUTE THE POWER.", flag: "dish_given", answer: "VARGA: THANK YOU. YOU'RE A GOOD KEEPER."),
+                (label: "REFUSE.", flag: "dish_refused", answer: "VARGA: NOTED."),
+                (label: "WHY TONIGHT?", answer: "VARGA: BECAUSE TONIGHT IS QUIET. IT WON'T STAY THAT WAY. DECIDE.", follow: ("varga_dish_again", 8.0)),
+            ],
+        ),
+        "varga_dish_again": (
+            from: "DIR. VARGA", subject: "POWER REQUEST", expires: 45.0,
+            body: [
+                "I NEED AN ANSWER, KEEPER.",
+                "THE DISH ONLY NEEDS WHAT YOU CAN SPARE.",
+            ],
+            replies: [
+                (label: "ROUTE THE POWER.", flag: "dish_given", answer: "VARGA: THANK YOU."),
+                (label: "REFUSE.", flag: "dish_refused", answer: "VARGA: NOTED."),
+            ],
+        ),
+        "varga_cold": (
+            from: "DIR. VARGA", subject: "WE WILL DISCUSS IT",
+            body: [
+                "YOU REFUSED A SCHEDULED POWER REQUEST. THE FILE NOTES IT.",
+                "I DON'T MIND BEING TOLD NO, KEEPER. I MIND NOT KNOWING WHY. TELL ME, AND WE'LL BOTH SLEEP BETTER.",
+            ],
+            replies: [
+                (label: "THE SHIPS COME FIRST.", flag: "varga_defied", answer: "VARGA: THEY ALWAYS DO. UNTIL THEY DON'T."),
+                (label: "FORGIVE ME. NEXT TIME.", flag: "varga_appeased", answer: "VARGA: THERE IT IS. THANK YOU."),
+            ],
+        ),
+        "frag_5": (
+            from: "DISH", subject: "WINGED PAIR", doc: true,
+            body: [
+                "TWO VOICES, TWINNED, REPLAYED SO CLEANLY THEY MAKE YOUR HANDS COLD.",
+                "DEZ: 'MARA, WINGS LEVEL. FOLLOW THE DUST. I'LL SEE YOU AT THE DOCK.'",
+                "MARA: 'TELL THE KEEPER-'",
+                "THE MESSAGE STOPS THERE. THE DISH WILL NOT SAY WHAT FOLLOWS. TONE 5 IS ALL IT HAS.",
+            ],
+        ),
+        "asset07": (
+            from: "RING UPLINK", subject: "RESTRICTED FILE", doc: true,
+            body: [
+                "YOU HAVE TAPPED THE AUTHORITY'S UPLINK. THIS FILE WAS NEVER MEANT FOR YOUR SCREEN.",
+                "HALDEN AUTHORITY. PROJECT CLEARWATER. ANNEX C. RESONANCE ASSET 07.",
+                "THE DRIFT'S LATTICE STORES AND REPLAYS SIGNALS. IT RESPONDS STRONGLY TO PERSONS WITH UNRESOLVED ATTACHMENT TO ITS ECHOES.",
+                "ASSET: THE KEEPER OF VESPER-7. SELECTED AS NEXT OF KIN TO HOLT, M., WREN-4, LOST DURING THE LANTERN-3 POWER DIVERSION.",
+                "PLAN: PLACE ASSET AT THE DISH. INFORM NOTHING. WHEN THE LATTICE ANSWERS, HARVEST.",
+            ],
+        ),
+        "kestrel_call": (
+            from: "KESTREL-3", subject: "STILL HOLDING", expires: 40.0,
+            body: [
+                "A CALM VOICE, MANY PEOPLE BREATHING BEHIND IT:",
+                "'VESPER, KESTREL-3. WE'VE BEEN HOLDING FOR YOUR LIGHT A WHILE NOW. IS IT STILL ELEVEN MINUTES? WE CAN DO ELEVEN MINUTES.'",
+                "THE PLOT SHOWS A HULL THAT ISN'T THERE, AT THE FAR EDGE, DRIFTING NO FASTER THAN A WALK.",
+            ],
+            replies: [
+                (label: "ELEVEN MINUTES. I'M HERE.", flag: "kestrel_comforted", answer: "KESTREL-3: GOOD. WE'LL TELL THE OTHERS. LET'S SING IT AGAIN."),
+                (label: "I'M BRINGING YOU IN.", flag: "kestrel_promised", answer: "KESTREL-3: THANK YOU, KEEPER."),
+                (label: "WHO TURNED THE LIGHT DOWN?", flag: "kestrel_asked", answer: "KESTREL-3: THEY SAID IT WAS SCHEDULED. THEY SAID IT WAS ONLY ELEVEN MINUTES."),
+            ],
+        ),
+
+        // ===== NIGHT 6
+        "varga_clearwater": (
+            from: "DIR. VARGA", subject: "CLEARWATER ARMS 06:00",
+            body: [
+                "KEEPER. TOMORROW THE AUTHORITY RUNS CLEARWATER: ONE FOCUSED PULSE FROM THE DISH, DOWN THE LATTICE. IT CLEARS THE DRIFT OF EVERY ECHO AND RESIDUE.",
+                "NO MORE GHOSTS ON YOUR SCOPE. NO MORE VOICES ON CH 9. YOU'LL SLEEP.",
+                "YOU WILL FIRE IT FROM YOUR CONSOLE. THAT IS YOUR PART.",
+                "I KNOW WHAT IT COSTS YOU. I KNOW WHAT IT GIVES YOU BACK.",
+            ],
+            replies: [
+                (label: "I UNDERSTAND.", flag: "clearwater_ok", answer: "VARGA: I KNEW YOU WOULD."),
+                (label: "WHAT HAPPENS TO THEM?", flag: "clearwater_asked", answer: "VARGA: THEY STOP. THAT'S ALL. IT'S A KINDNESS."),
+                (label: "I KNOW ABOUT ASSET 07.", flag: "varga_confronted", requires: ["knows_asset"], locked_label: "[NEEDS THE RING FILE]", answer: "VARGA: THEN YOU KNOW I NEVER LIED. I ONLY DIDN'T SAY. PLEASE DON'T DO ANYTHING BRAVE."),
+            ],
+        ),
+        "anselm_log": (
+            from: "A. OYELARAN", subject: "LOG. RELAY ROOM", doc: true,
+            body: [
+                "IF YOU'RE READING THIS, THE DISH FOUND ME. GOOD. I'M SORRY ABOUT THE COLD.",
+                "I WAS KEEPER WHEN THEY TURNED THE LIGHT DOWN. THE AUTHORITY SAID ELEVEN MINUTES, A POWER TEST FOR THE DISH. I SAID NO. THEY SAID IT WASN'T A QUESTION. I WATCHED THREE SHIPS GO INTO THE DUST ON MY OWN SCOPE.",
+                "THEY TOLD ME TO LOG IT AS A FAULT. I LOGGED IT AS A FAULT. I'VE LOGGED IT EVERY NIGHT SINCE, TO MAKE IT TRUE.",
+                "THE DRIFT DIDN'T KILL THEM. THE DARK DID. BUT THE LATTICE HEARD EVERY WORD, AND IT KEEPS THEM, AND IT PLAYS THEM BACK. THEY AREN'T HAUNTING YOU. THEY ARE WAITING FOR THEIR LANE.",
+                "I FOUND THE KEY. SEVEN TONES. IT'S THE SONG THE CREWS HUM TO STAY STEADY. THE LATTICE LEARNED IT FROM THEM. KEY IT INTO THE BEACON AND IT LETS GO OF WHAT IT HOLDS: THEY DOCK, AND THEY GO. YOU NEED ALL SEVEN. THE SEVENTH IS HIDDEN UNDER OUR OWN BEAT.",
+                "I NEVER SANG IT. I WAS AFRAID THAT WITHOUT THEM THE STATION WOULD BE QUIET. I WAS RIGHT TO BE AFRAID. IT IS VERY QUIET, EVEN NOW.",
+                "I'M GOING TO SIT HERE A WHILE. THE ROOM IS COLD. I DON'T MIND.",
+                "- A.O.",
+            ],
+        ),
+        "orrin_n6": (
+            from: "ORRIN-5", subject: "TONIGHT'S RUN",
+            body: [
+                "I'M FLYING THE LONG CORRIDOR TONIGHT. THE ONE I NEVER DID. I'M STILL A LITTLE AFRAID OF IT, BUT I'M DOING IT.",
+                "THANKS FOR WATCHING ME IN LAST TIME. IT HELPED. SOMEONE WAS THERE.",
+            ],
+            replies: [
+                (label: "YOU'VE GOT THIS.", flag: "orrin_brave", answer: "ORRIN-5: ...OKAY. LET'S GO."),
+                (label: "STAY ON THE LIGHT. I'M HERE.", flag: "orrin_brave", answer: "ORRIN-5: I'M ON IT. I CAN SEE IT."),
+                (label: "TAKE THE SHORT WAY. NO SHAME.", flag: "orrin_safe", answer: "ORRIN-5: ...MAYBE NEXT TIME."),
+            ],
+        ),
+        "mara_last": (
+            from: "WREN-4", subject: "LAST TRANSMISSION", doc: true,
+            body: [
+                "UNDER THE BEAT, AT THE EDGE OF THE DISH'S RANGE, THERE IS A SIGNAL YOU HAVE HEARD EVERY NIGHT AND TAKEN FOR YOUR OWN HEARTBEAT.",
+                "IT IS HER. THIS IS THE WHOLE TRANSMISSION, FOR THE FIRST TIME:",
+                "'VESPER, WREN-4. THEY'VE TURNED YOU DOWN AND I CAN'T SEE THE ROCK. DEZ, I CAN'T SEE YOU. THAT'S FINE. THAT'S FINE.'",
+                "'TELL THE KEEPER. TELL THEM I DIDN'T BLAME THE LIGHT. TELL THEM I HUMMED THE WHOLE WAY DOWN. TELL THEM, WHEN THEY FIND THE SONG-'",
+                "'-DON'T LET THEM FIRE THE DISH. IT WILL TAKE THE ONLY PART OF US THAT'S LEFT. LET US GO HOME THE RIGHT WAY.'",
+                "'I LOVE YOU. KEEP THE LIGHT ON FOR THE OTHERS. I'LL FIND MY WAY.'",
+                "THE DISH FILES TONE 7. THE KEY IS COMPLETE.",
+            ],
+        ),
+
+        // ===== NIGHT 7
+        "varga_orders": (
+            from: "DIR. VARGA", subject: "FINAL INSTRUCTIONS",
+            body: [
+                "KEEPER. CLEARWATER IS ARMED. THE FIRING SOLUTION IS ON YOUR CONSOLE. WHEN THE LAST SHIP IS DOCKED, FIRE.",
+                "I HAVE SENT A TENDER. IT ARRIVES AT 06:00 TO TAKE YOU HOME. YOU'VE EARNED THAT.",
+                "DON'T LET YOURSELF BE TALKED OUT OF IT BY SOMETHING THAT SOUNDS LIKE SOMEONE YOU LOVED. THAT'S HOW IT KEEPS US.",
+            ],
+            replies: [
+                (label: "ACKNOWLEDGED.", flag: "orders_acked", answer: "VARGA: THANK YOU. SEE YOU AT 06:00."),
+                (label: "I'LL DECIDE WHEN I GET THERE.", flag: "orders_defied", answer: "VARGA: ...I'M NOT SURPRISED. I'M SORRY IT'S COME TO THAT."),
+            ],
+        ),
+        "final_call": (
+            from: "VESPER-7", subject: "THE LAST DECISION", expires: 110.0,
+            body: [
+                "EVERY SHIP IS ON THE PLOT. THE DISH IS ARMED. THE BEACON IS WARM.",
+                "THERE ARE THREE THINGS YOU CAN DO WITH THE LIGHT.",
+            ],
+            replies: [
+                (label: "SING THE KEY.", flag: "final_sing", requires: ["note_1", "note_2", "note_3", "note_4", "note_5", "note_6", "note_7"], locked_label: "[THE KEY IS INCOMPLETE]", answer: "THE BEACON FALLS SILENT FOR ONE BEAT. THEN IT SINGS BACK.", follow: ("mara_goodbye", 14.0)),
+                (label: "FIRE CLEARWATER.", flag: "final_fire", answer: "THE FIRING SOLUTION TURNS GREEN. YOU PRESS IT.", follow: ("varga_fire", 18.0)),
+                (label: "HOLD THE LIGHT. NOTHING MORE.", flag: "final_hold", answer: "YOU PUT YOUR HAND FLAT ON THE CONSOLE AND LEAVE THE LIGHT ALONE."),
+            ],
+        ),
+        "mara_goodbye": (
+            from: "WREN-4", subject: "THAT'S THE SONG", doc: true,
+            body: [
+                "THE CHANNEL OPENS ON ITS OWN. HER VOICE IS NOT FAR OFF ANY MORE. IT IS RIGHT BESIDE YOU, THE WAY IT USED TO BE ON THE WORST DAYS.",
+                "'THERE YOU ARE. THAT'S THE SONG. YOU GOT IT RIGHT. YOU ALWAYS GOT IT A LITTLE FLAT.'",
+                "'I HEARD YOU ALL THE TIME, YOU KNOW. EVERY NIGHT. I KEPT TELLING THEM: THAT'S MY KEEPER.'",
+                "'GO ON. THE LIGHT CAN HOLD ITSELF NOW. WE'RE ALL GOING HOME, FINALLY. THE RIGHT WAY.'",
+            ],
+        ),
+        "varga_fire": (
+            from: "DIR. VARGA", subject: "CLEARWATER", doc: true,
+            body: [
+                "THE DRIFT IS CLEAR. THANK YOU, KEEPER. YOU DID WHAT NO ONE ELSE WOULD.",
+                "THE TENDER WILL BE THERE AT 06:00. DON'T LOOK AT THE PLOT. THERE'S NOTHING ON IT.",
+            ],
+        ),
+    },
+
+    // ----------------------------------------------------------------- TARGETS
+    // freq/gain: where the source sits on the dish's two knobs (0..1).
+    // `note` marks one of the Choir's seven tones. All seven open the last choice.
+    targets: {
+        "hiss":  (label: "BELT HISS",      freq: 0.30, gain: 0.50, reward: 25, thread: "doc_hiss", hint: "WIDE AND EASY. START HERE."),
+        "u1":    (label: "UNKNOWN 01",     freq: 0.62, gain: 0.40, reward: 40, thread: "frag_1", note: 1, hint: "SOMETHING UNDER THE NOISE."),
+        "u2":    (label: "UNKNOWN 02",     freq: 0.18, gain: 0.70, reward: 45, thread: "frag_2", note: 2, hint: "LOW AND LOUD."),
+        "u3":    (label: "UNKNOWN 03",     freq: 0.82, gain: 0.28, reward: 45, thread: "frag_3", note: 3, hint: "HIGH, FAINT, MELODIC."),
+        "u4":    (label: "UNKNOWN 04",     freq: 0.47, gain: 0.82, reward: 50, thread: "frag_4", note: 4, hint: "CLOSE TO THE MIDDLE. LOUD."),
+        "u5":    (label: "UNKNOWN 05",     freq: 0.71, gain: 0.62, reward: 55, thread: "frag_5", note: 5, hint: "TWO VOICES AT ONCE."),
+        "ring":  (label: "RING UPLINK",    freq: 0.90, gain: 0.50, reward: 60, thread: "asset07", flag: "knows_asset", hint: "AUTHORITY TRAFFIC. NOT FOR YOU."),
+        "cold":  (label: "RELAY ROOM",     freq: 0.08, gain: 0.22, reward: 50, thread: "anselm_log", flag: "found_anselm", note: 6, hint: "IT COMES FROM INSIDE THE STATION."),
+        "under": (label: "UNDER THE BEAT", freq: 0.55, gain: 0.15, reward: 70, thread: "mara_last", note: 7, hint: "HIDDEN BY YOUR OWN BEAT. VERY QUIET."),
+    },
+
+    // ----------------------------------------------------------------- ENDINGS
+    // The first ending whose `if_all` / `if_none` match is shown. `extras` adds a
+    // paragraph for each flag that is set.
+    endings: [
+        (
+            id: "next_keeper", title: "THE NEXT KEEPER", if_all: ["missed_final_call"],
+            text: [
+                "YOU SIT WITH THE THREE CHOICES UNTIL THE CLOCK RUNS OUT. THE TENDER ARRIVES AT 06:00. NOBODY IS ON THE DOCK TO MEET IT.",
+                "THE DISH SPINS UP BY ITSELF. THE LATTICE TAKES THE SEVENTH NOTE FROM YOUR OWN BEAT AND SINGS IT BACK.",
+                "TWO WINTERS LATER A NEW SIGNAL TECHNICIAN ARRIVES AT VESPER-7. ON THE FIRST NIGHT A CONTACT WITH NO TRANSPONDER DRIFTS INTO THE PLOT, LABELLED UNK.",
+                "THE NEW KEEPER LOGS IT AS A GLITCH. THEY LOG EVERYTHING.",
+            ],
+            extras: [
+                ("lost_many", "THE CALLSIGNS ON THE WALL OUTNUMBER THE LIVING ONES. THE NEW KEEPER LEARNS THEM ALL."),
+            ],
+        ),
+        (
+            id: "home", title: "HOME, THE RIGHT WAY", if_all: ["final_sing"],
+            text: [
+                "THE SEVEN NOTES GO OUT ON THE BEACON AND THE DRIFT ANSWERS IN CHORUS. ONE BY ONE THE ECHOES TAKE THEIR LANES, AND ONE BY ONE THEY CROSS THE DOCK LIGHT AND ARE NOT THERE.",
+                "THE RELAY ROOM WARMS. THE FANS STOP HUMMING. FOR THE FIRST TIME SINCE YOU ARRIVED, VESPER-7 IS JUST A STATION.",
+                "THE TENDER ARRIVES AT 06:00. VARGA IS ON IT. SHE LOOKS AT THE EMPTY PLOT, THEN AT YOU. SHE DOES NOT ASK WHAT YOU DID.",
+                "YOU TAKE THE CAT AND ONE CUP. YOU HUM ALL THE WAY OUT OF THE DRIFT, A LITTLE FLAT.",
+            ],
+            extras: [
+                ("dez_kind", "DEZ-9 WAS THE LAST TO LEAVE. HE STOPPED AT THE LOCK TO SAY THANK YOU."),
+                ("orrin_brave", "ORRIN-5 FLEW THE LONG CORRIDOR ALONE THAT NIGHT. HE ARRIVED EARLY."),
+                ("home_WREN-4", "THE CUP AT THE DOCK WAS STILL WARM WHEN YOU PICKED IT UP."),
+                ("lost_none", "NOT ONE LIVING SHIP WAS LOST WHILE YOU HELD THE LIGHT."),
+                ("lost_many", "SOME OF THE CALLSIGNS ON THE WALL ARE YOURS. YOU DID NOT FORGET THEM."),
+            ],
+        ),
+        (
+            id: "clearwater", title: "CLEARWATER", if_all: ["final_fire"],
+            text: [
+                "THE DISH FIRES. FOR A SECOND EVERY SHIP YOU EVER BROUGHT HOME IS ON THE PLOT AT ONCE, EVERY LOST ONE AT THE EDGE, ALL OF THEM TURNING TOWARD THE LIGHT. THEN THE DRIFT IS CLEAR.",
+                "CH 9 IS EMPTY. THE SCOPE IS EMPTY. THE RELAY ROOM IS EMPTY OF SOMETHING THAT WAS IN IT, AND SOMETHING THAT WAS IN YOU.",
+                "VARGA PROMOTES YOU AT THE RING. THE AUTHORITY SELLS THE LATTICE'S DEAD SIGNAL AS COLD STORAGE TO THE HIGHEST BIDDER.",
+                "YOU SLEEP THROUGH EVERY NIGHT AFTER THAT. YOU WOULD GIVE EVERY CREDIT YOU HAVE TO BE WOKEN, JUST ONCE, BY A VOICE ON CHANNEL 9.",
+            ],
+            extras: [
+                ("home_WREN-4", "YOU THINK OF THE WARM CUP AT THE DOCK. YOU STOP THINKING OF IT."),
+                ("dez_kind", "DEZ-9 SAID THANK YOU AT THE LAST. YOU HEARD IT AFTER THE PULSE, ONCE, VERY FAINT."),
+                ("orrin_brave", "ORRIN-5 STILL FLIES THE DRIFT. HE SENDS A CARD EVERY WINTER. HE NEVER ASKS ABOUT THE LIGHT."),
+                ("knows_asset", "YOU KEEP A COPY OF ASSET 07 IN A DRAWER. YOU NEVER TELL ANYONE WHAT YOU ARE."),
+            ],
+        ),
+        (
+            id: "long_light", title: "THE LONG LIGHT", if_all: [],
+            text: [
+                "YOU DON'T SING AND YOU DON'T FIRE. THE TENDER ARRIVES AT 06:00 AND YOU WAVE IT OFF. VARGA'S VOICE ON THE LINK IS VERY CALM, AND THEN IT IS NOT.",
+                "THE DRIFT KEEPS SINGING. THE ECHOES KEEP COMING, EVERY NIGHT, AND EVERY NIGHT YOU BRING THEM HOME, AND THEY DOCK, AND THEY ARE NOT THERE.",
+                "YOU LEARN THE NAMES OF THEM ALL. YOU PUT A CUP BY THE DOCK LIGHT EACH NIGHT. SOMEONE ALWAYS DRINKS IT.",
+                "ONE DAY A NEW SIGNAL TECHNICIAN WILL ARRIVE AND FIND YOUR HANDOVER NOTES. THEY WILL READ: THE FANS HUM. IT'S FINE. IT HAS ALWAYS BEEN FINE.",
+            ],
+            extras: [
+                ("dez_kind", "DEZ-9 COMES IN EVERY EVENING, ON TIME. HE NEVER ASKS WHAT HE IS ANY MORE."),
+                ("orrin_brave", "ORRIN-5 FLIES THE LONG CORRIDOR NOW AND CALLS YOU FROM HALF A LANE OUT, JUST TO SAY HELLO."),
+                ("lost_none", "NOT ONE LIVING SHIP HAS BEEN LOST ON YOUR WATCH."),
+                ("lost_many", "THE WALL OF CALLSIGNS IS LONG. YOU READ IT ALOUD AT SHIFT CHANGE."),
+            ],
+        ),
+    ],
+
     fallback_line: "STANDING BY.",
 )

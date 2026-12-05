@@ -2,20 +2,29 @@
 
 mod audio;
 mod chrome;
+mod comms;
 mod desk;
 mod game;
 mod input;
 mod kit;
 mod nav;
 mod nav_view;
-mod nights;
+mod ox;
 mod palette;
 mod report;
 mod rng;
 mod save;
 mod shift;
+mod station;
 mod story;
+mod survey;
 mod title;
+
+/// The Oxidized script resolves its `fn native` calls through this module.
+#[allow(non_snake_case)]
+mod __oxidized_natives {
+    pub use crate::ox::natives::*;
+}
 
 use std::path::PathBuf;
 
@@ -37,6 +46,16 @@ struct Opts {
     shot: Option<PathBuf>,
     frames: u32,
     autoplay: bool,
+    /// Autoplay flies the ships but does not answer mail or work the dish.
+    nobot: bool,
+    /// With --night: play the earlier nights with the scripted player first.
+    ff: bool,
+    /// Camera to show on the STATION tab.
+    cam: Option<usize>,
+    /// Seconds of game time per frame in --shot mode.
+    step: f32,
+    /// Hold the dish just off its target (for screenshots).
+    tune: bool,
     seed: u64,
     night: Option<usize>,
     tab: Option<usize>,
@@ -47,19 +66,44 @@ struct Opts {
 }
 
 fn parse_args() -> Opts {
-    let mut o = Opts { frames: 600, seed: 1, ..Default::default() };
+    let mut o = Opts {
+        frames: 600,
+        step: 1.0 / 60.0,
+        seed: 1,
+        ..Default::default()
+    };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--shot" => o.shot = args.next().map(PathBuf::from),
             "--frames" => o.frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.frames),
             "--seed" => o.seed = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.seed),
-            "--night" => o.night = args.next().and_then(|v| v.parse::<usize>().ok()).map(|n| n.saturating_sub(1)),
-            "--tab" => o.tab = args.next().and_then(|v| v.parse::<usize>().ok()).map(|n| n.saturating_sub(1)),
+            "--night" => {
+                o.night = args
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .map(|n| n.saturating_sub(1))
+            }
+            "--tab" => {
+                o.tab = args
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .map(|n| n.saturating_sub(1))
+            }
             "--phase" => o.phase = args.next(),
             "--lean" => o.lean = true,
             "--autoplay" => o.autoplay = true,
             "--mute" => o.mute = true,
+            "--nobot" => o.nobot = true,
+            "--ff" => o.ff = true,
+            "--cam" => {
+                o.cam = args
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .map(|n| n.saturating_sub(1))
+            }
+            "--step" => o.step = args.next().and_then(|v| v.parse().ok()).unwrap_or(o.step),
+            "--tune" => o.tune = true,
             "--fresh" => o.fresh = true,
             other => eprintln!("unknown argument {other}"),
         }
@@ -108,11 +152,42 @@ fn map_key(k: Keycode) -> Option<Key> {
 }
 
 const ALL_KEYS: [Keycode; 36] = [
-    Keycode::Up, Keycode::Down, Keycode::Left, Keycode::Right, Keycode::W, Keycode::A, Keycode::S, Keycode::D,
-    Keycode::Return, Keycode::KpEnter, Keycode::Backspace, Keycode::Tab, Keycode::Space, Keycode::Escape,
-    Keycode::F1, Keycode::F2, Keycode::F3, Keycode::F4, Keycode::Num1, Keycode::Num2, Keycode::Num3, Keycode::Num4,
-    Keycode::Num5, Keycode::Num6, Keycode::Kp1, Keycode::Kp2, Keycode::Kp3, Keycode::Kp4, Keycode::Kp5, Keycode::Kp6,
-    Keycode::Plus, Keycode::Equals, Keycode::Minus, Keycode::P, Keycode::LShift, Keycode::RShift,
+    Keycode::Up,
+    Keycode::Down,
+    Keycode::Left,
+    Keycode::Right,
+    Keycode::W,
+    Keycode::A,
+    Keycode::S,
+    Keycode::D,
+    Keycode::Return,
+    Keycode::KpEnter,
+    Keycode::Backspace,
+    Keycode::Tab,
+    Keycode::Space,
+    Keycode::Escape,
+    Keycode::F1,
+    Keycode::F2,
+    Keycode::F3,
+    Keycode::F4,
+    Keycode::Num1,
+    Keycode::Num2,
+    Keycode::Num3,
+    Keycode::Num4,
+    Keycode::Num5,
+    Keycode::Num6,
+    Keycode::Kp1,
+    Keycode::Kp2,
+    Keycode::Kp3,
+    Keycode::Kp4,
+    Keycode::Kp5,
+    Keycode::Kp6,
+    Keycode::Plus,
+    Keycode::Equals,
+    Keycode::Minus,
+    Keycode::P,
+    Keycode::LShift,
+    Keycode::RShift,
 ];
 
 impl App2 {
@@ -133,7 +208,9 @@ impl App2 {
             let (ww, wh) = ctx.platform.window.size();
             let (mx, my) = ctx.input.mouse_pos();
             let (sx, sy) = (dw as f32 / ww.max(1) as f32, dh as f32 / wh.max(1) as f32);
-            inp.mouse = crt.window_to_canvas(dw, dh, mx as f32 * sx, my as f32 * sy).map(|(x, y)| Vec2::new(x, y));
+            inp.mouse = crt
+                .window_to_canvas(dw, dh, mx as f32 * sx, my as f32 * sy)
+                .map(|(x, y)| Vec2::new(x, y));
         }
         inp.mouse_moved = ctx.input.mouse_delta() != (0, 0);
         inp.click = ctx.input.button_just_pressed(MouseButton::Left);
@@ -144,7 +221,7 @@ impl App2 {
     fn jump(&mut self) {
         let o = &self.opts;
         let Some(phase) = o.phase.clone() else {
-            if let Some(n) = o.night {
+            if let (Some(n), false) = (o.night, o.ff) {
                 self.game.start_night(n);
             }
             return;
@@ -165,6 +242,9 @@ impl EngineGame for App2 {
         ctx.platform.sdl.mouse().show_cursor(false);
         self.jump();
         if let Phase::Shift(s) = &mut self.game.phase {
+            if let Some(c) = self.opts.cam {
+                s.station.cam = c;
+            }
             if self.opts.lean {
                 s.view = shift::View::Console;
                 s.lean = 1.0;
@@ -180,7 +260,11 @@ impl EngineGame for App2 {
     fn handle_event(&mut self, _ctx: &mut Context, _event: &Event) {}
 
     fn update(&mut self, ctx: &mut Context, dt: f32) -> anyhow::Result<()> {
-        let dt = if self.opts.shot.is_some() { 1.0 / 60.0 } else { dt.min(0.1) };
+        let dt = if self.opts.shot.is_some() {
+            self.opts.step
+        } else {
+            dt.min(0.1)
+        };
         self.time += dt;
         let input = self.gather(ctx);
         let sfx = self.game.update(dt, &input);
@@ -201,7 +285,11 @@ impl EngineGame for App2 {
     }
 
     fn render(&mut self, ctx: &mut Context) -> anyhow::Result<()> {
-        let dt = if self.opts.shot.is_some() { 1.0 / 60.0 } else { ctx.time.delta.min(0.1) };
+        let dt = if self.opts.shot.is_some() {
+            1.0 / 60.0
+        } else {
+            ctx.time.delta.min(0.1)
+        };
         self.game.render(&mut self.canvas);
         let (w, h) = ctx.drawable_size();
         let gl = ctx.gl();
@@ -226,9 +314,20 @@ fn main() -> anyhow::Result<()> {
     let opts = parse_args();
     let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
     let story = Story::load(&root);
-    let save_path = if opts.fresh || opts.shot.is_some() { None } else { Some(save::default_path()) };
+    let save_path = if opts.fresh || opts.shot.is_some() {
+        None
+    } else {
+        Some(save::default_path())
+    };
     let mut game = Game::new(story, save_path, opts.seed);
     game.autoplay = opts.autoplay;
+    if opts.autoplay && !opts.nobot {
+        game.bot = Some("final_sing");
+    }
+    game.tune_demo = opts.tune;
+    if let (Some(n), true) = (opts.night, opts.ff) {
+        game.fast_forward(n, "final_sing");
+    }
     let audio = AudioOut::new(!opts.mute && opts.shot.is_none());
     let app = App2 {
         canvas: PixelCanvas::new(chrome::W as u32, chrome::H as u32),

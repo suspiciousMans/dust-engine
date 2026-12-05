@@ -38,7 +38,12 @@ pub fn clock_text(clock_min: f32) -> String {
 
 pub fn status_bar(c: &mut PixelCanvas, station: &str, night: usize, clock_min: f32, credits: u32) {
     c.text(5, 2, station, BRIGHT);
-    c.text(5 + PixelCanvas::text_width(station) + 6, 2, "BEACON STATION", DIM);
+    c.text(
+        5 + PixelCanvas::text_width(station) + 6,
+        2,
+        "BEACON STATION",
+        DIM,
+    );
     let right = format!("NIGHT {:02}  {}", night + 1, clock_text(clock_min));
     c.text_right(W - 5, 2, &right, MID);
     let cr = format!("CR {}", kit::credits(credits));
@@ -61,24 +66,27 @@ pub fn tab_rects() -> [Rect; 4] {
     out
 }
 
-pub fn tabs(c: &mut PixelCanvas, active: Tab, badges: [Badge; 4], time: f32) {
+pub fn tabs(c: &mut PixelCanvas, active: Tab, badges: [Badge; 4], locked: [bool; 4], time: f32) {
     for (i, (tab, r)) in Tab::ALL.iter().zip(tab_rects()).enumerate() {
         let label = format!("F{} {}", i + 1, tab.label());
         let on = *tab == active;
+        if locked[i] {
+            c.dotted_line(r.x, r.y, r.right() - 1, r.y, 2, DIM);
+            c.dotted_line(r.x, r.bottom() - 1, r.right() - 1, r.bottom() - 1, 2, DIM);
+            c.text(r.x + 4, r.y + 2, &label, DIM);
+            continue;
+        }
+        // A badge makes an idle tab blink: it wants you.
+        let calling = badges[i].0 > 0 && !on && (time * 2.0) as i32 % 2 == 0;
         if on {
             c.fill_rect(r.x, r.y, r.w, r.h, BRIGHT);
             c.text(r.x + 4, r.y + 2, &label, BLACK);
+        } else if calling {
+            c.rect(r.x, r.y, r.w, r.h, BRIGHT);
+            c.text(r.x + 4, r.y + 2, &label, BRIGHT);
         } else {
             c.rect(r.x, r.y, r.w, r.h, DIM);
             c.text(r.x + 4, r.y + 2, &label, MID);
-        }
-        let b = badges[i].0;
-        if b > 0 {
-            // A badge is a small solid square that blinks when the tab needs you.
-            let lit = on || (time * 2.0) as i32 % 2 == 0;
-            if lit {
-                c.fill_rect(r.right() - 7, r.y + 3, 4, 4, if on { BLACK } else { BRIGHT });
-            }
         }
     }
 }
@@ -136,13 +144,16 @@ pub fn log_box(c: &mut PixelCanvas, log: &Log, time: f32) {
         let idx = start + row;
         let total = line.chars().count();
         let (shown, col) = if idx >= group {
-            let before: usize = log.lines[group..idx].iter().map(|l| l.chars().count()).sum();
+            let before: usize = log.lines[group..idx]
+                .iter()
+                .map(|l| l.chars().count())
+                .sum();
             (typed.saturating_sub(before).min(total), BRIGHT)
         } else {
             (total, if idx + 1 == group { MID } else { DIM })
         };
         let text: String = line.chars().take(shown).collect();
-        let y = inner.y - 1 + row as i32 * 8;
+        let y = inner.y + row as i32 * 8;
         let end = c.text(inner.x, y, &text, col);
         if idx >= group && (shown < total || idx + 1 == n) && cursor.is_none() {
             cursor = Some((end, y));
@@ -160,7 +171,10 @@ pub fn log_box(c: &mut PixelCanvas, log: &Log, time: f32) {
 pub fn offline(c: &mut PixelCanvas, tab: Tab, time: f32, seed: u32) {
     let r = CONTENT;
     kit::panel(c, r, tab.label(), false);
-    let mut s = seed.wrapping_mul(2654435761).wrapping_add((time * 24.0) as u32 * 40503) | 1;
+    let mut s = seed
+        .wrapping_mul(2654435761)
+        .wrapping_add((time * 24.0) as u32 * 40503)
+        | 1;
     for yy in 2..r.h - 2 {
         for xx in 2..r.w - 2 {
             s ^= s << 13;
@@ -174,10 +188,18 @@ pub fn offline(c: &mut PixelCanvas, tab: Tab, time: f32, seed: u32) {
     let box_r = Rect::new(r.x + r.w / 2 - 56, r.y + r.h / 2 - 12, 112, 24);
     c.fill_rect(box_r.x, box_r.y, box_r.w, box_r.h, BLACK);
     c.rect(box_r.x, box_r.y, box_r.w, box_r.h, MID);
-    c.text_centered(box_r.x + 56, box_r.y + 5, &format!("{} OFFLINE", tab.label()), if (time * 1.5) as i32 % 2 == 0 { BRIGHT } else { MID });
+    c.text_centered(
+        box_r.x + 56,
+        box_r.y + 5,
+        &format!("{} OFFLINE", tab.label()),
+        if (time * 1.5) as i32 % 2 == 0 {
+            BRIGHT
+        } else {
+            MID
+        },
+    );
     c.text_centered(box_r.x + 56, box_r.y + 14, "NO SIGNAL", DIM);
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -205,7 +227,9 @@ mod tests {
         let mut l = Log::default();
         l.push("ONE");
         l.push("TWO");
-        l.push("A VERY LONG MESSAGE THAT SURELY NEEDS TO WRAP ONTO A SECOND LINE OF THE RADIO PANEL");
+        l.push(
+            "A VERY LONG MESSAGE THAT SURELY NEEDS TO WRAP ONTO A SECOND LINE OF THE RADIO PANEL",
+        );
         l.tick(0.01);
         assert_eq!(l.len(), 4);
         assert!(l.lines().iter().all(|s| s.chars().count() <= 49));

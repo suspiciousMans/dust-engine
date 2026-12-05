@@ -24,6 +24,9 @@ pub enum Sfx {
     Warn,
     Lean,
     Boot,
+    /// The survey dish ticking, quiet and loud.
+    Tick,
+    TickHot,
 }
 
 fn noise(seed: &mut u32) -> f32 {
@@ -41,7 +44,13 @@ fn env(i: usize, n: usize, attack: f32, release_pow: f32) -> f32 {
 
 fn tone(freq: f32, secs: f32, vol: f32, decay: f32) -> Vec<f32> {
     let n = (secs * RATE as f32) as usize;
-    (0..n).map(|i| (i as f32 / RATE as f32 * freq * std::f32::consts::TAU).sin() * vol * env(i, n, 0.02, decay)).collect()
+    (0..n)
+        .map(|i| {
+            (i as f32 / RATE as f32 * freq * std::f32::consts::TAU).sin()
+                * vol
+                * env(i, n, 0.02, decay)
+        })
+        .collect()
 }
 
 fn mix(into: &mut Vec<f32>, from: &[f32], at: usize) {
@@ -76,7 +85,11 @@ pub fn hum() -> Vec<f32> {
             let t = i as f32 / RATE as f32;
             let tau = std::f32::consts::TAU;
             lp += (noise(&mut s) - lp) * 0.03;
-            ((t * 50.0 * tau).sin() * 0.5 + (t * 100.0 * tau).sin() * 0.28 + (t * 150.0 * tau).sin() * 0.1 + lp * 0.25) * 0.55
+            ((t * 50.0 * tau).sin() * 0.5
+                + (t * 100.0 * tau).sin() * 0.28
+                + (t * 150.0 * tau).sin() * 0.1
+                + lp * 0.25)
+                * 0.55
         })
         .collect();
     make_loop(raw, 400)
@@ -104,12 +117,21 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         Sfx::Key => {
             let n = (0.028 * RATE as f32) as usize;
             let mut lp = 0.0;
-            (0..n).map(|i| { lp += (noise(&mut s) - lp) * 0.55; lp * 0.5 * env(i, n, 0.01, 3.0) }).collect()
+            (0..n)
+                .map(|i| {
+                    lp += (noise(&mut s) - lp) * 0.55;
+                    lp * 0.5 * env(i, n, 0.01, 3.0)
+                })
+                .collect()
         }
         Sfx::Select => tone(1320.0, 0.035, 0.22, 1.5),
         Sfx::Confirm => {
             let mut v = tone(880.0, 0.06, 0.25, 1.5);
-            mix(&mut v, &tone(1320.0, 0.09, 0.25, 1.5), (0.05 * RATE as f32) as usize);
+            mix(
+                &mut v,
+                &tone(1320.0, 0.09, 0.25, 1.5),
+                (0.05 * RATE as f32) as usize,
+            );
             v
         }
         Sfx::Deny => tone(140.0, 0.16, 0.4, 1.0),
@@ -130,13 +152,21 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         }
         Sfx::Blip => {
             let mut v = tone(1040.0, 0.05, 0.2, 1.0);
-            mix(&mut v, &tone(780.0, 0.07, 0.2, 1.0), (0.06 * RATE as f32) as usize);
+            mix(
+                &mut v,
+                &tone(780.0, 0.07, 0.2, 1.0),
+                (0.06 * RATE as f32) as usize,
+            );
             v
         }
         Sfx::Home => {
             let mut v = Vec::new();
             for (k, f) in [523.25f32, 659.25, 783.99].iter().enumerate() {
-                mix(&mut v, &tone(*f, 0.35, 0.22, 1.6), k * (0.09 * RATE as f32) as usize);
+                mix(
+                    &mut v,
+                    &tone(*f, 0.35, 0.22, 1.6),
+                    k * (0.09 * RATE as f32) as usize,
+                );
             }
             v
         }
@@ -155,24 +185,37 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         Sfx::Static => {
             let n = (0.5 * RATE as f32) as usize;
             let mut lp = 0.0;
-            (0..n).map(|i| { lp += (noise(&mut s) - lp) * 0.7; lp * 0.45 * env(i, n, 0.05, 1.2) }).collect()
+            (0..n)
+                .map(|i| {
+                    lp += (noise(&mut s) - lp) * 0.7;
+                    lp * 0.45 * env(i, n, 0.05, 1.2)
+                })
+                .collect()
         }
         Sfx::Heartbeat => {
-            let mut v = Vec::new();
-            for at in [0.0, 0.26] {
-                let thump: Vec<f32> = (0..(0.18 * RATE as f32) as usize)
-                    .map(|i| {
-                        let t = i as f32 / RATE as f32;
-                        (t * 52.0 * std::f32::consts::TAU).sin() * 0.8 * (-t * 22.0).exp()
-                    })
-                    .collect();
-                mix(&mut v, &thump, (at * RATE as f32) as usize);
-            }
+            // The envelope (two thumps) comes from the Oxidized script.
+            let n = (0.7 * RATE as f32) as usize;
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / RATE as f32;
+                    let env = crate::ox::heartbeat(t / 0.7);
+                    (t * 52.0 * std::f32::consts::TAU).sin() * 0.8 * env.min(1.0)
+                })
+                .collect()
+        }
+        Sfx::Tick => tone(2400.0, 0.012, 0.18, 4.0),
+        Sfx::TickHot => {
+            let mut v = tone(3100.0, 0.016, 0.3, 3.0);
+            mix(&mut v, &tone(1550.0, 0.02, 0.2, 3.0), 0);
             v
         }
         Sfx::Warn => {
             let mut v = tone(330.0, 0.12, 0.3, 0.6);
-            mix(&mut v, &tone(330.0, 0.12, 0.3, 0.6), (0.2 * RATE as f32) as usize);
+            mix(
+                &mut v,
+                &tone(330.0, 0.12, 0.3, 0.6),
+                (0.2 * RATE as f32) as usize,
+            );
             v
         }
         Sfx::Lean => {
@@ -189,7 +232,11 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         Sfx::Boot => {
             let mut v = Vec::new();
             for (k, f) in [220.0f32, 330.0, 440.0].iter().enumerate() {
-                mix(&mut v, &tone(*f, 0.12, 0.18, 1.0), k * (0.1 * RATE as f32) as usize);
+                mix(
+                    &mut v,
+                    &tone(*f, 0.12, 0.18, 1.0),
+                    k * (0.1 * RATE as f32) as usize,
+                );
             }
             v
         }
@@ -204,9 +251,23 @@ pub struct AudioOut {
     master: f32,
 }
 
-const ALL: [Sfx; 14] = [
-    Sfx::Key, Sfx::Select, Sfx::Confirm, Sfx::Deny, Sfx::Beat, Sfx::Pulse, Sfx::Blip, Sfx::Home,
-    Sfx::Lost, Sfx::Static, Sfx::Heartbeat, Sfx::Warn, Sfx::Lean, Sfx::Boot,
+const ALL: [Sfx; 16] = [
+    Sfx::Key,
+    Sfx::Select,
+    Sfx::Confirm,
+    Sfx::Deny,
+    Sfx::Beat,
+    Sfx::Pulse,
+    Sfx::Blip,
+    Sfx::Home,
+    Sfx::Lost,
+    Sfx::Static,
+    Sfx::Heartbeat,
+    Sfx::Warn,
+    Sfx::Lean,
+    Sfx::Boot,
+    Sfx::Tick,
+    Sfx::TickHot,
 ];
 
 impl AudioOut {
@@ -222,8 +283,17 @@ impl AudioOut {
         } else {
             None
         };
-        let bank = if ctx.is_some() { ALL.iter().map(|s| (*s, render(*s))).collect() } else { Vec::new() };
-        Self { ctx, bank, started: false, master: 0.8 }
+        let bank = if ctx.is_some() {
+            ALL.iter().map(|s| (*s, render(*s))).collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            ctx,
+            bank,
+            started: false,
+            master: 0.8,
+        }
     }
 
     pub fn start_ambience(&mut self) {
@@ -273,7 +343,10 @@ mod tests {
         for sfx in ALL {
             let v = render(sfx);
             assert!(!v.is_empty(), "{sfx:?}");
-            assert!(v.iter().all(|s| s.is_finite() && s.abs() <= 1.2), "{sfx:?} out of range");
+            assert!(
+                v.iter().all(|s| s.is_finite() && s.abs() <= 1.2),
+                "{sfx:?} out of range"
+            );
             assert!(v.iter().any(|s| s.abs() > 0.02), "{sfx:?} is silent");
         }
     }

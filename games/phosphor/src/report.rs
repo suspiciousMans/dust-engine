@@ -8,7 +8,6 @@ use crate::audio::Sfx;
 use crate::chrome;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
-use crate::nights::NIGHTS;
 use crate::palette::*;
 use crate::save::Save;
 use crate::shift::NightResult;
@@ -22,10 +21,30 @@ pub struct Upgrade {
 }
 
 pub const UPGRADES: [Upgrade; 4] = [
-    Upgrade { id: "capacitor", name: "BEACON CAPACITOR", cost: 60, blurb: "PULSE RECHARGES IN 3 S" },
-    Upgrade { id: "lens", name: "SWEEP LENS", cost: 80, blurb: "LONGER SWEEP AND PULSE" },
-    Upgrade { id: "autoplot", name: "AUTOPLOT", cost: 120, blurb: "[P] PLOTS A LANE AROUND KNOWN ROCK" },
-    Upgrade { id: "dish", name: "RELAY DISH", cost: 70, blurb: "SURVEY FINDS PAY 25% MORE" },
+    Upgrade {
+        id: "capacitor",
+        name: "BEACON CAPACITOR",
+        cost: 60,
+        blurb: "PULSE RECHARGES IN 3 S",
+    },
+    Upgrade {
+        id: "lens",
+        name: "SWEEP LENS",
+        cost: 80,
+        blurb: "LONGER SWEEP AND PULSE",
+    },
+    Upgrade {
+        id: "autoplot",
+        name: "AUTOPLOT",
+        cost: 120,
+        blurb: "[P] PLOTS A LANE AROUND KNOWN ROCK",
+    },
+    Upgrade {
+        id: "dish",
+        name: "RELAY DISH",
+        cost: 70,
+        blurb: "SURVEY FINDS PAY 25% MORE",
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,7 +96,9 @@ impl Report {
     }
 
     pub fn can_buy(&self, i: usize) -> bool {
-        i < UPGRADES.len() && !self.upgrades.contains(UPGRADES[i].id) && self.credits >= UPGRADES[i].cost
+        i < UPGRADES.len()
+            && !self.upgrades.contains(UPGRADES[i].id)
+            && self.credits >= UPGRADES[i].cost
     }
 
     fn rows(&self, story: &Story) -> usize {
@@ -100,12 +121,19 @@ impl Report {
             self.sel = (self.sel + rows - 1) % rows;
             sfx.push(Sfx::Select);
         }
-        for (i, k) in [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5].iter().enumerate() {
+        for (i, k) in [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5]
+            .iter()
+            .enumerate()
+        {
             if input.pressed(*k) && i < rows {
                 self.sel = i;
             }
         }
-        let pick = input.pressed(Key::Enter) || input.pressed(Key::Space) || [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5].iter().any(|k| input.pressed(*k));
+        let pick = input.pressed(Key::Enter)
+            || input.pressed(Key::Space)
+            || [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5]
+                .iter()
+                .any(|k| input.pressed(*k));
         if !pick {
             return (sfx, None);
         }
@@ -145,17 +173,30 @@ impl Report {
             flags: self.flags.clone(),
             ships_home: self.ships_home,
             ships_lost: self.ships_lost,
+            inbox: self.result.inbox.clone(),
         }
     }
 
-    pub fn last_night(&self) -> bool {
-        self.result.night + 1 >= NIGHTS
+    pub fn last_night(&self, story: &Story) -> bool {
+        self.result.night + 1 >= story.night_count()
     }
 
     pub fn render(&self, c: &mut PixelCanvas, story: &Story) {
         c.clear(BLACK);
-        chrome::status_bar(c, &story.station, self.result.night, 480.0, self.result.credits_end);
-        c.text(5, 15, &format!("NIGHT {:02} COMPLETE", self.result.night + 1), BRIGHT);
+        chrome::status_bar(
+            c,
+            &story.station,
+            self.result.night,
+            480.0,
+            self.result.credits_end,
+        );
+        let title = &story.night(self.result.night).title;
+        c.text(
+            5,
+            15,
+            &format!("NIGHT {:02} COMPLETE  {}", self.result.night + 1, title),
+            BRIGHT,
+        );
         c.hline(3, 316, 24, DIM);
 
         // Ledger.
@@ -167,21 +208,61 @@ impl Report {
             ("SHIPS HOME", r.home.to_string(), r.home > 0),
             ("SHIPS LOST", r.lost.to_string(), r.lost > 0),
         ] {
-            kit::kv(c, inner.x, y, inner.w, label, &value, if hot { BRIGHT } else { DIM });
+            kit::kv(
+                c,
+                inner.x,
+                y,
+                inner.w,
+                label,
+                &value,
+                if hot { BRIGHT } else { DIM },
+            );
             y += 10;
         }
         y += 4;
         c.hline(inner.x, inner.right() - 1, y - 2, DIM);
-        kit::kv(c, inner.x, y, inner.w, "TOLLS", &format!("+{}", kit::credits(r.tolls)), BRIGHT);
+        kit::kv(
+            c,
+            inner.x,
+            y,
+            inner.w,
+            "TOLLS",
+            &format!("+{}", kit::credits(r.tolls)),
+            BRIGHT,
+        );
         y += 10;
         if r.earned_other > 0 {
-            kit::kv(c, inner.x, y, inner.w, "OTHER", &format!("+{}", kit::credits(r.earned_other)), BRIGHT);
+            kit::kv(
+                c,
+                inner.x,
+                y,
+                inner.w,
+                "OTHER",
+                &format!("+{}", kit::credits(r.earned_other)),
+                BRIGHT,
+            );
             y += 10;
         }
-        kit::kv(c, inner.x, y, inner.w, "UPKEEP", &format!("-{}", self.upkeep), MID);
+        kit::kv(
+            c,
+            inner.x,
+            y,
+            inner.w,
+            "UPKEEP",
+            &format!("-{}", self.upkeep),
+            MID,
+        );
         y += 12;
         c.hline(inner.x, inner.right() - 1, y - 3, MID);
-        kit::kv(c, inner.x, y, inner.w, "BALANCE", &kit::credits(self.credits), BRIGHT);
+        kit::kv(
+            c,
+            inner.x,
+            y,
+            inner.w,
+            "BALANCE",
+            &kit::credits(self.credits),
+            BRIGHT,
+        );
         y += 16;
         if let Some(i) = self.wrote {
             let ch = &story.night(r.night).log_choices[i];
@@ -209,9 +290,19 @@ impl Report {
                     if i == self.sel {
                         c.fill_rect(inner.x - 1, y - 2, inner.w + 2, h, BRIGHT);
                     }
-                    c.text(inner.x + 2, y, &format!("{}", i + 1), if i == self.sel { BLACK } else { DIM });
+                    c.text(
+                        inner.x + 2,
+                        y,
+                        &format!("{}", i + 1),
+                        if i == self.sel { BLACK } else { DIM },
+                    );
                     for (k, l) in lines.iter().enumerate() {
-                        c.text(inner.x + 12, y + k as i32 * 8, l, if i == self.sel { BLACK } else { MID });
+                        c.text(
+                            inner.x + 12,
+                            y + k as i32 * 8,
+                            l,
+                            if i == self.sel { BLACK } else { MID },
+                        );
                     }
                     y += h + 3;
                 }
@@ -221,23 +312,56 @@ impl Report {
                 let mut y = inner.y + 1;
                 for (i, u) in UPGRADES.iter().enumerate() {
                     let owned = self.upgrades.contains(u.id);
-                    let price = if owned { "OWNED".to_string() } else { format!("{} CR", u.cost) };
+                    let price = if owned {
+                        "OWNED".to_string()
+                    } else {
+                        format!("{} CR", u.cost)
+                    };
                     let sel = i == self.sel;
                     kit::row(c, Rect::new(inner.x, y, inner.w, 10), sel, u.name, &price);
-                    let dim = if owned || self.credits >= u.cost { MID } else { DIM };
+                    let dim = if owned || self.credits >= u.cost {
+                        MID
+                    } else {
+                        DIM
+                    };
                     for (k, l) in kit::wrap(u.blurb, 24).iter().enumerate() {
-                        c.text(inner.x + 3, y + 12 + k as i32 * 8, l, if sel { BRIGHT } else { dim });
+                        c.text(
+                            inner.x + 3,
+                            y + 12 + k as i32 * 8,
+                            l,
+                            if sel { BRIGHT } else { dim },
+                        );
                     }
                     y += 12 + kit::wrap(u.blurb, 24).len() as i32 * 8 + 5;
                 }
                 let go = Rect::new(inner.x, inner.bottom() - 13, inner.w, 12);
-                let last = self.last_night();
-                kit::button(c, go, if last { "FINISH SHIFT" } else { "SLEEP. NEXT NIGHT" }, self.sel == UPGRADES.len(), true);
+                let last = self.last_night(story);
+                kit::button(
+                    c,
+                    go,
+                    if last {
+                        "FINISH SHIFT"
+                    } else {
+                        "SLEEP. NEXT NIGHT"
+                    },
+                    self.sel == UPGRADES.len(),
+                    true,
+                );
             }
         }
         let mut x = 6;
         x = kit::hint(c, x, 189, "UP/DN", "SELECT");
-        kit::hint(c, x, 189, "ENTER", if self.stage == Stage::Log { "WRITE" } else { "BUY / CONTINUE" });
+        kit::hint(
+            c,
+            x,
+            189,
+            "ENTER",
+            if self.stage == Stage::Log {
+                "WRITE"
+            } else {
+                "BUY / CONTINUE"
+            },
+        );
     }
 }
 
@@ -246,7 +370,16 @@ mod tests {
     use super::*;
 
     fn result(credits: u32, night: usize) -> NightResult {
-        NightResult { night, home: 3, lost: 1, tolls: credits, earned_other: 0, credits_end: credits, flags: Default::default() }
+        NightResult {
+            night,
+            home: 3,
+            lost: 1,
+            tolls: credits,
+            earned_other: 0,
+            credits_end: credits,
+            flags: Default::default(),
+            inbox: Vec::new(),
+        }
     }
 
     fn press(r: &mut Report, story: &Story, k: Key) -> Option<Save> {

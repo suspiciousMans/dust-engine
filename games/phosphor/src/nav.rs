@@ -105,16 +105,27 @@ impl Ghost {
     pub fn alpha(&self) -> f32 {
         let t = (self.age / self.life).clamp(0.0, 1.0);
         let base = (t * 6.0).min(1.0) * ((1.0 - t) * 3.0).min(1.0);
-        let flicker = if ((self.age * 11.0) as i32) % 5 == 0 { 0.35 } else { 1.0 };
+        let flicker = if ((self.age * 11.0) as i32) % 5 == 0 {
+            0.35
+        } else {
+            1.0
+        };
         base * flicker
     }
 }
 
 #[derive(Clone, Debug)]
 pub enum NavEvent {
-    ShipArrived { callsign: String },
-    ShipHome { callsign: String, toll: u32 },
-    ShipLost { callsign: String },
+    ShipArrived {
+        callsign: String,
+    },
+    ShipHome {
+        callsign: String,
+        toll: u32,
+    },
+    ShipLost {
+        callsign: String,
+    },
     Pulse,
     /// The sweep arm passed its starting angle: the station's heartbeat.
     Beat,
@@ -140,7 +151,13 @@ pub struct Tune {
 
 impl Default for Tune {
     fn default() -> Self {
-        Self { pulse_cooldown: 5.0, pulse_range: 150.0, sweep_range: 190.0, spawn_gap: (20.0, 30.0), max_ships: MAX_ACTIVE_SHIPS }
+        Self {
+            pulse_cooldown: 5.0,
+            pulse_range: 150.0,
+            sweep_range: 190.0,
+            spawn_gap: (20.0, 30.0),
+            max_ships: MAX_ACTIVE_SHIPS,
+        }
     }
 }
 
@@ -156,6 +173,8 @@ pub struct Nav {
     pub pulse: Option<f32>,
     pub pulse_cooldown: f32,
     pub stats: Stats,
+    /// Callsigns of echoes: they dock, but pay nothing.
+    pub echoes: Vec<String>,
     rng: Rng,
     spawn_in: f32,
     next_pilot: usize,
@@ -175,6 +194,7 @@ impl Nav {
             rocks,
             ships: Vec::new(),
             ghosts: Vec::new(),
+            echoes: Vec::new(),
             selected: None,
             time: 0.0,
             sweep: 0.0,
@@ -224,12 +244,22 @@ impl Nav {
 
     /// Adds a transponder-less contact that drifts for `life` seconds.
     pub fn spawn_ghost(&mut self, label: &str, pos: Vec2, drift: Vec2, life: f32) {
-        self.ghosts.push(Ghost { pos, label: label.to_string(), age: 0.0, life: life.max(0.5), drift });
+        self.ghosts.push(Ghost {
+            pos,
+            label: label.to_string(),
+            age: 0.0,
+            life: life.max(0.5),
+            drift,
+        });
     }
 
     /// Position of the rock the beacon touched most recently (where a ghost likes to hide).
     pub fn freshest_rock(&self) -> Option<Vec2> {
-        self.rocks.iter().filter(|r| r.glow > 0.0).max_by(|a, b| a.glow.total_cmp(&b.glow)).map(|r| r.pos)
+        self.rocks
+            .iter()
+            .filter(|r| r.glow > 0.0)
+            .max_by(|a, b| a.glow.total_cmp(&b.glow))
+            .map(|r| r.pos)
     }
 
     pub fn fire_pulse(&mut self) -> bool {
@@ -266,7 +296,9 @@ impl Nav {
     /// snaps to it and locks the corridor. Returns false if nothing was added.
     pub fn add_waypoint(&mut self, p: Vec2) -> bool {
         let Some(i) = self.selected else { return false };
-        let Some(ship) = self.ships.get_mut(i) else { return false };
+        let Some(ship) = self.ships.get_mut(i) else {
+            return false;
+        };
         if !ship.active() || ship.locked {
             return false;
         }
@@ -282,7 +314,9 @@ impl Nav {
 
     pub fn undo_waypoint(&mut self) -> bool {
         let Some(i) = self.selected else { return false };
-        let Some(ship) = self.ships.get_mut(i) else { return false };
+        let Some(ship) = self.ships.get_mut(i) else {
+            return false;
+        };
         if !ship.active() || ship.waypoints.len() <= ship.next {
             return false;
         }
@@ -292,7 +326,8 @@ impl Nav {
     }
 
     pub fn spawn_ship(&mut self, story: &Story) -> Option<usize> {
-        let pilot = story.pilots[self.next_pilot % story.pilots.len()].clone();
+        let regulars = story.regulars();
+        let pilot = (*regulars[self.next_pilot % regulars.len()]).clone();
         self.next_pilot += 1;
         self.spawn_named(&pilot.callsign, pilot.skill, pilot.nerve)
     }
@@ -337,14 +372,17 @@ impl Nav {
 
         // Beacon sweep arm.
         let prev = self.sweep;
-        self.sweep = (self.sweep + std::f32::consts::TAU / SWEEP_PERIOD * dt).rem_euclid(std::f32::consts::TAU);
+        self.sweep = (self.sweep + std::f32::consts::TAU / SWEEP_PERIOD * dt)
+            .rem_euclid(std::f32::consts::TAU);
         if self.sweep < prev {
             events.push(NavEvent::Beat);
         }
         let swept = wrap_angle(self.sweep - prev).abs().max(0.0) + 0.05;
         for r in &mut self.rocks {
             let d = r.pos - STATION;
-            if d.length() < self.tune.sweep_range && wrap_angle(d.y.atan2(d.x) - self.sweep).abs() < swept {
+            if d.length() < self.tune.sweep_range
+                && wrap_angle(d.y.atan2(d.x) - self.sweep).abs() < swept
+            {
                 r.glow = 1.0;
             }
         }
@@ -377,7 +415,9 @@ impl Nav {
         if spawning && self.spawn_in <= 0.0 && active < self.tune.max_ships {
             self.spawn_in = self.rng.range(self.tune.spawn_gap.0, self.tune.spawn_gap.1);
             if let Some(i) = self.spawn_ship(story) {
-                events.push(NavEvent::ShipArrived { callsign: self.ships[i].callsign.clone() });
+                events.push(NavEvent::ShipArrived {
+                    callsign: self.ships[i].callsign.clone(),
+                });
             }
         }
 
@@ -398,20 +438,35 @@ impl Nav {
                 ship.state = ShipState::Docked;
                 ship.vel = Vec2::ZERO;
                 self.stats.home += 1;
-                let toll = 20 + (ship.skill * -20.0 + 20.0) as u32; // rookies pay a little more: they cost more worry
+                let toll = if self.echoes.iter().any(|e| *e == ship.callsign) {
+                    0
+                } else {
+                    20 + (ship.skill * -20.0 + 20.0) as u32
+                }; // rookies pay a little more; echoes pay nothing
                 self.stats.credits += toll;
-                events.push(NavEvent::ShipHome { callsign: ship.callsign.clone(), toll });
-            } else if rocks.iter().any(|r| r.pos.distance(ship.pos) < r.radius * 0.85 + 1.2) {
+                events.push(NavEvent::ShipHome {
+                    callsign: ship.callsign.clone(),
+                    toll,
+                });
+            } else if rocks
+                .iter()
+                .any(|r| r.pos.distance(ship.pos) < r.radius * 0.85 + 1.2)
+            {
                 ship.state = ShipState::Lost;
                 ship.vel = Vec2::ZERO;
                 self.stats.lost += 1;
-                events.push(NavEvent::ShipLost { callsign: ship.callsign.clone() });
+                events.push(NavEvent::ShipLost {
+                    callsign: ship.callsign.clone(),
+                });
             }
         }
 
         // Fix selection after ships leave the plot.
         self.ships.retain(|s| s.active() || s.gone_for < 4.0);
-        if self.selected.is_none_or(|s| self.ships.get(s).is_none_or(|sh| !sh.active())) {
+        if self
+            .selected
+            .is_none_or(|s| self.ships.get(s).is_none_or(|sh| !sh.active()))
+        {
             self.selected = self.ships.iter().position(|s| s.active());
         }
         events
@@ -436,7 +491,9 @@ impl Nav {
                 let mut speed = cruise.min(dist * 2.0 + 1.0);
                 // Nervous pilots slow down when something unseen might be ahead.
                 let ahead = ship.pos + ship.heading() * 20.0;
-                let spooked = rocks.iter().any(|r| r.glow < 0.15 && r.pos.distance(ahead) < r.radius + 9.0);
+                let spooked = rocks
+                    .iter()
+                    .any(|r| r.glow < 0.15 && r.pos.distance(ahead) < r.radius + 9.0);
                 if spooked {
                     speed *= 1.0 - (1.0 - ship.nerve) * 0.65;
                 }
@@ -450,7 +507,11 @@ impl Nav {
 
         let dv = desired - ship.vel;
         let step = max_accel * dt;
-        ship.vel += if dv.length() > step { dv.normalize() * step } else { dv };
+        ship.vel += if dv.length() > step {
+            dv.normalize() * step
+        } else {
+            dv
+        };
         if desired == Vec2::ZERO {
             ship.vel *= (1.0 - 0.8 * dt).max(0.0);
         }
@@ -478,7 +539,11 @@ impl Nav {
             for x in 0..gw {
                 let p = center(x, y);
                 for r in self.rocks.iter().filter(|r| !known_only || r.glow > 0.04) {
-                    let gap = r.pos.distance(p).min(r.anchor.distance(p) - r.orbit_r * 0.5) - r.radius;
+                    let gap = r
+                        .pos
+                        .distance(p)
+                        .min(r.anchor.distance(p) - r.orbit_r * 0.5)
+                        - r.radius;
                     if gap < 8.5 {
                         cost[idx(x, y)] += 4000;
                     } else if gap < 15.0 {
@@ -487,7 +552,12 @@ impl Nav {
                 }
             }
         }
-        let cell_of = |p: Vec2| ((p.x / CELL).round().clamp(0.0, (gw - 1) as f32) as i32, (p.y / CELL).round().clamp(0.0, (gh - 1) as f32) as i32);
+        let cell_of = |p: Vec2| {
+            (
+                (p.x / CELL).round().clamp(0.0, (gw - 1) as f32) as i32,
+                (p.y / CELL).round().clamp(0.0, (gh - 1) as f32) as i32,
+            )
+        };
         let (sx, sy) = cell_of(start);
         let (tx, ty) = cell_of(STATION);
         let mut dist = vec![u32::MAX; (gw * gh) as usize];
@@ -502,7 +572,16 @@ impl Nav {
             if (x, y) == (tx, ty) {
                 break;
             }
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+            for (dx, dy) in [
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ] {
                 let (nx, ny) = (x + dx, y + dy);
                 if nx < 0 || ny < 0 || nx >= gw || ny >= gh {
                     continue;
@@ -519,7 +598,10 @@ impl Nav {
         let mut path = Vec::new();
         let mut cur = idx(tx, ty);
         while cur != usize::MAX && cur != idx(sx, sy) {
-            path.push(Vec2::new((cur as i32 % gw) as f32 * CELL, (cur as i32 / gw) as f32 * CELL));
+            path.push(Vec2::new(
+                (cur as i32 % gw) as f32 * CELL,
+                (cur as i32 / gw) as f32 * CELL,
+            ));
             cur = from[cur];
         }
         path.reverse();
@@ -565,7 +647,11 @@ mod tests {
         n.rocks[0].glow = 1.0;
         n.update(0.5, &story(), false);
         assert_ne!(n.rocks[0].pos, p0);
-        assert!(n.rocks[0].glow < 0.95 && n.rocks[0].glow > 0.8, "glow {}", n.rocks[0].glow);
+        assert!(
+            n.rocks[0].glow < 0.95 && n.rocks[0].glow > 0.8,
+            "glow {}",
+            n.rocks[0].glow
+        );
     }
 
     #[test]
@@ -655,7 +741,10 @@ mod tests {
         assert!(n.add_waypoint(STATION + Vec2::new(-3.0, 2.0)));
         assert!(n.ships[0].locked);
         assert_eq!(*n.ships[0].waypoints.last().unwrap(), STATION);
-        assert!(!n.add_waypoint(Vec2::new(10.0, 10.0)), "locked corridors take no more points");
+        assert!(
+            !n.add_waypoint(Vec2::new(10.0, 10.0)),
+            "locked corridors take no more points"
+        );
         assert!(n.undo_waypoint());
         assert!(!n.ships[0].locked);
     }
@@ -685,7 +774,10 @@ mod balance {
             let mut n = Nav::new(seed);
             for step in 0..(240.0 * 30.0) as usize {
                 for i in 0..n.ships.len() {
-                    if n.ships[i].active() && n.ships[i].waypoints.is_empty() && n.ships[i].age_secs() > 1.0 {
+                    if n.ships[i].active()
+                        && n.ships[i].waypoints.is_empty()
+                        && n.ships[i].age_secs() > 1.0
+                    {
                         n.selected = Some(i);
                         n.auto_corridor(false);
                     }
@@ -697,7 +789,10 @@ mod balance {
             lost += n.stats.lost;
         }
         println!("careful play: home {home} lost {lost}");
-        assert!(home as f32 / (home + lost).max(1) as f32 > 0.75, "home {home} lost {lost}");
+        assert!(
+            home as f32 / (home + lost).max(1) as f32 > 0.75,
+            "home {home} lost {lost}"
+        );
     }
 
     /// Ignoring the rocks should be punished.
@@ -709,7 +804,10 @@ mod balance {
             let mut n = Nav::new(seed);
             for _ in 0..(240.0 * 30.0) as usize {
                 for i in 0..n.ships.len() {
-                    if n.ships[i].active() && n.ships[i].waypoints.is_empty() && n.ships[i].age_secs() > 1.0 {
+                    if n.ships[i].active()
+                        && n.ships[i].waypoints.is_empty()
+                        && n.ships[i].age_secs() > 1.0
+                    {
                         n.selected = Some(i);
                         n.add_waypoint(STATION);
                     }
@@ -719,6 +817,9 @@ mod balance {
             home += n.stats.home;
             lost += n.stats.lost;
         }
-        assert!(lost > home, "straight lines should usually fail: home {home} lost {lost}");
+        assert!(
+            lost > home,
+            "straight lines should usually fail: home {home} lost {lost}"
+        );
     }
 }

@@ -9,7 +9,6 @@ use crate::audio::Sfx;
 use crate::chrome;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
-use crate::nights::NIGHTS;
 use crate::palette::*;
 use crate::report::Report;
 use crate::save::Save;
@@ -18,11 +17,17 @@ use crate::story::Story;
 use crate::title;
 
 pub enum Phase {
-    Title { sel: usize },
+    Title {
+        sel: usize,
+    },
     Boot(f32),
     Shift(Box<Shift>),
     Report(Box<Report>),
-    End { ending: &'static str, save: Save, time: f32 },
+    End {
+        ending: Option<usize>,
+        save: Save,
+        time: f32,
+    },
 }
 
 pub struct Game {
@@ -35,6 +40,10 @@ pub struct Game {
     pub time: f32,
     pause: Option<usize>,
     pub autoplay: bool,
+    /// Scripted player (tests, demos): see `Shift::bot`.
+    pub bot: Option<&'static str>,
+    /// Screenshot aid: hold the dish just off its target.
+    pub tune_demo: bool,
 }
 
 /// What the renderer should do to the CRT this frame.
@@ -46,26 +55,67 @@ pub struct Fx {
 
 impl Game {
     pub fn new(story: Story, save_path: Option<PathBuf>, seed: u64) -> Self {
-        let save = save_path.as_deref().and_then(Save::read).unwrap_or_default();
-        Self { phase: Phase::Title { sel: 0 }, story, save, save_path, seed, quit: false, time: 0.0, pause: None, autoplay: false }
+        let save = save_path
+            .as_deref()
+            .and_then(Save::read)
+            .unwrap_or_default();
+        Self {
+            phase: Phase::Title { sel: 0 },
+            story,
+            save,
+            save_path,
+            seed,
+            quit: false,
+            time: 0.0,
+            pause: None,
+            autoplay: false,
+            bot: None,
+            tune_demo: false,
+        }
     }
 
     fn has_continue(&self) -> bool {
-        self.save.night > 0 && self.save.night < NIGHTS
+        self.save.night > 0 && self.save.night < self.story.night_count()
     }
 
     pub fn start_night(&mut self, night: usize) {
         let mut s = Shift::new(night, self.seed, &self.save, &self.story);
         s.autopilot = self.autoplay;
+        s.bot = self.bot;
         self.phase = Phase::Shift(Box::new(s));
         self.pause = None;
     }
 
+    /// Plays the nights before `night` with the scripted player (screenshots, tests),
+    /// then starts that night with the player in control.
+    pub fn fast_forward(&mut self, night: usize, choice: &'static str) {
+        self.save = Save::default();
+        for n in 0..night.min(self.story.night_count()) {
+            let mut s = Shift::new(n, self.seed, &self.save, &self.story);
+            s.autopilot = true;
+            s.bot = Some(choice);
+            while !s.done {
+                s.update(0.05, &Input::default(), &self.story);
+            }
+            let mut r = Report::new(s.result(), &self.save, &self.story);
+            // Write the first log entry, buy nothing, leave.
+            r.update(0.0, &Input::with_pressed(&[Key::Enter]), &self.story);
+            self.save = r.finish();
+        }
+        self.start_night(night);
+    }
+
     pub fn fx(&self) -> Fx {
         match &self.phase {
-            Phase::Shift(s) => Fx { tension: s.tension, glitch: (s.glitch / 0.6).min(1.0) },
+            Phase::Shift(s) => Fx {
+                tension: s.tension,
+                glitch: (s.glitch / 0.6).min(1.0),
+            },
             Phase::Title { .. } | Phase::Boot(_) => Fx::default(),
-            _ => Fx { tension: 0.15, glitch: 0.0 },
+            _ => Fx {
+                tension: 0.15,
+                glitch: 0.0,
+            },
         }
     }
 
@@ -76,7 +126,8 @@ impl Game {
         let mut next: Option<Phase> = None;
         match &mut self.phase {
             Phase::Title { sel } => {
-                let items = title::items(self.save.night > 0 && self.save.night < NIGHTS);
+                let items =
+                    title::items(self.save.night > 0 && self.save.night < story.night_count());
                 let n = items.len();
                 if input.pressed(Key::Down) {
                     *sel = (*sel + 1) % n;
@@ -93,7 +144,10 @@ impl Game {
                         }
                     }
                 }
-                let click_row = input.click && input.mouse.is_some_and(|m| (0..n).any(|i| title::row_rect(i).contains(m)));
+                let click_row = input.click
+                    && input
+                        .mouse
+                        .is_some_and(|m| (0..n).any(|i| title::row_rect(i).contains(m)));
                 if input.pressed(Key::Enter) || input.pressed(Key::Space) || click_row {
                     sfx.push(Sfx::Confirm);
                     match items[*sel] {
@@ -113,10 +167,11 @@ impl Game {
                     sfx.push(Sfx::Key);
                 }
                 if *t > 5.2 || (input.any() && *t > 0.6) {
-                    let n = self.save.night.min(NIGHTS - 1);
+                    let n = self.save.night.min(story.night_count() - 1);
                     sfx.push(Sfx::Boot);
                     let mut s = Shift::new(n, self.seed, &self.save, &self.story);
                     s.autopilot = self.autoplay;
+                    s.bot = self.bot;
                     next = Some(Phase::Shift(Box::new(s)));
                 }
             }
@@ -141,10 +196,15 @@ impl Game {
                     self.pause = Some(0);
                     sfx.push(Sfx::Select);
                 } else {
+                    if self.tune_demo {
+                        shift.demo_tune(story);
+                    }
                     sfx.extend(shift.update(dt, input, story));
                     if shift.done {
                         let result = shift.result();
-                        next = Some(Phase::Report(Box::new(Report::new(result, &self.save, story))));
+                        next = Some(Phase::Report(Box::new(Report::new(
+                            result, &self.save, story,
+                        ))));
                     }
                 }
             }
@@ -157,28 +217,33 @@ impl Game {
                             log::error!("could not write save {}: {e}", p.display());
                         }
                     }
-                    if save.night >= NIGHTS {
-                        let ending = if save.flags.contains("wren_home") {
-                            "end_home"
-                        } else if save.flags.contains("wren_lost") {
-                            "end_left"
-                        } else {
-                            "end_ignored"
-                        };
+                    if save.night >= story.night_count() {
+                        let mut save = save;
+                        save.finalize(story);
+                        let ending = story.ending_index(&save.flags);
                         self.save = save.clone();
-                        next = Some(Phase::End { ending, save, time: 0.0 });
+                        next = Some(Phase::End {
+                            ending,
+                            save,
+                            time: 0.0,
+                        });
                     } else {
                         self.save = save;
                         let n = self.save.night;
                         let mut s = Shift::new(n, self.seed, &self.save, &self.story);
                         s.autopilot = self.autoplay;
+                        s.bot = self.bot;
                         next = Some(Phase::Shift(Box::new(s)));
                     }
                 }
             }
             Phase::End { time, .. } => {
                 *time += dt;
-                if *time > 1.0 && (input.pressed(Key::Enter) || input.pressed(Key::Space) || input.pressed(Key::Esc)) {
+                if *time > 1.0
+                    && (input.pressed(Key::Enter)
+                        || input.pressed(Key::Space)
+                        || input.pressed(Key::Esc))
+                {
                     sfx.push(Sfx::Confirm);
                     next = Some(Phase::Title { sel: 0 });
                 }
@@ -194,7 +259,9 @@ impl Game {
         let has_continue = self.has_continue();
         let story = &self.story;
         match &mut self.phase {
-            Phase::Title { sel } => title::draw(c, story, &title::items(has_continue), *sel, self.time),
+            Phase::Title { sel } => {
+                title::draw(c, story, &title::items(has_continue), *sel, self.time)
+            }
             Phase::Boot(t) => {
                 c.clear(BLACK);
                 boot_screen(c, &story.boot_lines, *t);
@@ -206,7 +273,7 @@ impl Game {
                 }
             }
             Phase::Report(r) => r.render(c, story),
-            Phase::End { ending, save, time } => end_screen(c, story, ending, save, *time),
+            Phase::End { ending, save, time } => end_screen(c, story, *ending, save, *time),
         }
     }
 }
@@ -235,29 +302,88 @@ fn pause_menu(c: &mut PixelCanvas, sel: usize) {
     c.fill_rect(r.x, r.y, r.w, r.h, BLACK);
     let inner = kit::panel(c, r, "PAUSED", true);
     for (i, l) in ["RESUME", "QUIT TO TITLE"].iter().enumerate() {
-        kit::row(c, Rect::new(inner.x, inner.y + 4 + i as i32 * 13, inner.w, 11), i == sel, l, "");
+        kit::row(
+            c,
+            Rect::new(inner.x, inner.y + 4 + i as i32 * 13, inner.w, 11),
+            i == sel,
+            l,
+            "",
+        );
     }
 }
 
-fn end_screen(c: &mut PixelCanvas, story: &Story, ending: &str, save: &Save, time: f32) {
+fn end_screen(c: &mut PixelCanvas, story: &Story, ending: Option<usize>, save: &Save, time: f32) {
     c.clear(BLACK);
-    chrome::status_bar(c, &story.station, NIGHTS - 1, 480.0, save.credits);
-    let r = Rect::new(36, 34, 248, 120);
-    let inner = kit::panel(c, r, "SHIFT COMPLETE", true);
-    let mut y = inner.y + 4;
-    let text = story.line(ending);
+    chrome::status_bar(
+        c,
+        &story.station,
+        story.night_count() - 1,
+        480.0,
+        save.credits,
+    );
+    let r = Rect::new(24, 20, 272, 150);
+    let e = ending.and_then(|i| story.endings.get(i));
+    let inner = kit::panel(
+        c,
+        r,
+        e.map(|e| e.title.as_str()).unwrap_or("SHIFT COMPLETE"),
+        true,
+    );
+    let mut text = String::new();
+    if let Some(e) = e {
+        for (i, p) in e.text.iter().enumerate() {
+            if i > 0 {
+                text.push('\n');
+            }
+            text.push_str(p);
+        }
+        for (flag, line) in &e.extras {
+            if save.flags.contains(flag) {
+                text.push('\n');
+                text.push_str(line);
+            }
+        }
+    }
     let shown = ((time * 45.0) as usize).min(text.chars().count());
     let typed: String = text.chars().take(shown).collect();
-    for line in kit::wrap(&typed, 38) {
-        c.text(inner.x, y, &line, BRIGHT);
-        y += 9;
+    let mut y = inner.y + 2;
+    for para in typed.split('\n') {
+        for line in kit::wrap(para, 42) {
+            c.text(inner.x, y, &line, BRIGHT);
+            y += 9;
+        }
+        y += 4;
     }
-    y = inner.bottom() - 42;
+    let y = inner.bottom() - 28;
     c.hline(inner.x, inner.right() - 1, y - 4, DIM);
-    kit::kv(c, inner.x, y, inner.w, "SHIPS HOME", &save.ships_home.to_string(), BRIGHT);
-    kit::kv(c, inner.x, y + 9, inner.w, "SHIPS LOST", &save.ships_lost.to_string(), if save.ships_lost > 0 { MID } else { DIM });
-    kit::kv(c, inner.x, y + 18, inner.w, "CREDITS", &kit::credits(save.credits), BRIGHT);
-    c.text_centered(160, 160, story.line("demo_end"), MID);
+    kit::kv(
+        c,
+        inner.x,
+        y,
+        inner.w,
+        "SHIPS HOME",
+        &save.ships_home.to_string(),
+        BRIGHT,
+    );
+    kit::kv(
+        c,
+        inner.x,
+        y + 9,
+        inner.w,
+        "SHIPS LOST",
+        &save.ships_lost.to_string(),
+        if save.ships_lost > 0 { MID } else { DIM },
+    );
+    kit::kv(
+        c,
+        inner.x,
+        y + 18,
+        inner.w,
+        "CREDITS",
+        &kit::credits(save.credits),
+        BRIGHT,
+    );
+    c.text_centered(160, 175, story.line("demo_end"), MID);
     kit::hint(c, 8, 189, "ENTER", "TITLE");
 }
 
@@ -266,7 +392,9 @@ mod tests {
     use super::*;
 
     fn game(dir: &str) -> (Game, PathBuf) {
-        let path = std::env::temp_dir().join(format!("phosphor_game_{dir}_{}", std::process::id())).join("save.ron");
+        let path = std::env::temp_dir()
+            .join(format!("phosphor_game_{dir}_{}", std::process::id()))
+            .join("save.ron");
         let _ = std::fs::remove_file(&path);
         (Game::new(Story::builtin(), Some(path.clone()), 9), path)
     }
@@ -309,9 +437,17 @@ mod tests {
         g.start_night(0);
         step(&mut g, &[Key::Esc]);
         assert!(g.pause.is_some());
-        let t0 = if let Phase::Shift(s) = &g.phase { s.t } else { panic!() };
+        let t0 = if let Phase::Shift(s) = &g.phase {
+            s.t
+        } else {
+            panic!()
+        };
         idle(&mut g, 1.0);
-        let t1 = if let Phase::Shift(s) = &g.phase { s.t } else { panic!() };
+        let t1 = if let Phase::Shift(s) = &g.phase {
+            s.t
+        } else {
+            panic!()
+        };
         assert_eq!(t0, t1, "the night is frozen while paused");
         step(&mut g, &[Key::Down]);
         step(&mut g, &[Key::Enter]);
@@ -348,30 +484,104 @@ mod tests {
             }
         }
         assert!(matches!(g.phase, Phase::End { .. }), "demo never ended");
-        assert_eq!(nights_seen, NIGHTS);
-        assert_eq!(g.save.night, NIGHTS);
+        let nights = g.story.night_count();
+        assert_eq!(nights_seen, nights);
+        assert_eq!(g.save.night, nights);
         g.render(&mut c);
         // The last save is on disk and is a finished one.
         let on_disk = Save::read(&path).expect("save written");
-        assert_eq!(on_disk.night, NIGHTS);
+        assert_eq!(on_disk.night, nights);
         assert!(on_disk.flags.iter().any(|f| f.starts_with("log1")));
-        assert!(on_disk.flags.iter().any(|f| f.starts_with("wren_")));
         // And Enter returns to the title.
         idle(&mut g, 1.2);
         step(&mut g, &[Key::Enter]);
         assert!(matches!(g.phase, Phase::Title { .. }));
     }
 
+    /// Plays the whole story with the scripted player; returns the ending's id.
+    fn play_to_the_end(name: &str, choice: &'static str) -> (String, Save) {
+        let (mut g, _) = game(name);
+        g.autoplay = true;
+        g.bot = Some(choice);
+        step(&mut g, &[Key::Enter]);
+        idle(&mut g, 0.7);
+        step(&mut g, &[Key::Space]);
+        let mut guard = 0;
+        while !matches!(g.phase, Phase::End { .. }) && guard < 300_000 {
+            guard += 1;
+            if matches!(g.phase, Phase::Report(_)) {
+                step(&mut g, &[Key::Enter]);
+                for _ in 0..4 {
+                    step(&mut g, &[Key::Down]);
+                }
+                step(&mut g, &[Key::Enter]);
+            } else {
+                g.update(0.05, &Input::default());
+            }
+        }
+        let Phase::End { ending, save, .. } = &g.phase else {
+            panic!("never ended")
+        };
+        let id = ending
+            .map(|i| g.story.endings[i].id.clone())
+            .unwrap_or_default();
+        (id, save.clone())
+    }
+
+    #[test]
+    fn singing_the_whole_key_earns_the_good_ending() {
+        let (id, save) = play_to_the_end("sing", "final_sing");
+        assert!(
+            save.flags.contains("notes_all"),
+            "the bot should find all seven notes: {:?}",
+            save.flags
+        );
+        assert_eq!(id, "home");
+    }
+
+    #[test]
+    fn firing_the_dish_and_holding_the_light_have_their_own_endings() {
+        assert_eq!(play_to_the_end("fire", "final_fire").0, "clearwater");
+        assert_eq!(play_to_the_end("hold", "final_hold").0, "long_light");
+    }
+
+    #[test]
+    fn never_answering_the_last_call_becomes_the_next_keeper() {
+        assert_eq!(play_to_the_end("missed", "").0, "next_keeper");
+    }
+
+    #[test]
+    fn every_ending_renders_with_every_extra() {
+        let story = Story::builtin();
+        let mut c = PixelCanvas::new(320, 200);
+        let mut save = Save::default();
+        for e in &story.endings {
+            for (f, _) in &e.extras {
+                save.flags.insert(f.clone());
+            }
+        }
+        for i in 0..story.endings.len() {
+            end_screen(&mut c, &story, Some(i), &save, 99.0);
+        }
+        end_screen(&mut c, &story, None, &save, 1.0);
+    }
+
     #[test]
     fn continue_resumes_from_the_saved_night() {
         let (mut g, path) = game("continue");
-        let save = Save { night: 1, credits: 55, ..Default::default() };
+        let save = Save {
+            night: 1,
+            credits: 55,
+            ..Default::default()
+        };
         save.write(&path).unwrap();
         let mut g2 = Game::new(Story::builtin(), Some(path), 9);
         assert!(g2.has_continue());
         step(&mut g2, &[Key::Enter]); // CONTINUE is first
         idle(&mut g2, 2.7);
-        let Phase::Shift(s) = &g2.phase else { panic!("expected a shift") };
+        let Phase::Shift(s) = &g2.phase else {
+            panic!("expected a shift")
+        };
         assert_eq!(s.night, 1);
         assert_eq!(s.credits(), 55);
         let _ = &mut g;
@@ -382,7 +592,9 @@ mod tests {
         let (mut g, _) = game("fx");
         assert_eq!(g.fx().tension, 0.0);
         g.start_night(2);
-        let Phase::Shift(s) = &mut g.phase else { panic!() };
+        let Phase::Shift(s) = &mut g.phase else {
+            panic!()
+        };
         s.autopilot = true;
         let (story, _) = (Story::builtin(), 0);
         while s.frac() < 0.95 {
