@@ -3,7 +3,7 @@
 use dust_engine::follow::{follow_step, heading_of, FollowTuning, PartyTrail};
 use dust_engine::glam::{Quat, Vec3};
 
-use crate::world::{part, figure_parts, Part, Shape, World};
+use crate::world::{Part, World};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -53,70 +53,26 @@ impl Companion {
         self.pos.y = world.support(self.pos.x, self.pos.z, self.pos.y + 0.5);
     }
 
-    /// Local-space parts for this frame (`t` = seconds, drives idle/walk bob).
+    /// Local-space parts for this frame (`t` = seconds, drives idle/walk swing).
     pub fn parts(&self, t: f32) -> Vec<Part> {
-        let walk = if self.moving { (t * 9.0 + self.slot_gap).sin() * 0.06 } else { (t * 1.4 + self.slot_gap).sin() * 0.015 };
-        let id = Quat::IDENTITY;
-        let mut p = match self.kind {
-            Kind::Wizard => {
-                // Tall, hooded, face never shown. A staff with the lantern.
-                let mut v = vec![
-                    part(Shape::Cone, Vec3::new(0.0, 1.35, 0.0), id, Vec3::new(1.15, 2.7, 1.15), [0.08, 0.08, 0.2], 0.0),
-                    part(Shape::Sphere, Vec3::new(0.0, 2.85, 0.0), id, Vec3::new(0.62, 0.78, 0.62), [0.03, 0.03, 0.06], 0.0),
-                    part(Shape::Cone, Vec3::new(0.0, 3.25, 0.05), Quat::from_rotation_x(-0.25), Vec3::new(0.7, 0.9, 0.7), [0.08, 0.08, 0.2], 0.0),
-                    part(Shape::Cylinder, Vec3::new(0.75, 1.5, 0.1), id, Vec3::new(0.09, 3.0, 0.09), [0.2, 0.14, 0.1], 0.0),
-                    part(Shape::Sphere, Vec3::new(0.75, 3.1, 0.1), id, Vec3::splat(0.34), [1.0, 0.72, 0.38], 3.2),
-                ];
-                let _ = &mut v;
-                v
-            }
-            Kind::Brannoc => vec![
-                part(Shape::Cube, Vec3::new(0.0, 0.9, 0.0), id, Vec3::new(1.15, 1.4, 0.8), [0.33, 0.24, 0.18], 0.0),
-                part(Shape::Cube, Vec3::new(0.0, 0.25, 0.0), id, Vec3::new(0.9, 0.5, 0.7), [0.28, 0.22, 0.2], 0.0),
-                part(Shape::Cube, Vec3::new(0.0, 1.85, 0.0), id, Vec3::new(0.85, 0.7, 0.85), [0.4, 0.38, 0.4], 0.0),
-                part(Shape::Cube, Vec3::new(0.0, 1.78, -0.45), id, Vec3::new(0.62, 0.1, 0.05), [0.0, 0.0, 0.0], 0.0),
-                part(Shape::Sphere, Vec3::new(0.8, 1.5, 0.0), id, Vec3::new(0.7, 0.6, 0.6), [0.36, 0.3, 0.28], 0.0),
-                part(Shape::Sphere, Vec3::new(-0.8, 1.5, 0.0), id, Vec3::new(0.7, 0.6, 0.6), [0.36, 0.3, 0.28], 0.0),
-            ],
-            Kind::Wren => {
-                let mut v = figure_parts([0.34, 0.2, 0.16], 1.35, true);
-                v.push(part(Shape::Cube, Vec3::new(0.35, 0.6, 0.25), id, Vec3::new(0.45, 0.4, 0.2), [0.36, 0.28, 0.2], 0.0));
-                // The rat on her shoulder.
-                v.push(part(Shape::Sphere, Vec3::new(-0.3, 1.1, 0.0), id, Vec3::new(0.2, 0.14, 0.3), [0.3, 0.27, 0.28], 0.0));
-                v
-            }
+        let stride = t * 9.0 + self.slot_gap;
+        match self.kind {
+            Kind::Wizard => crate::cast::wizard(t, self.moving, self.slot_gap),
+            Kind::Brannoc => crate::cast::brannoc(stride, self.moving, t),
+            Kind::Wren => crate::cast::wren(stride, self.moving, t),
             Kind::Hollow => {
-                let flap = (t * 5.0).sin() * 0.5;
-                let wing = |s: f32| {
-                    part(
-                        Shape::Sphere,
-                        Vec3::new(s * 0.95, 1.9 + flap * 0.1, 0.0),
-                        Quat::from_rotation_z(s * (0.35 + flap)),
-                        Vec3::new(1.7, 0.04, 1.3),
-                        [0.40, 0.38, 0.52],
-                        0.22,
-                    )
-                };
-                vec![
-                    part(Shape::Sphere, Vec3::new(0.0, 1.7, 0.0), id, Vec3::new(0.5, 0.95, 0.5), [0.36, 0.34, 0.46], 0.25),
-                    part(Shape::Sphere, Vec3::new(0.0, 2.3, 0.0), id, Vec3::new(0.46, 0.5, 0.46), [0.5, 0.48, 0.62], 0.3),
-                    part(Shape::Sphere, Vec3::new(-0.11, 2.34, -0.2), id, Vec3::splat(0.17), [0.02, 0.02, 0.05], 0.0),
-                    part(Shape::Sphere, Vec3::new(0.11, 2.34, -0.2), id, Vec3::splat(0.17), [0.02, 0.02, 0.05], 0.0),
-                    wing(1.0),
-                    wing(-1.0),
-                ]
+                let mut p = crate::cast::hollow(t);
+                let lift = 0.5 + (t * 1.1).sin() * 0.25;
+                for part in &mut p {
+                    part.local = dust_engine::glam::Mat4::from_translation(Vec3::new(0.0, lift, 0.0)) * part.local;
+                }
+                p
             }
-        };
-        // Shared bob.
-        let lift = walk + if self.kind == Kind::Hollow { 0.5 + (t * 1.1).sin() * 0.25 } else { 0.0 };
-        for part in &mut p {
-            part.local = dust_engine::glam::Mat4::from_translation(Vec3::new(0.0, lift, 0.0)) * part.local;
         }
-        p
     }
 
     /// World position of this companion's carried light, if any.
     pub fn light(&self) -> Option<Vec3> {
-        (self.kind == Kind::Wizard).then(|| self.pos + Quat::from_rotation_y(self.yaw) * Vec3::new(0.75, 3.1, 0.1))
+        (self.kind == Kind::Wizard).then(|| self.pos + Quat::from_rotation_y(self.yaw) * crate::cast::WIZARD_LANTERN)
     }
 }

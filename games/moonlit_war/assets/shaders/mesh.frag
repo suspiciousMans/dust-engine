@@ -25,7 +25,7 @@ void main() {
         float n = hash(floor(vUV * 6.0) + floor(vWorld.xy + vWorld.zz));
         base *= 0.9 + 0.2 * n;
     }
-    vec3 col = base * vLit + uColor.rgb * uEmissive * 0.45;
+    vec3 col = base * vLit + vBase * uEmissive * 0.45;
     col = mix(col, uFogColor, vFog);
     FragColor = vec4(col, uColor.a);
 }

@@ -271,6 +271,45 @@ impl Tour {
             Shot { name: "43_giant_palm", settle: 24, setup: |g| {
                 place_r(g, 4, (0.0, -92.0), 0.0, 0.2, 12.0, 3);
             } },
+            Shot { name: "50_cast_front", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-6.0, 2.6, 10.0], [-5.0, 1.6, 26.0]);
+            } },
+            Shot { name: "51_player_close", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-3.5, 2.0, 18.0], [-6.0, 1.3, 22.0]);
+            } },
+            Shot { name: "52_party_close", settle: 24, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                free(g, [-1.0, 3.0, 19.0], [-6.0, 1.4, 27.0]);
+            } },
+            Shot { name: "53_camp_props", settle: 24, setup: |g| {
+                place(g, (0.0, 14.0), 0.0, 0.18, 14.0, 0);
+                free(g, [-4.0, 4.0, 20.0], [-2.0, 1.5, 4.0]);
+            } },
+            Shot { name: "54_forest", settle: 24, setup: |g| {
+                place(g, (60.0, 60.0), 0.6, 0.12, 12.0, 0);
+            } },
+            Shot { name: "55_sword_hilt", settle: 24, setup: |g| {
+                place(g, (-30.0, -10.0), -0.6, 0.15, 12.0, 0);
+                free(g, [-34.0, 16.0, -4.0], [8.0, 3.0, -35.0]);
+            } },
+            Shot { name: "56_sword_blade", settle: 24, setup: |g| {
+                place(g, (-30.0, -10.0), -0.6, 0.15, 12.0, 0);
+                free(g, [90.0, 22.0, 8.0], [120.0, 4.0, -35.0]);
+            } },
+            Shot { name: "57_stall_close", settle: 24, setup: |g| {
+                place_r(g, 2, (8.0, -28.0), 0.4, 0.14, 12.0, 1);
+                free(g, [10.0, 4.5, -38.0], [24.0, 2.5, -56.0]);
+            } },
+            Shot { name: "58_ossan_front", settle: 24, setup: |g| {
+                place_r(g, 4, (0.0, -92.0), 0.0, 0.2, 12.0, 3);
+                free(g, [-70.0, 55.0, -90.0], [0.0, 50.0, -190.0]);
+            } },
+            Shot { name: "59_gate_close", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, -190.0), 0.0, 0.1, 12.0, 1);
+                free(g, [20.0, 6.0, -205.0], [30.0, 7.0, -225.0]);
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

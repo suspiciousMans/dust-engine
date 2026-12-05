@@ -12,7 +12,7 @@ use dust_engine::mesh::GpuMesh;
 
 use crate::gfx::{Frame, Gfx};
 use crate::sim::{Phase, Sim, ECHO_LEN};
-use crate::world::{figure_parts, part, rot_z, Part, Shape, SWORD};
+use crate::world::{part, rot_z, Part, Shape, SWORD};
 
 pub const FAR: f32 = 1200.0;
 pub const MOON_RADIUS: f32 = 0.15;
@@ -59,17 +59,25 @@ fn hash(i: f32) -> f32 {
 }
 
 pub fn draw_parts(gl: &glow::Context, g: &Gfx, base: &Mat4, parts: &[Part], alpha: f32, emissive_boost: f32) {
+    draw_parts_vc(gl, g, base, parts, alpha, emissive_boost, 1.0)
+}
+
+/// `vc` scales how much baked vertex colour sculpted models keep (ghosts use 0).
+pub fn draw_parts_vc(gl: &glow::Context, g: &Gfx, base: &Mat4, parts: &[Part], alpha: f32, emissive_boost: f32, vc: f32) {
     for p in parts {
-        let mesh = match p.shape {
-            Shape::Cube => &g.prims.cube,
-            Shape::Sphere => &g.prims.sphere,
-            Shape::Cylinder => &g.prims.cylinder,
-            Shape::Cone => &g.prims.cone,
+        let (mesh, k) = match p.shape {
+            Shape::Cube => (&g.prims.cube, 0.0),
+            Shape::Sphere => (&g.prims.sphere, 0.0),
+            Shape::Cylinder => (&g.prims.cylinder, 0.0),
+            Shape::Cone => (&g.prims.cone, 0.0),
+            Shape::Model(m) => (&g.models[m.index()], vc),
         };
+        g.set_vertex_colors(gl, k);
         let mut c = p.color;
         c[3] *= alpha;
         g.draw(gl, mesh, &(*base * p.local), c, p.emissive + emissive_boost);
     }
+    g.set_vertex_colors(gl, 0.0);
 }
 
 impl Scene {
@@ -293,6 +301,7 @@ impl Scene {
                 Shape::Sphere => &self.gfx.prims.sphere,
                 Shape::Cylinder => &self.gfx.prims.cylinder,
                 Shape::Cone => &self.gfx.prims.cone,
+                Shape::Model(m) => &self.gfx.models[m.index()],
             };
             self.gfx.draw(gl, mesh, &(proj * *base * p.local), [0.025, 0.04, 0.08, 1.0], 0.0);
         }
@@ -308,8 +317,7 @@ impl Scene {
         }
         g.set_blend(gl, false);
         g.set_fog_cap(gl, 1.0);
-        let mut pp = figure_parts([0.16, 0.30, 0.36], 1.85, true);
-        pp.push(part(Shape::Cone, Vec3::new(0.0, 0.7, 0.18), Quat::IDENTITY, Vec3::new(0.95, 1.4, 0.35), [0.12, 0.22, 0.27], 0.3));
+        let pp = crate::cast::walker(sim.player.stride, sim.player.moving, anim_time);
         let ground = |p: Vec3| sim.world.support_with(p.x, p.z, p.y + 0.6, sim.unlocked);
         self.cast_shadow(gl, ground(sim.player.pos), &(Mat4::from_translation(sim.player.pos) * Mat4::from_rotation_y(sim.player.yaw)), &pp);
         for c in &sim.party {
@@ -336,18 +344,15 @@ impl Scene {
             let yaw = heading_of(sim.player.pos - s.pos).unwrap_or(s.yaw);
             let morph = 1.0 + 0.05 * (sim.time * 0.2 + i as f32 * 2.0).sin();
             let base = Mat4::from_translation(s.pos) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(morph, 1.0, morph));
-            draw_parts(gl, g, &base, &figure_parts([0.34, 0.34, 0.4], 3.2, true), 1.0, 0.0);
+            draw_parts(gl, g, &base, &crate::cast::watcher(3.2, true), 1.0, 0.0);
         }
         // The stranger at camp that nobody else sees.
         if sim.night >= 1 {
             let sp = Vec3::new(-10.5, sim.world.map.height_at(-10.5, 12.0), 12.0);
             let yaw = heading_of(sim.player.pos - sp).unwrap_or(0.0);
             let base = Mat4::from_translation(sp) * Mat4::from_rotation_y(yaw);
-            let mut parts = figure_parts([0.02, 0.02, 0.03], 3.6, false);
-            parts[1].color = [0.02, 0.02, 0.03, 1.0];
-            for sx in [-1.0f32, 1.0] {
-                parts.push(part(Shape::Sphere, Vec3::new(sx * 0.16, 3.2, -0.33), Quat::IDENTITY, Vec3::splat(0.1), [0.9, 0.95, 1.0], 3.0));
-            }
+            let mut parts = crate::cast::watcher(3.6, true);
+            parts[0].color = [0.12, 0.12, 0.14, 1.0];
             draw_parts(gl, g, &base, &parts, 1.0, 0.0);
         }
     }
@@ -370,11 +375,11 @@ impl Scene {
 
     fn ghost(&self, gl: &glow::Context, pos: Vec3, yaw: f32, height: f32, tilt: f32, alpha: f32, extra: Option<Part>) {
         let base = Mat4::from_translation(pos) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
-        let mut parts = figure_parts([0.55, 0.75, 1.0], height, true);
+        let mut parts = crate::cast::ghost(height);
         if let Some(e) = extra {
             parts.push(e);
         }
-        draw_parts(gl, &self.gfx, &base, &parts, alpha, 0.9);
+        draw_parts_vc(gl, &self.gfx, &base, &parts, alpha, 0.9, 0.0);
     }
 
     fn draw_echo(&self, gl: &glow::Context, sim: &Sim) {

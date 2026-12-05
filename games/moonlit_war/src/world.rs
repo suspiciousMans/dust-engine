@@ -5,6 +5,8 @@ use dust_engine::glam::{Mat4, Quat, Vec2, Vec3};
 use dust_engine::lod::Landmark;
 use dust_engine::terrain::{fbm, Heightmap, TerrainChunks};
 
+use crate::models::Model;
+
 pub const HALF: f32 = 256.0;
 pub const CELL: f32 = 2.0;
 pub const STEP_UP: f32 = 0.95;
@@ -19,6 +21,8 @@ pub enum Shape {
     Sphere,
     Cylinder,
     Cone,
+    /// A sculpted, vertex-coloured model.
+    Model(crate::models::Model),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -169,32 +173,17 @@ pub(crate) fn rot_z(deg: f32) -> Quat {
 }
 
 pub(crate) fn dead_tree(rng: &mut Rng) -> (Vec<Part>, f32) {
-    let h = rng.range(4.0, 8.5);
-    let bark = [0.10, 0.09, 0.12];
-    let mut parts = vec![part(Shape::Cylinder, Vec3::new(0.0, h * 0.5, 0.0), Quat::IDENTITY, Vec3::new(0.7, h, 0.7), bark, 0.0)];
-    for i in 0..rng.range(2.0, 5.0) as u32 {
-        let y = h * rng.range(0.45, 0.95);
-        let yaw = rng.range(0.0, std::f32::consts::TAU);
-        let lean = rng.range(35.0, 70.0);
-        let len = rng.range(1.8, 3.6) * (1.2 - y / (h * 1.4));
-        let q = Quat::from_rotation_y(yaw) * rot_z(lean);
-        let dir = q * Vec3::Y;
-        parts.push(part(Shape::Cylinder, Vec3::new(0.0, y, 0.0) + dir * len * 0.5, q, Vec3::new(0.28, len, 0.28), bark, 0.0));
-        let _ = i;
-    }
-    (parts, 0.6)
+    let m = [Model::Tree0, Model::Tree1, Model::Tree2, Model::Tree3][(rng.next() * 4.0) as usize % 4];
+    let k = rng.range(0.85, 1.35);
+    let q = Quat::from_rotation_y(rng.range(0.0, std::f32::consts::TAU));
+    (vec![part(Shape::Model(m), Vec3::ZERO, q, Vec3::splat(k), [1.0; 3], 0.0)], 0.6 * k)
 }
 
 pub(crate) fn rock(rng: &mut Rng) -> Vec<Part> {
-    let s = rng.range(1.2, 4.2);
-    vec![part(
-        Shape::Sphere,
-        Vec3::new(0.0, s * 0.18, 0.0),
-        Quat::from_rotation_y(rng.range(0.0, 6.28)),
-        Vec3::new(s * rng.range(1.0, 1.6), s * rng.range(0.6, 1.0), s * rng.range(0.9, 1.4)),
-        [0.21, 0.22, 0.26],
-        0.0,
-    )]
+    let m = [Model::Rock0, Model::Rock1, Model::Rock2, Model::Rock3][(rng.next() * 4.0) as usize % 4];
+    let s = rng.range(0.9, 2.6);
+    let q = Quat::from_rotation_y(rng.range(0.0, std::f32::consts::TAU));
+    vec![part(Shape::Model(m), Vec3::new(0.0, -s * 0.05, 0.0), q, Vec3::new(s * rng.range(0.9, 1.3), s, s * rng.range(0.9, 1.3)), [1.0; 3], 0.0)]
 }
 
 /// A hooded, faceless-or-blue-eyed standing figure used for NPCs.
@@ -258,9 +247,7 @@ impl World {
         let id = Quat::IDENTITY;
         let stone = [0.16, 0.17, 0.22];
         let parts = vec![
-            part(Shape::Cube, Vec3::new(-5.0, 6.0, 0.0), id, Vec3::new(2.4, 12.0, 2.4), stone, 0.0),
-            part(Shape::Cube, Vec3::new(5.0, 6.0, 0.0), id, Vec3::new(2.4, 12.0, 2.4), stone, 0.0),
-            part(Shape::Cube, Vec3::new(0.0, 12.6, 0.0), id, Vec3::new(13.0, 2.0, 2.8), stone, 0.0),
+            part(Shape::Model(Model::GateArch), Vec3::ZERO, id, Vec3::ONE, [1.0; 3], 0.0),
             part(Shape::Cube, Vec3::new(0.0, 6.0, 0.0), id, Vec3::new(7.6, 11.0, 0.1), [0.6, 0.78, 1.0], 1.4),
         ];
         self.props.push(Prop { pos: g, parts, cull: 900.0 });
@@ -314,38 +301,17 @@ impl World {
 
     pub(crate) fn build_sword(&mut self) {
         let a = SWORD;
-        let steel = [0.23, 0.27, 0.37];
-        let dark = [0.08, 0.09, 0.12];
-        let leather = [0.16, 0.10, 0.09];
         let id = Quat::IDENTITY;
-        let mut parts = vec![
-            // Pommel.
-            part(Shape::Sphere, Vec3::new(0.0, 5.0, 0.0), id, Vec3::splat(12.0), steel, 0.0),
-            // Grip lying along +X.
-            part(Shape::Cylinder, Vec3::new(20.0, 4.0, 0.0), rot_z(90.0), Vec3::new(6.4, 28.0, 6.4), leather, 0.0),
-            // Crossguard, a wall of metal across the blade.
-            part(Shape::Cube, Vec3::new(38.0, 5.5, 0.0), id, Vec3::new(6.0, 11.0, 66.0), steel, 0.0),
-            part(Shape::Sphere, Vec3::new(38.0, 5.5, 33.0), id, Vec3::new(9.0, 12.0, 9.0), steel, 0.0),
-            part(Shape::Sphere, Vec3::new(38.0, 5.5, -33.0), id, Vec3::new(9.0, 12.0, 9.0), steel, 0.0),
-        ];
-        for i in 0..6 {
-            parts.push(part(Shape::Cylinder, Vec3::new(9.0 + i as f32 * 4.4, 4.0, 0.0), rot_z(90.0), Vec3::new(6.9, 0.9, 6.9), dark, 0.0));
-        }
-        // Blade in tapering segments. The last stretch is a raised shard: the
-        // blade snapped long ago and the tip tilted up (top y = 9).
-        let segs = [(41.0, 121.0, 16.0, 5.0), (121.0, 140.0, 12.5, 5.0), (140.0, 168.0, 8.0, 9.0)];
-        for (x0, x1, wd, top) in segs {
-            let len = x1 - x0;
-            parts.push(part(Shape::Cube, Vec3::new((x0 + x1) * 0.5, top * 0.5, 0.0), id, Vec3::new(len, top, wd), steel, 0.0));
+        let w = [1.0f32; 3];
+        let mm = |m: Model| part(Shape::Model(m), Vec3::ZERO, id, Vec3::ONE, w, 0.0);
+        let parts = vec![mm(Model::SwordHilt), mm(Model::SwordGuard), mm(Model::SwordBlade), mm(Model::SwordShard)];
+        // Collision stays a few plain boxes: blade segments, then the guard and grip below.
+        for (x0, x1, wd, top) in [(41.0f32, 121.0f32, 16.0f32, 5.0f32), (121.0, 140.0, 12.5, 5.0), (140.0, 168.0, 8.0, 9.0)] {
             self.platforms.push(Aabb {
                 min: a + Vec3::new(x0, 0.0, -wd * 0.5),
                 max: a + Vec3::new(x1, top, wd * 0.5),
             });
         }
-        parts.push(part(Shape::Cone, Vec3::new(175.0, 4.5, 0.0), rot_z(-90.0), Vec3::new(8.0, 14.0, 8.0), steel, 0.0));
-        // Fuller groove and a few rust stains along the top.
-        parts.push(part(Shape::Cube, Vec3::new(85.0, 5.05, 0.0), id, Vec3::new(80.0, 0.2, 3.0), dark, 0.0));
-        parts.push(part(Shape::Cube, Vec3::new(130.0, 5.05, 2.0), id, Vec3::new(18.0, 0.2, 5.0), [0.30, 0.17, 0.12], 0.0));
         self.props.push(Prop { pos: a, parts, cull: 99999.0 });
         // Crossguard and pommel are solid.
         self.platforms.push(Aabb { min: a + Vec3::new(35.0, 0.0, -33.0), max: a + Vec3::new(41.0, 11.0, 33.0) });
@@ -378,20 +344,20 @@ impl World {
 
     fn build_camp(&mut self) {
         let id = Quat::IDENTITY;
-        let stone = [0.22, 0.23, 0.27];
+        let w = [1.0f32; 3];
         let mut parts = Vec::new();
         // Fire pit ring.
         for i in 0..9 {
             let a = i as f32 / 9.0 * std::f32::consts::TAU;
-            parts.push(part(Shape::Sphere, Vec3::new(a.cos() * 1.5, 0.25, a.sin() * 1.5 + 5.0), id, Vec3::new(0.9, 0.55, 0.9), stone, 0.0));
+            parts.push(part(Shape::Model(Model::FireStone), Vec3::new(a.cos() * 1.5, 0.0, a.sin() * 1.5 + 5.0), Quat::from_rotation_y(i as f32 * 1.7), Vec3::splat(1.0), w, 0.0));
         }
         // Log seats.
         for (x, z, yaw) in [(-4.0, 5.5, 0.4), (4.2, 6.0, -0.5), (0.5, 10.0, 1.5), (-0.5, 0.2, 0.0)] {
-            parts.push(part(Shape::Cylinder, Vec3::new(x, 0.45, z), Quat::from_rotation_y(yaw) * rot_z(90.0), Vec3::new(0.9, 3.4, 0.9), [0.17, 0.11, 0.08], 0.0));
+            parts.push(part(Shape::Model(Model::Log), Vec3::new(x, 0.0, z), Quat::from_rotation_y(yaw), Vec3::ONE, w, 0.0));
         }
         // Two low tents.
         for (x, z, yaw) in [(-9.0, 1.0, 0.7f32), (8.5, 0.5, -0.6)] {
-            parts.push(part(Shape::Cone, Vec3::new(x, 1.5, z), Quat::from_rotation_y(yaw), Vec3::new(5.5, 3.0, 5.5), [0.13, 0.12, 0.16], 0.0));
+            parts.push(part(Shape::Model(Model::Tent), Vec3::new(x, 0.0, z), Quat::from_rotation_y(yaw), Vec3::splat(1.25), w, 0.0));
         }
         self.props.push(Prop { pos: Vec3::ZERO, parts, cull: 400.0 });
         // A ring of standing stones with faint runes.
@@ -401,10 +367,11 @@ impl World {
             let (x, z) = (a.cos() * 17.0, a.sin() * 17.0 + 5.0);
             let h = 5.5 + (i % 3) as f32 * 1.4;
             let yaw = Quat::from_rotation_y(-a);
-            stones.push(part(Shape::Cube, Vec3::new(x, h * 0.5, z), yaw, Vec3::new(1.8, h, 1.0), [0.20, 0.21, 0.26], 0.0));
+            stones.push(part(Shape::Model(Model::StandingStone), Vec3::new(x, 0.0, z), yaw, Vec3::new(1.8, h, 1.8), w, 0.0));
             stones.push(part(Shape::Cube, Vec3::new(x, h * 0.62, z) + yaw * Vec3::new(0.0, 0.0, -0.52), yaw, Vec3::new(0.25, h * 0.4, 0.05), [0.3, 0.75, 1.0], 1.1));
             self.obstacles.push(Obstacle { x, z, r: 1.4 });
         }
+        let _ = id;
         self.props.push(Prop { pos: Vec3::ZERO, parts: stones, cull: 500.0 });
     }
 

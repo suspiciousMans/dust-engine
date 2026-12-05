@@ -6,8 +6,12 @@
 //! glue that turns SDL input into `SimInput`/`UiInput` and runs the screens.
 
 mod audio;
+mod cast;
+mod landmarks;
 mod dialogue;
 mod gfx;
+mod modeling;
+mod models;
 mod party;
 mod regions;
 mod scene;
