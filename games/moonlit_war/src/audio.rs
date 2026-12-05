@@ -374,7 +374,18 @@ impl Audio {
             Event::Choice | Event::SceneStart => eng.play_samples(&self.choice, RATE),
             Event::Swapped | Event::Joined | Event::Scamper => eng.play_samples(&self.blip, RATE),
             Event::Shuffled => eng.play_samples(&self.swell, RATE),
-            Event::Brace => eng.play_samples(&self.chime, RATE),
+            Event::Brace | Event::VaultOpened | Event::Revived | Event::SiegeWon => eng.play_samples(&self.chime, RATE),
+            Event::SiegeStart | Event::SiegeLost | Event::Downed => eng.play_samples(&self.swell, RATE),
+            Event::Banished | Event::SongStart => eng.play_samples(&self.blip, RATE),
+            Event::SongNote(k) => {
+                let r = (RATE as f32 * [0.75, 0.94, 1.12, 1.5][(k as usize).min(3)]) as u32;
+                eng.play_samples(&self.chime, r);
+            }
+            Event::SongMiss => eng.play_samples(&self.swell, RATE),
+            Event::SongSung => {
+                eng.play_samples(&self.chime, RATE);
+                eng.play_samples(&self.swell, RATE);
+            }
             Event::EchoStart(_) | Event::EndingStart => eng.play_samples(&self.swell, RATE),
             _ => {}
         }

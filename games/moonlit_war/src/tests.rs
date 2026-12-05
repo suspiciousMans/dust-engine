@@ -20,6 +20,7 @@ fn play_sim() -> Sim {
     let mut s = Sim::new(Story::load(&root()));
     s.phase = Phase::Play;
     s.phase_t = 0.0;
+    s.siege_on = false;
     s
 }
 
@@ -876,6 +877,7 @@ fn co_op_sim(roster: &[Kind]) -> Sim {
     s.phase = Phase::Play;
     s.phase_t = 0.0;
     s.watchers_stalk = false;
+    s.siege_on = false;
     s.cam_yaw = 0.0;
     s
 }
@@ -1028,4 +1030,397 @@ fn a_player_can_join_and_leave() {
     // The remaining player now steers the character who was player two.
     assert_ne!(s.kind_of(0), Kind::Walker);
     assert!(s.party.iter().all(|c| c.human.is_none()));
+}
+
+// ---- vaults ---------------------------------------------------------------
+
+#[test]
+fn every_vault_is_sealed_but_its_plates_can_be_reached() {
+    for r in 0..REGION_COUNT {
+        let mut w = World::new(r);
+        let all = w.spans.iter().fold(0, |m, s| m | s.bit);
+        assert_eq!(w.vaults.len(), 1, "region {r}");
+        let v = &w.vaults[0];
+        let door = Vec3::new(v.center.x, v.center.y, v.center.z + 4.5);
+        let inside = Vec3::new(v.center.x, v.center.y, v.center.z - 1.0);
+        let plates = v.plates;
+        assert!(w.blocked_with(door.x, door.z, door.y, all), "region {r}: the door does not block");
+        {
+            let can = reach(&w, all);
+            assert!(can(plates[0]) && can(plates[1]), "region {r}: a plate cannot be reached");
+            assert!(!can(inside), "region {r}: the vault is not sealed");
+        }
+        w.vaults[0].open = 1.0;
+        let can = reach(&w, all);
+        assert!(can(inside), "region {r}: the vault cannot be entered when open");
+        for (i, n) in crate::notes::NOTES.iter().enumerate().filter(|(_, n)| n.region == r) {
+            let y = w.map.height_at(n.at.0, n.at.1);
+            assert!(can(Vec3::new(n.at.0, y, n.at.1)), "region {r}: note {i} '{}' cannot be reached", n.title);
+        }
+    }
+}
+
+#[test]
+fn one_walker_can_hold_both_plates_by_running_between_them() {
+    let mut s = play_sim();
+    s.watchers_stalk = false;
+    let v = &s.world.vaults[0];
+    let (p0, p1) = (v.plates[0], v.plates[1]);
+    s.player.pos = p0;
+    s.step(&SimInput::default(), DT);
+    assert!(!s.vault_is_open());
+    // Walk to the other plate within the hold time.
+    let dir = Vec2::new(p1.x - p0.x, p1.z - p0.z).normalize();
+    walk(&mut s, dir, 3.5);
+    run(&mut s, SimInput::default(), 0.5);
+    assert!(s.vault_is_open(), "stepping on both plates in turn did not open the vault");
+}
+
+#[test]
+fn the_seal_holds_if_you_take_too_long() {
+    let mut s = play_sim();
+    s.watchers_stalk = false;
+    let (p0, p1) = (s.world.vaults[0].plates[0], s.world.vaults[0].plates[1]);
+    s.player.pos = p0;
+    run(&mut s, SimInput::default(), 0.5);
+    s.player.pos = p0 + Vec3::new(0.0, 0.0, -20.0);
+    run(&mut s, SimInput::default(), crate::sim::PLATE_HOLD + 1.0);
+    s.player.pos = p1;
+    run(&mut s, SimInput::default(), 0.5);
+    assert!(!s.vault_is_open(), "an expired plate still counted");
+}
+
+#[test]
+fn two_players_open_the_vault_together_and_it_stays_open() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    let (p0, p1) = (s.world.vaults[0].plates[0], s.world.vaults[0].plates[1]);
+    s.player.pos = p0;
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = p1;
+    }
+    s.step(&SimInput::default(), DT);
+    assert!(s.vault_is_open());
+    run(&mut s, SimInput::default(), 4.0);
+    assert!(s.world.vaults[0].open >= 1.0, "the door did not finish opening");
+    // Saved and restored.
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert!(t.vault_is_open());
+    assert!(t.world.vaults[0].open >= 1.0);
+}
+
+// ---- the Long Night ----
+
+fn at_fire_night(s: &mut Sim, night: u32) {
+    s.siege_on = true;
+    s.night = night;
+    let f = s.fire_pos();
+    s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+    s.place_party(0.0);
+}
+
+fn shade_at(s: &mut Sim, p: Vec3) {
+    let siege = s.siege.as_mut().expect("a siege");
+    siege.shades.push(crate::sim::Shade { pos: p, yaw: 0.0 });
+}
+
+#[test]
+fn the_first_night_is_just_sleep_but_the_second_brings_the_dark() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 0);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.rest.is_some() && s.siege.is_none());
+    let mut s = play_sim();
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_some(), "the long night did not start");
+    assert!(s.rest.is_none());
+    // And it can be switched off.
+    let mut s = play_sim();
+    at_fire_night(&mut s, 3);
+    s.siege_on = false;
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.rest.is_some() && s.siege.is_none());
+}
+
+#[test]
+fn a_lone_walker_can_hold_the_fire_with_the_flare() {
+    for night in 1..=5 {
+        let mut s = play_sim();
+        at_fire_night(&mut s, night);
+        s.step(&SimInput { interact: true, ..Default::default() }, DT);
+        let mut flares = 0;
+        for _ in 0..(120.0 / DT) as usize {
+            let near = s.siege.as_ref().map_or(false, |g| g.shades.iter().any(|sh| (sh.pos - s.player.pos).length() < 22.0));
+            s.step(&SimInput { special: near, ..Default::default() }, DT);
+            flares += s.events.iter().filter(|e| matches!(e, Event::Flare)).count();
+            s.events.clear();
+            if s.siege.is_none() {
+                break;
+            }
+        }
+        assert!(s.siege.is_none(), "night {night}: still besieged");
+        assert!(s.sieges_won & (1 << night) != 0, "night {night}: the siege was lost (flares {flares})");
+        assert!(s.rest.is_some(), "winning should lead into sleep");
+    }
+}
+
+#[test]
+fn standing_still_with_no_answer_loses_the_fire() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 3);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    run(&mut s, SimInput::default(), 120.0);
+    assert!(s.siege.is_none());
+    assert_eq!(s.sieges_won, 0, "should not have won doing nothing");
+    assert!(s.siege_fails >= 1);
+}
+
+#[test]
+fn walking_off_stops_the_fire_burning() {
+    let mut s = play_sim();
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    run(&mut s, SimInput::default(), 3.0);
+    let held = s.siege.as_ref().unwrap().t;
+    assert!(held > 2.0);
+    let f = s.fire_pos();
+    place(&mut s, f.x + 30.0, f.z);
+    run(&mut s, SimInput::default(), 2.0);
+    assert!(s.siege.as_ref().map_or(0.0, |g| g.t) < held);
+}
+
+#[test]
+fn a_touched_player_goes_down_and_a_friend_stands_them_up() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_some());
+    // Put Wren away from the walker, with a shade on her.
+    let f = s.fire_pos();
+    let wren = f + Vec3::new(-8.0, 0.0, -8.0);
+    if let Some(c) = s.party.iter_mut().find(|c| c.human == Some(1)) {
+        c.pos = wren;
+    }
+    shade_at(&mut s, wren + Vec3::new(0.5, 0.0, 0.0));
+    s.step(&SimInput::default(), DT);
+    assert!(s.is_down(1), "Wren should be down");
+    assert!(!s.is_down(0));
+    // A downed player cannot walk.
+    let at = s.pos_of(1);
+    let mut inp = SimInput::default();
+    inp.others[0].mv = Vec2::Y;
+    run(&mut s, inp, 0.5);
+    assert!(s.pos_of(1).distance(at) < 0.1);
+    // The Walker walks over and stands beside her.
+    s.player.pos = at + Vec3::new(1.5, 0.0, 0.0);
+    run(&mut s, SimInput::default(), 2.5);
+    assert!(!s.is_down(1), "the friend should have pulled Wren up");
+}
+
+#[test]
+fn a_raised_shield_and_a_scamper_both_turn_the_touch_aside() {
+    let mut s = co_op_sim(&[Kind::Brannoc, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    let f = s.fire_pos();
+    let b = s.pos_of(0);
+    // Brannoc braces; a shade right on Wren is stalled by the shield and nothing happens to either.
+    s.step(&SimInput { special: true, ..Default::default() }, DT);
+    shade_at(&mut s, b + Vec3::new(1.0, 0.0, 0.0));
+    s.step(&SimInput::default(), DT);
+    assert!(!s.is_down(0), "sheltered Brannoc fell");
+    let _ = f;
+    // Wren scampers: a shade on her does nothing for the moment.
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    let mut inp = SimInput::default();
+    inp.others[0].special = true;
+    s.step(&inp, DT);
+    let w = s.pos_of(1);
+    shade_at(&mut s, w);
+    s.step(&SimInput::default(), DT);
+    assert!(!s.is_down(1), "Wren was caught mid-scamper");
+}
+
+#[test]
+fn when_everyone_is_down_the_fire_fails_and_the_dark_relents_after_two_tries() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    at_fire_night(&mut s, 1);
+    for attempt in 0..2 {
+        s.step(&SimInput { interact: true, ..Default::default() }, DT);
+        assert!(s.siege.is_some(), "attempt {attempt} did not start");
+        for slot in 0..2 {
+            let p = s.pos_of(slot);
+            shade_at(&mut s, p);
+        }
+        s.step(&SimInput::default(), DT);
+        assert!(s.siege.is_none(), "everyone down should end the siege");
+        assert_eq!(s.sieges_won, 0);
+    }
+    // Third time the dark lets them sleep.
+    s.step(&SimInput { interact: true, ..Default::default() }, DT);
+    assert!(s.siege.is_none() && s.rest.is_some());
+}
+
+#[test]
+fn the_long_night_survives_save_and_load() {
+    let mut s = play_sim();
+    s.sieges_won = 0b110;
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert_eq!(t.sieges_won, 0b110);
+}
+
+// ---- the party votes ----
+
+fn to_choose(s: &mut Sim) {
+    let idx = s.story.scenes.iter().position(|sc| sc.choices.len() >= 2).expect("a scene with choices");
+    s.start_scene(idx);
+    for _ in 0..40 {
+        if s.dialogue.as_ref().map_or(true, |d| d.stage == crate::dialogue::Stage::Choose) {
+            break;
+        }
+        s.step(&confirm(), DT);
+        s.events.clear();
+    }
+    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Choose);
+}
+
+fn vote(s: &mut Sim, slot: usize, down: i32, lock: bool) {
+    let mut inp = SimInput::default();
+    let pi = crate::sim::PadInput { nav: down, confirm: lock, ..Default::default() };
+    if slot == 0 {
+        inp.nav = pi.nav;
+        inp.confirm = pi.confirm;
+    } else {
+        inp.others[slot - 1] = pi;
+    }
+    s.step(&inp, DT);
+    s.events.clear();
+}
+
+#[test]
+fn the_party_votes_and_the_majority_wins() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wizard, Kind::Wren]);
+    to_choose(&mut s);
+    // P1 stays on the first choice; P2 and P3 pick the second.
+    vote(&mut s, 0, 0, true);
+    vote(&mut s, 1, 1, false);
+    vote(&mut s, 1, 0, true);
+    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose, "decided before everyone voted");
+    vote(&mut s, 2, 1, false);
+    vote(&mut s, 2, 0, true);
+    let d = s.dialogue.as_ref().unwrap();
+    assert!(d.stage != crate::dialogue::Stage::Choose, "all locked: it should be decided");
+    assert_eq!(d.cursor, 1, "two votes beat one");
+}
+
+#[test]
+fn a_tied_vote_goes_to_the_leader_and_nobody_decides_alone() {
+    let mut s = co_op_sim(&[Kind::Walker, Kind::Wren]);
+    to_choose(&mut s);
+    vote(&mut s, 1, 1, false);
+    vote(&mut s, 1, 0, true);
+    // P2 alone confirming does nothing.
+    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose);
+    // Changing their mind unlocks the vote.
+    vote(&mut s, 1, 1, false);
+    assert!(!s.dialogue.as_ref().unwrap().locked[1]);
+    vote(&mut s, 1, 0, true);
+    vote(&mut s, 0, 0, true);
+    let d = s.dialogue.as_ref().unwrap();
+    assert!(d.stage != crate::dialogue::Stage::Choose);
+}
+
+#[test]
+fn alone_a_single_press_still_chooses() {
+    let mut s = play_sim();
+    to_choose(&mut s);
+    s.step(&SimInput { nav: 1, ..Default::default() }, DT);
+    s.step(&confirm(), DT);
+    assert!(s.dialogue.as_ref().map_or(true, |d| d.stage != crate::dialogue::Stage::Choose));
+}
+
+// ---- the stone song ----
+
+fn step_to(s: &mut Sim, k: usize) {
+    let p = s.plate_pos(k);
+    s.player.pos = p;
+    s.player.vy = 0.0;
+    s.place_party(0.0);
+    run(s, SimInput::default(), 0.2);
+}
+
+#[test]
+fn every_song_plate_can_be_stood_on_in_every_region() {
+    for r in 0..5 {
+        let mut s = play_sim();
+        enter(&mut s, r);
+        for k in 0..4 {
+            let p = s.plate_pos(k);
+            assert!(!s.world.blocked_with(p.x, p.z, p.y + 0.5, s.unlocked), "region {r}: plate {k} is blocked at {p:?}");
+        }
+        let f = s.fire_pos();
+        s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+        assert!(s.song_ready(s.player.pos), "region {r}: cannot wake the stones from the fire");
+    }
+}
+
+#[test]
+fn walking_the_phrase_back_completes_the_song_once() {
+    let f = play_sim().fire_pos();
+    let mut s = play_sim();
+    s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+    s.place_party(0.0);
+    s.step(&SimInput { ability: true, ..Default::default() }, DT);
+    for _ in 0..(40.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        s.events.clear();
+        if matches!(s.song.as_ref().map(|g| g.stage), Some(crate::sim::SongStage::Repeat(_))) {
+            break;
+        }
+    }
+    let seq = s.song.as_ref().unwrap().seq.clone();
+    // A wrong plate first.
+    step_to(&mut s, wrong_for(&seq));
+    assert!(matches!(s.song.as_ref().unwrap().stage, crate::sim::SongStage::Listen(_)), "a wrong plate should send it back");
+    for _ in 0..(40.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        s.events.clear();
+        if matches!(s.song.as_ref().map(|g| g.stage), Some(crate::sim::SongStage::Repeat(_))) {
+            break;
+        }
+    }
+    // Plates are walked in order, stepping off between visits.
+    let mut last = None;
+    for &k in &seq {
+        if last == Some(k) {
+            s.player.pos = Vec3::new(f.x, f.y, f.z + 4.0);
+            s.place_party(0.0);
+            run(&mut s, SimInput::default(), 0.2);
+        }
+        step_to(&mut s, k as usize);
+        last = Some(k);
+    }
+    assert!(s.song.is_none() && s.song_done(), "the song should be whole");
+    // It never needs singing twice.
+    assert!(!s.song_ready(Vec3::new(f.x, f.y, f.z + 4.0)));
+}
+
+fn wrong_for(seq: &[u8]) -> usize {
+    (0..4).find(|&k| k != seq[0] as usize).unwrap()
+}
+
+#[test]
+fn a_sung_song_is_saved() {
+    let mut s = play_sim();
+    s.songs_done = 0b10101;
+    let save = s.to_save();
+    let mut t = play_sim();
+    t.apply_save(&save);
+    assert_eq!(t.songs_done, 0b10101);
 }
