@@ -286,6 +286,7 @@ impl Scene {
         self.draw_vaults(gl, sim, anim_time);
         self.draw_actors(gl, sim, anim_time);
         self.draw_watchers(gl, sim, eye);
+        self.draw_siege(gl, sim, anim_time);
         self.draw_motes(gl, sim);
         self.draw_drift(gl, sim);
         self.draw_echo(gl, sim);
@@ -417,6 +418,26 @@ impl Scene {
             }
             g.set_blend(gl, false);
         }
+    }
+
+    /// The Long Night: shades walking in, and a ring of pale light where someone is down.
+    fn draw_siege(&self, gl: &glow::Context, sim: &Sim, anim_time: f32) {
+        let g = &self.gfx;
+        let Some(siege) = sim.siege.as_ref() else { return };
+        for (i, sh) in siege.shades.iter().enumerate() {
+            let sway = 1.0 + 0.06 * (anim_time * 2.3 + i as f32 * 1.7).sin();
+            let base = Mat4::from_translation(sh.pos) * Mat4::from_rotation_y(sh.yaw + std::f32::consts::PI) * Mat4::from_scale(Vec3::new(sway, 0.92, sway));
+            draw_parts(gl, g, &base, &crate::cast::watcher(2.9, true), 1.0, 0.0);
+        }
+        g.set_blend(gl, true);
+        for i in 0..sim.players() {
+            let Some(prog) = sim.downed.get(i).copied().flatten() else { continue };
+            let p = sim.pos_of(i);
+            let pulse = 0.7 + 0.3 * (anim_time * 5.0).sin();
+            let ring = crate::world::part(Shape::Cylinder, Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Vec3::new(5.0 + prog * 2.0, 0.05, 5.0 + prog * 2.0), [1.0, 0.55 + 0.4 * prog, 0.5 + 0.4 * prog], 1.0);
+            draw_parts_vc(gl, g, &Mat4::from_translation(p), &[ring], 0.35 * pulse, 0.5, 0.0);
+        }
+        g.set_blend(gl, false);
     }
 
     fn draw_watchers(&self, gl: &glow::Context, sim: &Sim, eye: Vec3) {

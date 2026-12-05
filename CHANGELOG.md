@@ -12,6 +12,7 @@
 - `Input` tracks every connected controller: the old accessors merge all pads, new `pad_count`/`pad_id`/`pad_index`/`pad_left_stick`/`pad_right_stick`/`pad_n_axis`/`pad_button_down`/`pad_just_pressed`/`pad_buttons_just_pressed` address one pad (couch co-op).
 - moonlit_war: couch co-op party mode (up to 4 players, lobby, per-character special moves, swap, dream shuffle, drop-in/out) and full controller support.
 - moonlit_war: a sealed vault in every region. Two rune plates, one in each far corner, have to be held at once (they stay lit for 12s once left); it takes two players, or one who runs fast. Ten new notes inside, 64 tests.
+- moonlit_war: "The Long Night". From the second night, resting at the fire starts a siege: shades walk in from every side, the party holds the fire with their specials, anyone touched goes down until a friend stands beside them. Optional in Settings. 72 tests.
 
 ## v0.1.0-dust
 - Renamed Jame Engine → Dust Engine. Crate `engine` is now `dust_engine` (`use dust_engine::...`; Cargo: `dust_engine = { path = ".../engine" }`).

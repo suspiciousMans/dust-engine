@@ -18,6 +18,9 @@ Tab swaps character on the keyboard, F is the special move.
 ## Vaults
 Each region hides a sealed vault: two rune plates stand apart, and both must be lit together. A plate stays lit for 12 seconds after you step off, so a lone Walker can sprint between them, but a party does it easily. Inside: letters, ledgers and the heir's name.
 
+## The Long Night
+From the second night, resting at the fire (A / E) lets the dark come for it. Shades walk in from every side for about 45 seconds. Keep someone beside the fire, burn them away with Walker's flare or Wizard's beacon, stall them with Brannoc's brace, slip through with Wren's scamper. A shade's touch puts you down; a friend (or a companion, more slowly) standing beside you pulls you up. If the fire fails you may try again, and after two failures the night lets you sleep. Turn it off under Settings, The Long Night.
+
 ## Party play (couch co-op, 1 to 4 players)
 Title screen, "Party play". Each controller joins with A and picks a character (Walker, Wizard, Brannoc, Wren); the
 keyboard can be a player too. Everyone shares one camera (player one's right stick or mouse) and is tethered to the group.

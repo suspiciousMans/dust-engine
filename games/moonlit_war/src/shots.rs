@@ -406,6 +406,23 @@ impl Tour {
                 g.sim.sync_vaults();
                 free(g, [c.x + 3.0, c.y + 9.0, c.z + 18.0], [c.x, c.y + 1.0, c.z + 2.0]);
             } },
+            Shot { name: "76_long_night", settle: 30, setup: |g| {
+                use crate::party::Kind;
+                use crate::lobby::Src;
+                g.sim.configure(&[Kind::Walker, Kind::Wizard, Kind::Wren]);
+                g.party_mode = true;
+                g.sources = vec![Src::Pad(1), Src::Pad(2), Src::Pad(3)];
+                g.sim.siege_on = true;
+                g.sim.night = 2;
+                let f = g.sim.fire_pos();
+                place(g, (f.x, f.z + 5.0), 0.0, 0.2, 14.0, 2);
+                g.sim.watchers_stalk = false;
+                g.sim.begin_siege_for_shot();
+                if let Some(c) = g.sim.party.iter_mut().find(|c| c.human == Some(1)) {
+                    c.pos += Vec3::new(9.0, 0.0, 6.0);
+                }
+                g.pad_active = true;
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

@@ -136,7 +136,7 @@ pub fn ability_owner(who: usize) -> Kind {
     }
 }
 
-fn dist2(a: Vec3, b: Vec3) -> f32 {
+pub(super) fn dist2(a: Vec3, b: Vec3) -> f32 {
     Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
@@ -298,6 +298,7 @@ impl Sim {
                 self.world.staring[i].stun = stun;
             }
         }
+        self.banish_shades(at, radius);
         self.flare_t = 1.0;
         self.flare_at = at;
         self.flare_r = radius * 1.6;
