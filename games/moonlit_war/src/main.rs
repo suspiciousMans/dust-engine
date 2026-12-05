@@ -12,7 +12,7 @@ mod landmarks;
 mod lobby;
 mod dialogue;
 mod gfx;
-mod modeling;
+use dust_engine::mesh::modeling;
 mod models;
 mod notes;
 mod props;
