@@ -328,17 +328,22 @@ impl Game {
             Phase::Boot(t) => {
                 c.clear(BLACK);
                 boot_screen(c, &story.boot_lines, *t);
-                crate::art::station(
-                    c,
-                    (214, 16),
-                    crate::art::Cut {
-                        build: (*t / 4.2).min(1.0),
-                        time: *t,
-                        sweep: *t * 0.7,
-                        docked: true,
-                        relay_warm: false,
-                    },
-                );
+                // The loading screen's picture: the lighthouse, lamp coming on as the
+                // terminal wakes, its beam sweeping the open sky above the cottage.
+                let (lx, ly) = crate::art::lighthouse(c, 266, 120, 84, *t);
+                if *t > 1.2 {
+                    let k = ((*t - 1.2) / 1.0).min(1.0);
+                    crate::art::beam(
+                        c,
+                        lx,
+                        ly,
+                        -1.35 + (*t * 0.9).sin() * 0.6,
+                        (110.0 * k) as i32,
+                        0.5,
+                        Rect::new(226, 0, 94, 128),
+                    );
+                    crate::art::lighthouse(c, 266, 120, 84, *t);
+                }
                 previously(c, story, &self.save, *t);
             }
             Phase::Shift(s) => {

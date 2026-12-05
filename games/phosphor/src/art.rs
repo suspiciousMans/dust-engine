@@ -278,7 +278,8 @@ pub fn ship(c: &mut PixelCanvas, x: i32, y: i32, time: f32, col: dust_engine::pi
     }
 }
 
-/// What the station cutaway shows.
+/// What the station cutaway shows (kept for later screens; the boot screen shows the lighthouse).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct Cut {
     /// 0..1: how much of the drawing has been laid down (boot reveal).
@@ -292,11 +293,14 @@ pub struct Cut {
     pub relay_warm: bool,
 }
 
+#[allow(dead_code)]
 pub const CUT_W: i32 = 100;
+#[allow(dead_code)]
 pub const CUT_H: i32 = 90;
 
 /// VESPER-7 in cross-section: beacon tower, hab with reactor, relay room,
 /// dish gantry, dock. Designed at 100x90; `at` is its top-left.
+#[allow(dead_code)]
 pub fn station(c: &mut PixelCanvas, at: (i32, i32), cut: Cut) {
     let (ox, oy) = at;
     let p = |x: i32, y: i32| (ox + x, oy + y);
