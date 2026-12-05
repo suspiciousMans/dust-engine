@@ -8,16 +8,13 @@ use crate::rng::Rng;
 use crate::story::Story;
 
 pub const PLOT_W: f32 = 228.0;
-pub const PLOT_H: f32 = 140.0;
+pub const PLOT_H: f32 = 128.0;
 /// The station (and its dock) sits on the right edge of the plot.
-pub const STATION: Vec2 = Vec2::new(204.0, 70.0);
+pub const STATION: Vec2 = Vec2::new(204.0, 64.0);
 pub const DOCK_R: f32 = 7.0;
 /// Seconds for the beacon sweep arm to go all the way round.
 pub const SWEEP_PERIOD: f32 = 8.0;
-const SWEEP_RANGE: f32 = 190.0;
 const PULSE_SPEED: f32 = 95.0;
-const PULSE_RANGE: f32 = 150.0;
-pub const PULSE_COOLDOWN: f32 = 5.0;
 /// Seconds a revealed rock takes to fade back into the dark.
 pub const AFTERGLOW: f32 = 5.5;
 pub const MAX_ACTIVE_SHIPS: usize = 3;
@@ -93,12 +90,34 @@ impl Ship {
     }
 }
 
+/// A contact with no transponder: shows for a few seconds, then is gone.
+#[derive(Clone, Debug)]
+pub struct Ghost {
+    pub pos: Vec2,
+    pub label: String,
+    age: f32,
+    life: f32,
+    drift: Vec2,
+}
+
+impl Ghost {
+    /// 0..1 visibility: fades up, flickers, fades out.
+    pub fn alpha(&self) -> f32 {
+        let t = (self.age / self.life).clamp(0.0, 1.0);
+        let base = (t * 6.0).min(1.0) * ((1.0 - t) * 3.0).min(1.0);
+        let flicker = if ((self.age * 11.0) as i32) % 5 == 0 { 0.35 } else { 1.0 };
+        base * flicker
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum NavEvent {
     ShipArrived { callsign: String },
     ShipHome { callsign: String, toll: u32 },
     ShipLost { callsign: String },
     Pulse,
+    /// The sweep arm passed its starting angle: the station's heartbeat.
+    Beat,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,9 +127,28 @@ pub struct Stats {
     pub credits: u32,
 }
 
+/// Numbers the night plan and the player's upgrades adjust.
+#[derive(Clone, Copy, Debug)]
+pub struct Tune {
+    pub pulse_cooldown: f32,
+    pub pulse_range: f32,
+    pub sweep_range: f32,
+    /// Seconds between arrivals (min, max).
+    pub spawn_gap: (f32, f32),
+    pub max_ships: usize,
+}
+
+impl Default for Tune {
+    fn default() -> Self {
+        Self { pulse_cooldown: 5.0, pulse_range: 150.0, sweep_range: 190.0, spawn_gap: (20.0, 30.0), max_ships: MAX_ACTIVE_SHIPS }
+    }
+}
+
 pub struct Nav {
+    pub tune: Tune,
     pub rocks: Vec<Rock>,
     pub ships: Vec<Ship>,
+    pub ghosts: Vec<Ghost>,
     pub selected: Option<usize>,
     pub time: f32,
     pub sweep: f32,
@@ -133,8 +171,10 @@ impl Nav {
         let mut rng = Rng::new(seed);
         let rocks = Self::make_belt(&mut rng);
         Self {
+            tune: Tune::default(),
             rocks,
             ships: Vec::new(),
+            ghosts: Vec::new(),
             selected: None,
             time: 0.0,
             sweep: 0.0,
@@ -156,7 +196,7 @@ impl Nav {
             if anchor.distance(STATION) < 40.0 {
                 continue;
             }
-            if rocks.iter().any(|r| r.anchor.distance(anchor) < 24.0) {
+            if rocks.iter().any(|r| r.anchor.distance(anchor) < 27.0) {
                 continue;
             }
             let mut shape = [1.0; 8];
@@ -182,12 +222,22 @@ impl Nav {
         rocks
     }
 
+    /// Adds a transponder-less contact that drifts for `life` seconds.
+    pub fn spawn_ghost(&mut self, label: &str, pos: Vec2, drift: Vec2, life: f32) {
+        self.ghosts.push(Ghost { pos, label: label.to_string(), age: 0.0, life: life.max(0.5), drift });
+    }
+
+    /// Position of the rock the beacon touched most recently (where a ghost likes to hide).
+    pub fn freshest_rock(&self) -> Option<Vec2> {
+        self.rocks.iter().filter(|r| r.glow > 0.0).max_by(|a, b| a.glow.total_cmp(&b.glow)).map(|r| r.pos)
+    }
+
     pub fn fire_pulse(&mut self) -> bool {
         if self.pulse_cooldown > 0.0 || self.pulse.is_some() {
             return false;
         }
         self.pulse = Some(0.0);
-        self.pulse_cooldown = PULSE_COOLDOWN;
+        self.pulse_cooldown = self.tune.pulse_cooldown;
         true
     }
 
@@ -242,13 +292,18 @@ impl Nav {
     }
 
     pub fn spawn_ship(&mut self, story: &Story) -> Option<usize> {
-        let pilot = &story.pilots[self.next_pilot % story.pilots.len()];
+        let pilot = story.pilots[self.next_pilot % story.pilots.len()].clone();
         self.next_pilot += 1;
+        self.spawn_named(&pilot.callsign, pilot.skill, pilot.nerve)
+    }
+
+    /// Brings in a specific ship (used for scripted arrivals).
+    pub fn spawn_named(&mut self, callsign: &str, skill: f32, nerve: f32) -> Option<usize> {
         let y = self.rng.range(14.0, PLOT_H - 14.0);
         let ship = Ship {
-            callsign: pilot.callsign.clone(),
-            skill: pilot.skill,
-            nerve: pilot.nerve,
+            callsign: callsign.to_string(),
+            skill,
+            nerve,
             pos: Vec2::new(1.0, y),
             vel: Vec2::new(4.0, 0.0),
             waypoints: Vec::new(),
@@ -283,10 +338,13 @@ impl Nav {
         // Beacon sweep arm.
         let prev = self.sweep;
         self.sweep = (self.sweep + std::f32::consts::TAU / SWEEP_PERIOD * dt).rem_euclid(std::f32::consts::TAU);
+        if self.sweep < prev {
+            events.push(NavEvent::Beat);
+        }
         let swept = wrap_angle(self.sweep - prev).abs().max(0.0) + 0.05;
         for r in &mut self.rocks {
             let d = r.pos - STATION;
-            if d.length() < SWEEP_RANGE && wrap_angle(d.y.atan2(d.x) - self.sweep).abs() < swept {
+            if d.length() < self.tune.sweep_range && wrap_angle(d.y.atan2(d.x) - self.sweep).abs() < swept {
                 r.glow = 1.0;
             }
         }
@@ -301,17 +359,23 @@ impl Nav {
                     r.glow = 1.0;
                 }
             }
-            self.pulse = (next < PULSE_RANGE).then_some(next);
+            self.pulse = (next < self.tune.pulse_range).then_some(next);
             if radius == 0.0 {
                 events.push(NavEvent::Pulse);
             }
         }
 
+        for g in &mut self.ghosts {
+            g.age += dt;
+            g.pos += g.drift * dt;
+        }
+        self.ghosts.retain(|g| g.age < g.life);
+
         // Traffic.
         self.spawn_in -= dt;
         let active = self.ships.iter().filter(|s| s.active()).count();
-        if spawning && self.spawn_in <= 0.0 && active < MAX_ACTIVE_SHIPS {
-            self.spawn_in = self.rng.range(20.0, 30.0);
+        if spawning && self.spawn_in <= 0.0 && active < self.tune.max_ships {
+            self.spawn_in = self.rng.range(self.tune.spawn_gap.0, self.tune.spawn_gap.1);
             if let Some(i) = self.spawn_ship(story) {
                 events.push(NavEvent::ShipArrived { callsign: self.ships[i].callsign.clone() });
             }
@@ -397,7 +461,7 @@ impl Nav {
     /// the cheapest path to the dock that keeps clear of rocks *as they are
     /// right now* (Dijkstra over a 4 px grid). Used by the demo/autoplay mode
     /// and tests, and a natural base for an "auto-plot" station upgrade.
-    pub fn auto_corridor(&mut self) {
+    pub fn auto_corridor(&mut self, known_only: bool) {
         use std::cmp::Reverse;
         use std::collections::BinaryHeap;
 
@@ -413,7 +477,7 @@ impl Nav {
         for y in 0..gh {
             for x in 0..gw {
                 let p = center(x, y);
-                for r in &self.rocks {
+                for r in self.rocks.iter().filter(|r| !known_only || r.glow > 0.04) {
                     let gap = r.pos.distance(p).min(r.anchor.distance(p) - r.orbit_r * 0.5) - r.radius;
                     if gap < 8.5 {
                         cost[idx(x, y)] += 4000;
@@ -484,7 +548,7 @@ mod tests {
         let a = Nav::new(7);
         let b = Nav::new(7);
         assert_eq!(a.rocks.len(), b.rocks.len());
-        assert!(a.rocks.len() >= 16);
+        assert!(a.rocks.len() >= 13);
         for (x, y) in a.rocks.iter().zip(&b.rocks) {
             assert_eq!(x.pos, y.pos);
         }
@@ -544,7 +608,7 @@ mod tests {
             n.update(1.0 / 30.0, &s, false);
         }
         assert_eq!(n.ships[0].state, ShipState::Holding);
-        n.auto_corridor();
+        n.auto_corridor(false);
         assert!(n.ships[0].locked);
         let mut home = false;
         for _ in 0..(60.0 * 30.0) as usize {
@@ -602,7 +666,7 @@ mod tests {
         let mut n = Nav::new(5);
         for _ in 0..(300.0 * 10.0) as usize {
             n.update(0.1, &s, true);
-            assert!(n.ships.iter().filter(|s| s.active()).count() <= MAX_ACTIVE_SHIPS);
+            assert!(n.ships.iter().filter(|s| s.active()).count() <= n.tune.max_ships);
         }
         assert!(n.ships.len() + (n.stats.home + n.stats.lost) as usize >= 3);
     }
@@ -623,7 +687,7 @@ mod balance {
                 for i in 0..n.ships.len() {
                     if n.ships[i].active() && n.ships[i].waypoints.is_empty() && n.ships[i].age_secs() > 1.0 {
                         n.selected = Some(i);
-                        n.auto_corridor();
+                        n.auto_corridor(false);
                     }
                 }
                 n.update(1.0 / 30.0, &s, true);

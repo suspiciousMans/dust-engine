@@ -57,6 +57,7 @@ impl Sprite {
     }
 }
 
+#[derive(Clone)]
 pub struct PixelCanvas {
     w: i32,
     h: i32,
@@ -259,6 +260,76 @@ impl PixelCanvas {
         cx
     }
 
+    /// Like [`text`](Self::text) but every glyph pixel becomes a `scale`x`scale` block.
+    /// Returns the x just past the last cell.
+    pub fn text_scaled(&mut self, x: i32, y: i32, text: &str, c: Color, scale: i32) -> i32 {
+        let scale = scale.max(1);
+        let (mut cx, mut cy) = (x, y);
+        for ch in text.chars() {
+            if ch == '\n' {
+                cx = x;
+                cy += CELL_H * scale;
+                continue;
+            }
+            for (row, bits) in glyph(ch).iter().enumerate() {
+                for col in 0..5 {
+                    if bits & (0x10 >> col) != 0 {
+                        self.fill_rect(cx + col * scale, cy + row as i32 * scale, scale, scale, c);
+                    }
+                }
+            }
+            cx += CELL_W * scale;
+        }
+        cx
+    }
+
+    /// Width of `text` drawn with [`text_scaled`](Self::text_scaled).
+    pub fn text_width_scaled(text: &str, scale: i32) -> i32 {
+        let n = text.chars().count() as i32;
+        if n == 0 { 0 } else { (n * CELL_W - 1) * scale.max(1) }
+    }
+
+    /// Copies a rectangle of `src` into a rectangle of `self`, nearest-neighbour
+    /// scaled up. When shrinking, each destination pixel takes the brightest
+    /// source pixel under it (per channel), so thin lines and text survive a
+    /// big reduction instead of aliasing away. Rectangles are clipped to their canvases.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_scaled(&mut self, src: &PixelCanvas, sx: i32, sy: i32, sw: i32, sh: i32, dx: i32, dy: i32, dw: i32, dh: i32) {
+        if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+            return;
+        }
+        for y in 0..dh {
+            let ty = dy + y;
+            if ty < 0 || ty >= self.h {
+                continue;
+            }
+            let (y0, y1) = (sy + y * sh / dh, (sy + (y + 1) * sh / dh).max(sy + y * sh / dh + 1));
+            for x in 0..dw {
+                let tx = dx + x;
+                if tx < 0 || tx >= self.w {
+                    continue;
+                }
+                let (x0, x1) = (sx + x * sw / dw, (sx + (x + 1) * sw / dw).max(sx + x * sw / dw + 1));
+                let mut px = [0u8; 4];
+                let mut any = false;
+                for yy in y0.max(0)..y1.min(src.h) {
+                    for xx in x0.max(0)..x1.min(src.w) {
+                        let si = ((yy * src.w + xx) * 4) as usize;
+                        for k in 0..3 {
+                            px[k] = px[k].max(src.data[si + k]);
+                        }
+                        any = true;
+                    }
+                }
+                if any {
+                    let di = ((ty * self.w + tx) * 4) as usize;
+                    self.data[di..di + 3].copy_from_slice(&px[..3]);
+                    self.data[di + 3] = 255;
+                }
+            }
+        }
+    }
+
     pub fn text_centered(&mut self, cx: i32, y: i32, text: &str, c: Color) {
         self.text(cx - Self::text_width(text) / 2, y, text, c);
     }
@@ -363,6 +434,35 @@ mod tests {
         c.set(0, 0, [255, 255, 255, 128]);
         let p = c.get(0, 0).unwrap();
         assert!((126..=129).contains(&p[0]));
+    }
+
+    #[test]
+    fn scaled_text_is_wider_and_blockier() {
+        let mut c = PixelCanvas::new(40, 24);
+        let end = c.text_scaled(0, 0, "I", W, 2);
+        assert_eq!(end, CELL_W * 2);
+        assert_eq!(c.get(2, 0), Some(W)); // glyph column 1 -> pixels 2..4
+        assert_eq!(c.get(3, 1), Some(W));
+        assert_eq!(PixelCanvas::text_width_scaled("AB", 3), (2 * CELL_W - 1) * 3);
+    }
+
+    #[test]
+    fn blit_scaled_zooms_nearest() {
+        let mut src = PixelCanvas::new(2, 2);
+        src.set(1, 1, W);
+        let mut dst = PixelCanvas::new(8, 8);
+        dst.blit_scaled(&src, 0, 0, 2, 2, 0, 0, 8, 8);
+        assert_eq!(dst.get(7, 7), Some(W));
+        assert_eq!(dst.get(4, 4), Some(W));
+        assert_eq!(dst.get(3, 3), Some([0, 0, 0, 255]));
+        // Shrinking keeps a lone bright pixel instead of dropping it.
+        let mut big = PixelCanvas::new(16, 16);
+        big.set(5, 9, W);
+        let mut small = PixelCanvas::new(4, 4);
+        small.blit_scaled(&big, 0, 0, 16, 16, 0, 0, 4, 4);
+        assert_eq!(small.get(1, 2), Some(W));
+        // Out-of-range destinations are clipped, not a panic.
+        dst.blit_scaled(&src, 0, 0, 2, 2, -4, -4, 8, 8);
     }
 
     #[test]

@@ -1,0 +1,96 @@
+//! Title screen: a quiet radar, the name, and a short menu.
+
+use dust_engine::pixel::PixelCanvas;
+use glam::Vec2;
+
+use crate::kit::{self, Rect};
+use crate::palette::*;
+use crate::story::Story;
+
+pub fn items(has_continue: bool) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if has_continue {
+        v.push("CONTINUE");
+    }
+    v.push("NEW SHIFT");
+    v.push("QUIT");
+    v
+}
+
+pub fn row_rect(i: usize) -> Rect {
+    Rect::new(112, 124 + i as i32 * 13, 96, 11)
+}
+
+pub fn draw(c: &mut PixelCanvas, story: &Story, items: &[&str], sel: usize, time: f32) {
+    c.clear(BLACK);
+    let center = Vec2::new(160.0, 100.0);
+    // Backdrop radar: three dotted rings, a slow sweep and two drifting blips.
+    for r in [34.0f32, 68.0, 102.0] {
+        let steps = (r * 5.0) as i32;
+        for i in (0..steps).step_by(3) {
+            let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+            let p = center + Vec2::new(a.cos(), a.sin()) * r;
+            c.set(p.x as i32, p.y as i32, DIM);
+        }
+    }
+    c.hline(0, 319, 100, DIM);
+    c.vline(160, 0, 199, DIM);
+    let sweep = time * std::f32::consts::TAU / 8.0;
+    for k in 0..24 {
+        let a = sweep - k as f32 * 0.028;
+        for d in (4..130).step_by(2) {
+            let p = center + Vec2::new(a.cos(), a.sin()) * d as f32;
+            if (p.x as i32 + p.y as i32 + k) % 2 == 0 || k < 2 {
+                c.set(p.x as i32, p.y as i32, if k < 2 { MID } else { DIM });
+            }
+        }
+    }
+    for (r, a0, w) in [(58.0f32, 0.7, 0.05), (92.0, 3.9, -0.03)] {
+        let a = a0 + time * w;
+        let p = center + Vec2::new(a.cos(), a.sin()) * r;
+        let seen = (1.0 - ((sweep - a).rem_euclid(std::f32::consts::TAU) / 6.28)).powi(3);
+        if seen > 0.25 {
+            c.rect(p.x as i32 - 1, p.y as i32 - 1, 3, 3, if seen > 0.7 { BRIGHT } else { MID });
+        }
+    }
+
+    // Name plate over a black box so the radar never fights the letters.
+    c.fill_rect(30, 36, 260, 66, BLACK);
+    let logo = "PHOSPHOR";
+    let w = PixelCanvas::text_width_scaled(logo, 4);
+    let x = 160 - w / 2;
+    c.text_scaled(x + 1, 47, logo, DIM, 4);
+    c.text_scaled(x, 46, logo, BRIGHT, 4);
+    c.hline(x, x + w, 82, MID);
+    c.text_centered(160, 88, &format!("{} BEACON STATION", story.station), MID);
+    c.text_centered(160, 97, &format!("SIGNAL TECHNICIAN  /  {}", story.belt), DIM);
+
+    for (i, label) in items.iter().enumerate() {
+        let r = row_rect(i);
+        if i == sel {
+            c.fill_rect(r.x, r.y, r.w, r.h, BRIGHT);
+        }
+        c.text_centered(r.x + r.w / 2, r.y + 2, label, if i == sel { BLACK } else { MID });
+    }
+    let x = kit::hint(c, 8, 189, "UP/DN", "SELECT");
+    kit::hint(c, x + 6, 189, "ENTER", "CONFIRM");
+    c.text_right(312, 189, "DEMO BUILD", DIM);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continue_only_when_a_save_exists() {
+        assert_eq!(items(false), vec!["NEW SHIFT", "QUIT"]);
+        assert_eq!(items(true)[0], "CONTINUE");
+    }
+
+    #[test]
+    fn title_draws() {
+        let mut c = PixelCanvas::new(320, 200);
+        draw(&mut c, &Story::builtin(), &items(true), 1, 2.0);
+        assert!(c.pixels().chunks(4).filter(|p| p[1] > 0).count() > 800);
+    }
+}

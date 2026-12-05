@@ -55,6 +55,7 @@ uniform float uVignette;
 uniform float uNoise;
 uniform float uFlicker;
 uniform float uMask;
+uniform float uGlitch;
 uniform vec3 uTint;
 
 float hash(vec2 p) {
@@ -74,6 +75,14 @@ void main() {
     vec2 edge = smoothstep(vec2(0.0), vec2(0.012), uv) * smoothstep(vec2(0.0), vec2(0.012), 1.0 - uv);
     float inside = edge.x * edge.y;
     if (inside <= 0.0) { FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+
+    // Glitch: a travelling band of horizontal tearing plus a brief global wobble.
+    if (uGlitch > 0.0) {
+        float bandY = fract(uTime * 0.37 + sin(uTime * 3.1) * 0.1);
+        float band = smoothstep(0.05 * uGlitch + 0.01, 0.0, abs(uv.y - bandY));
+        uv.x += band * uGlitch * 0.05 * sin(uv.y * 520.0 + uTime * 60.0);
+        uv.x += uGlitch * 0.004 * sin(uTime * 90.0 + uv.y * 30.0);
+    }
 
     vec2 px = uv * uCanvas;
     vec2 snapped = (floor(px) + 0.5) / uCanvas;
@@ -123,6 +132,8 @@ pub struct CrtParams {
     pub flicker: f32,
     /// Vertical aperture-mask darkening between pixel columns.
     pub mask: f32,
+    /// 0..1: horizontal tearing and wobble (signal trouble).
+    pub glitch: f32,
     /// Multiplied onto the final colour.
     pub tint: [f32; 3],
     /// Fraction of the previous frame's light kept each 1/60 s: 0 = none, 0.85 = long trails.
@@ -140,6 +151,7 @@ impl Default for CrtParams {
             noise: 0.06,
             flicker: 0.025,
             mask: 0.12,
+            glitch: 0.0,
             tint: [1.0, 1.0, 1.0],
             persistence: 0.86,
         }
@@ -284,6 +296,7 @@ impl CrtPass {
             gl.uniform_1_f32(u("uNoise").as_ref(), p.noise);
             gl.uniform_1_f32(u("uFlicker").as_ref(), p.flicker);
             gl.uniform_1_f32(u("uMask").as_ref(), p.mask);
+            gl.uniform_1_f32(u("uGlitch").as_ref(), p.glitch);
             gl.uniform_3_f32(u("uTint").as_ref(), p.tint[0], p.tint[1], p.tint[2]);
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
