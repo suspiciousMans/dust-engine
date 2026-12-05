@@ -26,6 +26,7 @@ fn place(g: &mut Moonlit, pos: (f32, f32), yaw: f32, pitch: f32, dist: f32, nigh
 
 fn place_r(g: &mut Moonlit, region: usize, pos: (f32, f32), yaw: f32, pitch: f32, dist: f32, night: u32) {
     g.sim.restart();
+    g.pad_active = false;
     if region != 0 {
         g.sim.world = crate::world::World::new(region);
         g.sim.region = region;
@@ -356,6 +357,21 @@ impl Tour {
                 }
                 g.sim.oil = 0.5;
                 g.sim.flare_t = 1.0;
+            } },
+            Shot { name: "69_pad_prompt", settle: 30, setup: |g| {
+                place(g, (3.0, 12.0), 0.1, 0.16, 9.0, 1);
+                g.pad_active = true;
+            } },
+            Shot { name: "70_pad_title", settle: 60, setup: |g| {
+                g.sim.restart();
+                g.set_screen(Screen::Title);
+                g.cam_override = None;
+                g.pad_active = true;
+            } },
+            Shot { name: "71_pad_hints", settle: 20, setup: |g| {
+                place(g, (-6.0, 22.0), 0.0, 0.09, 12.0, 0);
+                g.sim.phase_t = 19.0;
+                g.pad_active = true;
             } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);

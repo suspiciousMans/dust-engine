@@ -37,6 +37,7 @@ use dust_engine::glam::{Mat4, Vec2, Vec3, Vec4};
 use dust_engine::sdl2::mouse::MouseButton;
 use dust_engine::renderer::{BloomSettings, PostParams, Renderer};
 use dust_engine::sdl2::event::Event as SdlEvent;
+use dust_engine::sdl2::controller::{Axis as PadAxis, Button as Pad};
 use dust_engine::sdl2::keyboard::Keycode;
 use dust_engine::ui::EguiState;
 
@@ -85,6 +86,10 @@ pub struct Moonlit {
     quit: bool,
     fonts_ready: bool,
     last_mouse: (i32, i32),
+    /// The last input came from a controller: hints and prompts show button names.
+    pad_active: bool,
+    /// Left stick last frame, for edge-triggered menu movement.
+    stick_prev: (f32, f32),
     root: PathBuf,
 }
 
@@ -125,6 +130,8 @@ impl Moonlit {
             quit: false,
             fonts_ready: false,
             last_mouse: (0, 0),
+            pad_active: false,
+            stick_prev: (0.0, 0.0),
             root,
         }
     }
@@ -238,6 +245,12 @@ impl Moonlit {
         }
         let (sx, sy) = inp.left_stick();
         mv += Vec2::new(sx, -sy);
+        if inp.controller_button_down(Pad::DPadUp) {
+            mv.y += 1.0;
+        }
+        if inp.controller_button_down(Pad::DPadDown) {
+            mv.y -= 1.0;
+        }
         let mv = if mv.length() > 1.0 { mv.normalize() } else { mv };
         let (dx, dy) = inp.mouse_delta();
         let sens = self.settings.sensitivity;
@@ -246,6 +259,9 @@ impl Moonlit {
             look.y = -look.y;
         }
         let dt = 1.0 / 60.0;
+        let (rx, ry) = inp.right_stick();
+        let ry = if self.settings.invert_y { -ry } else { ry };
+        look += Vec2::new(rx * 2.6 * dt, ry * 1.8 * dt) * sens;
         if inp.is_key_down(Keycode::Left) {
             look.x -= 1.8 * dt * sens;
         }
@@ -254,14 +270,40 @@ impl Moonlit {
         }
         SimInput {
             mv,
-            run: inp.is_key_down(Keycode::LShift) || inp.is_key_down(Keycode::RShift),
-            interact: inp.just_pressed(Keycode::E),
-            ability: inp.just_pressed(Keycode::Q),
-            flare: inp.just_pressed(Keycode::F),
+            run: inp.is_key_down(Keycode::LShift) || inp.is_key_down(Keycode::RShift) || inp.pad_axis(PadAxis::TriggerRight) > 0.4 || inp.controller_button_down(Pad::LeftStick),
+            interact: inp.just_pressed(Keycode::E) || inp.controller_just_pressed(Pad::A),
+            ability: inp.just_pressed(Keycode::Q) || inp.controller_just_pressed(Pad::X),
+            flare: inp.just_pressed(Keycode::F) || inp.controller_just_pressed(Pad::RightShoulder),
             look,
-            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left),
-            nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S)) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W)) as i32,
+            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.just_pressed(Keycode::E) || inp.button_just_pressed(MouseButton::Left) || inp.controller_just_pressed(Pad::A),
+            nav: (inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S) || self.pad_nav(inp).1) as i32 - (inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W) || self.pad_nav(inp).0) as i32,
         }
+    }
+
+    /// Menu movement from the d-pad or the left stick, edge-triggered: (up, down, left, right).
+    fn pad_nav(&self, inp: &dust_engine::input::Input) -> (bool, bool, bool, bool) {
+        let (sx, sy) = inp.left_stick();
+        let (px, py) = self.stick_prev;
+        let edge = |now: f32, was: f32| now.abs() > 0.6 && was.abs() <= 0.6;
+        let up = inp.controller_just_pressed(Pad::DPadUp) || (edge(sy, py) && sy < 0.0);
+        let down = inp.controller_just_pressed(Pad::DPadDown) || (edge(sy, py) && sy > 0.0);
+        let left = inp.controller_just_pressed(Pad::DPadLeft) || (edge(sx, px) && sx < 0.0);
+        let right = inp.controller_just_pressed(Pad::DPadRight) || (edge(sx, px) && sx > 0.0);
+        (up, down, left, right)
+    }
+
+    /// Switch hint wording to whichever device was touched last.
+    fn track_device(&mut self, inp: &dust_engine::input::Input) {
+        let pad = inp.controller_buttons_just_pressed().next().is_some()
+            || inp.left_stick() != (0.0, 0.0)
+            || inp.right_stick() != (0.0, 0.0);
+        let kb = inp.keys_just_pressed().next().is_some() || inp.mouse_delta() != (0, 0) || inp.buttons_just_pressed().next().is_some();
+        if kb {
+            self.pad_active = false;
+        } else if pad {
+            self.pad_active = true;
+        }
+        ui::set_pad(self.pad_active);
     }
 
     fn ui_input(&self, ctx: &Context, scale: f32) -> UiInput {
@@ -274,12 +316,12 @@ impl Moonlit {
         UiInput {
             mouse: Vec2::new(mx as f32 * rx / scale, my as f32 * ry / scale),
             click: inp.button_just_pressed(MouseButton::Left),
-            up: inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W),
-            down: inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S),
-            left: inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A),
-            right: inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D),
-            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter),
-            back: inp.just_pressed(Keycode::Escape) || inp.just_pressed(Keycode::Backspace),
+            up: inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W) || self.pad_nav(inp).0,
+            down: inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S) || self.pad_nav(inp).1,
+            left: inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A) || self.pad_nav(inp).2,
+            right: inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D) || self.pad_nav(inp).3,
+            confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.controller_just_pressed(Pad::A),
+            back: inp.just_pressed(Keycode::Escape) || inp.just_pressed(Keycode::Backspace) || inp.controller_just_pressed(Pad::B) || inp.controller_just_pressed(Pad::Start),
             mouse_pos_changed: (mx, my) != self.last_mouse,
         }
     }
@@ -435,21 +477,22 @@ impl Game for Moonlit {
         ctx.platform.sdl.mouse().set_relative_mouse_mode(!mouse_free);
         ctx.platform.sdl.mouse().show_cursor(mouse_free && self.shots.is_none());
 
+        self.track_device(&ctx.input);
         let inp = &ctx.input;
         match self.screen {
             Screen::Title => {
                 self.sim.time += dt;
             }
             Screen::Playing => {
-                if inp.just_pressed(Keycode::Escape) && self.shots.is_none() {
+                if (inp.just_pressed(Keycode::Escape) || inp.controller_just_pressed(Pad::Start)) && self.shots.is_none() {
                     self.set_screen(Screen::Paused);
-                } else if inp.just_pressed(Keycode::M) && self.sim.phase == Phase::Play {
+                } else if (inp.just_pressed(Keycode::M) || inp.controller_just_pressed(Pad::Back)) && self.sim.phase == Phase::Play {
                     self.set_screen(Screen::Map);
-                } else if inp.just_pressed(Keycode::J) && self.sim.phase == Phase::Play && self.sim.dialogue.is_none() {
+                } else if (inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::Y)) && self.sim.phase == Phase::Play && self.sim.dialogue.is_none() {
                     self.journal_page = self.sim.region;
                     self.set_screen(Screen::Journal);
                 } else {
-                    if self.sim.phase == Phase::Intro && self.sim.phase_t > 0.8 && (inp.keys_just_pressed().next().is_some() || inp.button_just_pressed(MouseButton::Left)) {
+                    if self.sim.phase == Phase::Intro && self.sim.phase_t > 0.8 && (inp.keys_just_pressed().next().is_some() || inp.controller_buttons_just_pressed().next().is_some() || inp.button_just_pressed(MouseButton::Left)) {
                         self.sim.phase_t = INTRO_LEN;
                     }
                     let input = if self.shots.is_some() { SimInput::default() } else { self.sim_input(ctx) };
@@ -462,13 +505,14 @@ impl Game for Moonlit {
             }
             Screen::Journal => {
                 let n = regions::REGION_COUNT;
-                if inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D) {
+                let nav = self.pad_nav(inp);
+                if inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D) || nav.3 || inp.controller_just_pressed(Pad::RightShoulder) {
                     self.journal_page = (self.journal_page + 1) % n;
                 }
-                if inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A) {
+                if inp.just_pressed(Keycode::Left) || inp.just_pressed(Keycode::A) || nav.2 || inp.controller_just_pressed(Pad::LeftShoulder) {
                     self.journal_page = (self.journal_page + n - 1) % n;
                 }
-                if inp.just_pressed(Keycode::J) {
+                if inp.just_pressed(Keycode::J) || inp.controller_just_pressed(Pad::Y) {
                     self.set_screen(Screen::Playing);
                 }
             }
@@ -520,8 +564,15 @@ impl Game for Moonlit {
         self.renderer = Some(renderer);
 
         // Interface.
-        let ui_in = self.ui_input(ctx, scale);
+        let mut ui_in = self.ui_input(ctx, scale);
+        if self.screen_t <= 0.0 {
+            // The press that opened this screen must not also act inside it.
+            ui_in.back = false;
+            ui_in.confirm = false;
+            ui_in.click = false;
+        }
         self.last_mouse = ctx.input.mouse_pos();
+        self.stick_prev = ctx.input.left_stick();
         let mut hud = hud;
         if self.screen == Screen::Playing && self.sim.phase == Phase::Play {
             hud.prompt = self.prompt(&cam, size, scale);
@@ -625,7 +676,7 @@ impl Game for Moonlit {
         }
         self.handle_action(action, ctx);
         // Escape / M close the map and settings from the keyboard.
-        if self.screen == Screen::Map && ctx.input.just_pressed(Keycode::M) {
+        if self.screen == Screen::Map && self.screen_t > 0.0 && (ctx.input.just_pressed(Keycode::M) || ctx.input.controller_just_pressed(Pad::Back)) {
             self.set_screen(Screen::Playing);
         }
 
@@ -645,17 +696,17 @@ impl Moonlit {
         }
         if let Some(k) = s.span_here() {
             let at = self.project(cam, s.player.pos + Vec3::new(0.0, 3.4, 0.0), size, scale);
-            return Some(Prompt { at, key: "Q", label: s.world.spans[k].verb.into() });
+            return Some(Prompt { at, key: if self.pad_active { "X" } else { "Q" }, label: s.world.spans[k].verb.into() });
         }
         if let Some(i) = s.note_here() {
             let n = &notes::NOTES[i];
             let y = s.world.map.height_at(n.at.0, n.at.1);
             let at = self.project(cam, Vec3::new(n.at.0, y + 1.6, n.at.1), size, scale);
-            return Some(Prompt { at, key: "E", label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
+            return Some(Prompt { at, key: if self.pad_active { "A" } else { "E" }, label: if s.note_seen(i) { "Look again".into() } else { "Look closer".into() } });
         }
         if s.near_fire() && s.rest.is_none() {
             let at = self.project(cam, s.fire_pos() + Vec3::new(0.0, 3.4, 0.0), size, scale);
-            return Some(Prompt { at, key: "E", label: "Rest by the fire".into() });
+            return Some(Prompt { at, key: if self.pad_active { "A" } else { "E" }, label: "Rest by the fire".into() });
         }
         None
     }

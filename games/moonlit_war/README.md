@@ -10,7 +10,8 @@ MOONLIT_SHOTS=out/ xvfb-run -a ./target/debug/moonlit_war   # screenshot tour of
 ```
 
 Controls: WASD move, mouse look, Shift run, E rest at the fire / read found objects, Q light the lantern path (on the ledge),
-F flare the lantern (drives watchers back), J journal, M map, Esc pause. Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
+F flare the lantern (drives watchers back), J journal, M map, Esc pause.
+Controller (auto-detected, hints switch to button names): left stick move, right stick look, RT or L3 run, A interact / confirm, X light the path, RB flare, Y journal, Back map, Start pause, B back, d-pad menus. Settings (sensitivity, FOV, pixel size, bloom, volume) and the save live in `$MOONLIT_HOME`
 (default `./moonlit_saves`).
 
 ## The game
