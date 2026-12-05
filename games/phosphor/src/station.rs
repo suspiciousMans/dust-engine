@@ -387,7 +387,7 @@ impl Station {
                     )
                 } else {
                     (
-                        "OFF. HOLD ENTER".to_string(),
+                        format!("OFF. {}", kit::key_label("HOLD ENTER")),
                         if blink { BRIGHT } else { MID },
                     )
                 }
@@ -422,7 +422,12 @@ impl Station {
                 );
             }
         }
-        c.text(inner.x, POWER.bottom() - 11, "LEFT/RIGHT  LEVEL", DIM);
+        c.text(
+            inner.x,
+            POWER.bottom() - 11,
+            &format!("{}  LEVEL", kit::key_label("LEFT/RIGHT")),
+            DIM,
+        );
 
         // ---- cameras
         kit::panel(c, CAMBOX, "CAMERAS", false);
@@ -467,7 +472,12 @@ impl Station {
         }
         let y = CAMBOX.bottom() - 13;
         c.hline(CAMBOX.x + 4, CAMBOX.right() - 5, y - 3, DIM);
-        c.text(CAMBOX.x + 5, y, "1-3 CAMERA", DIM);
+        c.text(
+            CAMBOX.x + 5,
+            y,
+            &format!("{} CAMERA", kit::key_label("1-3")),
+            DIM,
+        );
         if self.figure.is_some() {
             c.text_right(
                 CAMBOX.right() - 5,

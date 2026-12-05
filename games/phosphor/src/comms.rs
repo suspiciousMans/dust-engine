@@ -358,8 +358,10 @@ impl Inbox {
             }
         }
         if lines.len() > rows {
-            c.fill_rect(PANE.right() - 58, PANE.y, 52, 1, BLACK);
-            c.text(PANE.right() - 56, PANE.y - 3, "L/R MORE", MID);
+            let more = format!("{} MORE", kit::key_label("L/R"));
+            let w = PixelCanvas::text_width(&more);
+            c.fill_rect(PANE.right() - w - 8, PANE.y, w + 4, 1, BLACK);
+            c.text(PANE.right() - w - 6, PANE.y - 3, &more, MID);
             let more = self.scroll + rows < lines.len();
             let x = inner.right() - 5;
             let y0 = inner.y + 22;

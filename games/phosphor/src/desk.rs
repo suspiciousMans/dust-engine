@@ -403,8 +403,18 @@ fn notebook(c: &mut PixelCanvas, v: &View) {
 
 /// Quiet key reminders along the front edge of the desk.
 fn hints(c: &mut PixelCanvas, _v: &View) {
-    let mut x = 234;
-    for (k, what) in [("N", "NOTES"), ("C", "CAT")] {
+    let items: Vec<(&str, &str)> = [("N", "NOTES"), ("C", "CAT")]
+        .iter()
+        .map(|(k, w)| (crate::kit::key_label(k), *w))
+        .collect();
+    // Right-aligned to the desk edge, whatever the prompts are called.
+    let total: i32 = items
+        .iter()
+        .map(|(k, w)| PixelCanvas::text_width(k) + PixelCanvas::text_width(w) + 14)
+        .sum::<i32>()
+        - 10;
+    let mut x = 314 - total;
+    for (k, what) in items {
         let w = PixelCanvas::text_width(k);
         c.fill_rect(x - 2, 191, w + PixelCanvas::text_width(what) + 9, 9, BLACK);
         c.text(x, 192, k, MID);
