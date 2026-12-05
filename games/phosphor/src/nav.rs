@@ -281,6 +281,24 @@ impl Nav {
         self.selected.and_then(|i| self.ships.get(i))
     }
 
+    /// Selects the active ship nearest `p` within `radius`; true if it changed the selection.
+    pub fn select_near(&mut self, p: Vec2, radius: f32) -> bool {
+        let best = self
+            .ships
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.active() && s.pos.distance(p) <= radius)
+            .min_by(|a, b| a.1.pos.distance(p).total_cmp(&b.1.pos.distance(p)))
+            .map(|(i, _)| i);
+        match best {
+            Some(i) if self.selected != Some(i) => {
+                self.selected = Some(i);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn cycle_selection(&mut self) {
         let n = self.ships.len();
         if n == 0 {

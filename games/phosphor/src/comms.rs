@@ -224,6 +224,16 @@ impl Inbox {
             self.sel = (self.sel + n - 1) % n;
             changed = true;
         }
+        // The wheel scrolls the list (over it) or the message.
+        let wheel_over_list = input.mouse.is_some_and(|m| LIST.contains(m));
+        if input.wheel != 0 && wheel_over_list {
+            self.sel = if input.wheel > 0 {
+                (self.sel + n - 1) % n
+            } else {
+                (self.sel + 1) % n
+            };
+            changed = true;
+        }
         if let Some(m) = input.mouse {
             if input.click {
                 if let Some(i) = (0..n.min(LIST_ROWS)).find(|i| list_row(*i).contains(m)) {
@@ -251,6 +261,13 @@ impl Inbox {
         }
         if input.pressed(Key::Left) || input.pressed(Key::Minus) {
             self.scroll = self.scroll.saturating_sub(3);
+        }
+        if input.wheel != 0 && !wheel_over_list {
+            self.scroll = if input.wheel > 0 {
+                self.scroll.saturating_sub(3 * input.wheel as usize)
+            } else {
+                (self.scroll + 3 * (-input.wheel) as usize).min(max_scroll)
+            };
         }
         let item = self.items[self.sel].clone();
         let shown = self.replies_shown(story, flags, &item);

@@ -44,6 +44,10 @@ pub struct Input {
     pub mouse: Option<Vec2>,
     pub click: bool,
     pub rclick: bool,
+    /// Left button is down (drags).
+    pub click_held: bool,
+    /// Wheel notches this frame, up positive.
+    pub wheel: i32,
     /// True if the mouse moved this frame (to decide who owns the cursor).
     pub mouse_moved: bool,
     /// Left stick, deadzoned, y down. Adds analog control wherever arrows steer.
@@ -95,6 +99,7 @@ impl Input {
         Self {
             mouse: Some(at),
             click: true,
+            click_held: true,
             mouse_moved: true,
             ..Default::default()
         }

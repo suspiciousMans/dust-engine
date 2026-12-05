@@ -108,6 +108,37 @@ impl Report {
             && self.credits >= UPGRADES[i].cost
     }
 
+    /// Where each selectable row is drawn (same layout as `render`), for the mouse.
+    fn row_rects(&self, story: &Story) -> Vec<Rect> {
+        let inner = Rect::new(158, 30, 158, 136).inset(4);
+        let mut out = Vec::new();
+        match self.stage {
+            Stage::Log => {
+                let n = story.night(self.result.night);
+                let mut y = inner.y + 2;
+                y += kit::wrap(&n.log_prompt, 24).len() as i32 * 8 + 6;
+                for ch in &n.log_choices {
+                    let h = kit::wrap(&ch.label, 22).len() as i32 * 8 + 3;
+                    out.push(Rect::new(inner.x - 1, y - 2, inner.w + 2, h));
+                    y += h + 3;
+                }
+            }
+            Stage::Shop => {
+                let mut y = inner.y + 1;
+                for u in UPGRADES.iter() {
+                    let blurb = u
+                        .blurb
+                        .replace("[P]", &format!("[{}]", kit::key_label("P")));
+                    let lines = kit::wrap(&blurb, 24).len() as i32;
+                    out.push(Rect::new(inner.x, y, inner.w, 12 + lines * 8 + 3));
+                    y += 12 + lines * 8 + 5;
+                }
+                out.push(Rect::new(inner.x, inner.bottom() - 13, inner.w, 12));
+            }
+        }
+        out
+    }
+
     fn rows(&self, story: &Story) -> usize {
         match self.stage {
             Stage::Log => story.night(self.result.night).log_choices.len(),
@@ -136,7 +167,21 @@ impl Report {
                 self.sel = i;
             }
         }
-        let pick = input.pressed(Key::Enter)
+        // Mouse: hover moves the highlight, a click picks.
+        let mut clicked = false;
+        if let Some(m) = input.mouse {
+            if input.mouse_moved || input.click {
+                if let Some(i) = self.row_rects(story).iter().position(|r| r.contains(m)) {
+                    if i != self.sel {
+                        self.sel = i;
+                        sfx.push(Sfx::Select);
+                    }
+                    clicked = input.click;
+                }
+            }
+        }
+        let pick = clicked
+            || input.pressed(Key::Enter)
             || input.pressed(Key::Space)
             || [Key::N1, Key::N2, Key::N3, Key::N4, Key::N5]
                 .iter()
