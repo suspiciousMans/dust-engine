@@ -198,6 +198,90 @@ pub fn synth_swell() -> Vec<f32> {
     out
 }
 
+/// A far-off bell: inharmonic partials, long decay, dulled by distance.
+pub fn synth_bell() -> Vec<f32> {
+    let n = len(6.0);
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let mut v = 0.0;
+            for (j, (f, a, d)) in [(196.0f32, 1.0f32, 0.7f32), (392.0 * 1.19, 0.5, 1.0), (392.0 * 2.0, 0.35, 1.4), (392.0 * 2.76, 0.2, 2.0), (392.0 * 4.1, 0.1, 3.0)].iter().enumerate() {
+                v += (std::f32::consts::TAU * f * t).sin() * a * (-t * d).exp() * (1.0 + 0.002 * j as f32);
+            }
+            v * (t * 80.0).min(1.0)
+        })
+        .collect();
+    let mut y = 0.0;
+    for s in out.iter_mut() {
+        y += (*s - y) * 0.22;
+        *s = y;
+    }
+    normalize(&mut out, 0.2);
+    out
+}
+
+/// Slow iron groaning under its own weight.
+pub fn synth_creak() -> Vec<f32> {
+    let n = len(2.6);
+    let mut r = Rng(0x51ED);
+    let mut ph = 0.0f32;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let f = 90.0 + 55.0 * (t * 1.3).sin() + 30.0 * (t * 4.1).sin() + 12.0 * r.next();
+            ph += std::f32::consts::TAU * f / RATE as f32;
+            let env = (t * 3.0).min(1.0) * (-(t - 0.6).max(0.0) * 1.4).exp();
+            (ph.sin() * 0.6 + (ph * 2.0).sin() * 0.25 + r.next() * 0.1) * env
+        })
+        .collect();
+    normalize(&mut out, 0.17);
+    out
+}
+
+/// A distant single voice, one held note that breaks off.
+pub fn synth_voice() -> Vec<f32> {
+    let n = len(3.2);
+    let mut ph = 0.0f32;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let f = 233.0 * (1.0 + 0.012 * (t * 5.2).sin()) * (1.0 - 0.05 * (t / 3.2));
+            ph += std::f32::consts::TAU * f / RATE as f32;
+            let mut v = 0.0;
+            for h in 1..8 {
+                let form = (-((f * h as f32 - 700.0) / 350.0).powi(2)).exp() + 0.6 * (-((f * h as f32 - 1200.0) / 400.0).powi(2)).exp();
+                v += (ph * h as f32).sin() * form / h as f32;
+            }
+            let env = (t * 2.2).min(1.0) * if t > 2.1 { (-(t - 2.1) * 9.0).exp() } else { 1.0 };
+            v * env
+        })
+        .collect();
+    let mut y = 0.0;
+    for s in out.iter_mut() {
+        y += (*s - y) * 0.3;
+        *s = y;
+    }
+    normalize(&mut out, 0.13);
+    out
+}
+
+/// A slow lap of water against wood.
+pub fn synth_lap() -> Vec<f32> {
+    let n = len(3.0);
+    let mut r = Rng(0x9A7);
+    let mut y = 0.0;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            y += (r.next() - y) * 0.06;
+            let env = (-((t - 1.0) / 0.5).powi(2)).exp() + 0.5 * (-((t - 2.1) / 0.45).powi(2)).exp();
+            y * env
+        })
+        .collect();
+    normalize(&mut out, 0.22);
+    out
+}
+
 pub struct Audio {
     engine: Option<AudioContext>,
     steps: Vec<Vec<f32>>,
@@ -207,12 +291,15 @@ pub struct Audio {
     blip: Vec<f32>,
     choice: Vec<f32>,
     count: usize,
+    /// Far-off one-shots (bell, creak, voice, lap) and when the next is due.
+    ambient: Vec<Vec<f32>>,
+    next_ambient: f32,
 }
 
 impl Audio {
     pub fn new() -> Self {
         if std::env::var_os("MOONLIT_SHOTS").is_some() || std::env::var_os("MOONLIT_MUTE").is_some() {
-            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0 };
+            return Self { engine: None, steps: Vec::new(), metal: Vec::new(), chime: Vec::new(), swell: Vec::new(), blip: Vec::new(), choice: Vec::new(), count: 0, ambient: Vec::new(), next_ambient: 1e9 };
         }
         let engine = match AudioContext::new() {
             Ok(mut e) => {
@@ -231,7 +318,8 @@ impl Audio {
         let metal = if engine.is_some() { (0..4).map(|v| synth_step(true, v)).collect() } else { Vec::new() };
         let (chime, swell) = if engine.is_some() { (synth_chime(), synth_swell()) } else { (Vec::new(), Vec::new()) };
         let (blip, choice) = if engine.is_some() { (synth_blip(false), synth_blip(true)) } else { (Vec::new(), Vec::new()) };
-        Self { engine, steps, metal, chime, swell, blip, choice, count: 0 }
+        let ambient = if engine.is_some() { vec![synth_bell(), synth_creak(), synth_voice(), synth_lap()] } else { Vec::new() };
+        Self { engine, steps, metal, chime, swell, blip, choice, count: 0, ambient, next_ambient: 14.0 }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -271,6 +359,21 @@ impl Audio {
         e.fade_track("fire", 0.7 * fire * duck, 0.4);
         e.fade_track("drone", (0.5 - 0.3 * echo) * duck, 1.2);
         e.fade_track("echo", 0.55 * echo * duck, 1.5);
+        // Every so often something far away: never close, never explained.
+        if !paused && sim.time > self.next_ambient && !self.ambient.is_empty() && sim.dialogue.is_none() {
+            let h = ((sim.time * 12.9898).sin() * 43758.5453).fract().abs();
+            // Which sounds belong to which place: bell, creak, voice, lap.
+            let pool: &[usize] = match sim.world.region {
+                0 => &[0, 1, 2],
+                1 => &[0, 1, 2],
+                2 => &[1, 2, 1],
+                3 => &[3, 0, 3],
+                _ => &[2, 0, 2],
+            };
+            let pick = pool[(h * pool.len() as f32) as usize % pool.len()];
+            e.play_samples(&self.ambient[pick], RATE);
+            self.next_ambient = sim.time + 22.0 + h * 38.0;
+        }
     }
 }
 
@@ -294,6 +397,9 @@ mod tests {
         clean(&synth_swell());
         clean(&synth_blip(false));
         clean(&synth_blip(true));
+        for b in [synth_bell(), synth_creak(), synth_voice(), synth_lap()] {
+            clean(&b);
+        }
         // Variants differ, so steps do not machine-gun.
         assert_ne!(synth_step(false, 0), synth_step(false, 1));
     }

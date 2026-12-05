@@ -93,10 +93,26 @@ pub enum Model {
     Banner,
     GateArch,
     StairBlock,
+    // Lived-in props (see props.rs).
+    Barrel,
+    CrateBox,
+    Sack,
+    Bedroll,
+    CookPot,
+    Cart,
+    Table,
+    Chair,
+    Rowboat,
+    Offering,
+    Doll,
+    Boots,
+    ClothLine,
+    TallyStone,
+    ToySword,
 }
 
 impl Model {
-    pub const ALL: [Model; 71] = [
+    pub const ALL: [Model; 86] = [
         Model::WalkerBody, Model::WalkerHead, Model::WalkerArm, Model::WalkerLeg, Model::Eyes,
         Model::WizardRobe, Model::WizardHood, Model::WizardArm, Model::WizardStaff, Model::Lantern, Model::Flame,
         Model::BrannocTorso, Model::BrannocHelm, Model::BrannocArm, Model::BrannocLeg, Model::BrannocShield, Model::BrannocSword,
@@ -105,6 +121,7 @@ impl Model {
         Model::Tree0, Model::Tree1, Model::Tree2, Model::Tree3, Model::Rock0, Model::Rock1, Model::Rock2, Model::Rock3,
         Model::Tent, Model::Log, Model::FireStone, Model::StandingStone, Model::LampPost,
         Model::SwordBlade, Model::SwordShard, Model::SwordHilt, Model::SwordGuard, Model::SpearShaftA, Model::SpearShaftB, Model::SpearHead, Model::KeepWall, Model::Brazier, Model::BrokenSpear, Model::BoltEast, Model::BoltWest, Model::StallWarm, Model::StallCool, Model::Well, Model::PierLong, Model::PierShort, Model::PierEnd, Model::ShieldBoss, Model::ShieldInlay, Model::ShieldRim, Model::OssanLegL, Model::OssanLegR, Model::OssanTorso, Model::OssanHead, Model::OssanArm, Model::OssanHand, Model::OssanShoulder, Model::Crown, Model::Banner, Model::GateArch, Model::StairBlock,
+        Model::Barrel, Model::CrateBox, Model::Sack, Model::Bedroll, Model::CookPot, Model::Cart, Model::Table, Model::Chair, Model::Rowboat, Model::Offering, Model::Doll, Model::Boots, Model::ClothLine, Model::TallyStone, Model::ToySword,
     ];
 
     pub fn index(self) -> usize {
@@ -184,6 +201,21 @@ impl Model {
             Model::Banner => crate::landmarks::banner(),
             Model::GateArch => crate::landmarks::gate_arch(),
             Model::StairBlock => crate::landmarks::stair_block(),
+            Model::Barrel => crate::props::barrel(),
+            Model::CrateBox => crate::props::crate_box(),
+            Model::Sack => crate::props::sack(),
+            Model::Bedroll => crate::props::bedroll(),
+            Model::CookPot => crate::props::cook_pot(),
+            Model::Cart => crate::props::cart(),
+            Model::Table => crate::props::table(),
+            Model::Chair => crate::props::chair(),
+            Model::Rowboat => crate::props::rowboat(),
+            Model::Offering => crate::props::offering(),
+            Model::Doll => crate::props::doll(),
+            Model::Boots => crate::props::boots(),
+            Model::ClothLine => crate::props::cloth_line(),
+            Model::TallyStone => crate::props::tally_stone(),
+            Model::ToySword => crate::props::toy_sword(),
         }
     }
 }

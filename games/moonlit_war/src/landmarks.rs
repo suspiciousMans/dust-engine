@@ -555,46 +555,53 @@ pub fn ossan_leg(x: f32) -> MeshData {
 pub fn ossan_torso() -> MeshData {
     let mut b = Builder::new();
     b.paint(|p| moss_stone(p, 91, 90.0));
-    b.at(t(0.0, 44.0, -200.0), |b| { b.blob(v3(31.0, 36.0, 17.5), 20, 14, Some((0.06, 12))); });
-    // Pauldrons.
+    // Broad chest over a narrower waist, built from rounded slabs so the outline is armour, not a snowman.
+    b.at(t(0.0, 58.0, -200.0), |b| { b.rounded_box(v3(62.0, 44.0, 32.0), 0.34, 12); });
+    b.at(t(0.0, 30.0, -200.0), |b| { b.rounded_box(v3(46.0, 34.0, 28.0), 0.34, 12); });
+    // Sloped shoulder plates swept out and down.
     for sx in [-1.0f32, 1.0] {
-        b.at(t(sx * 34.0, 70.0, -200.0), |b| { b.blob(v3(13.0, 11.0, 13.0), 14, 10, Some((0.1, 14 + sx as u32))); });
+        b.at(t(sx * 33.0, 74.0, -200.0) * rot(Vec3::Z, -sx * 0.32), |b| { b.rounded_box(v3(30.0, 11.0, 26.0), 0.3, 10); });
+        b.at(t(sx * 40.0, 66.0, -200.0) * rot(Vec3::Z, -sx * 0.6), |b| { b.rounded_box(v3(18.0, 10.0, 22.0), 0.3, 8); });
     }
-    // Belt and hanging plates.
+    // Neck.
+    b.at(t(0.0, 82.0, -194.0), |b| { b.rounded_box(v3(18.0, 10.0, 16.0), 0.4, 8); });
+    // Belt, hanging plates and chest bands in worked steel.
     b.paint(|p| steel([0.27, 0.3, 0.4], p, 93, 0.12));
-    b.at(t(0.0, 16.0, -200.0), |b| { b.rounded_box(v3(66.0, 6.0, 36.0), 0.3, 12); });
+    b.at(t(0.0, 16.0, -200.0), |b| { b.rounded_box(v3(50.0, 6.0, 31.0), 0.3, 12); });
     for i in 0..5 {
-        let x = (i as f32 - 2.0) * 12.0;
-        b.at(t(x, 9.0, -213.0), |b| { b.rounded_box(v3(8.0, 14.0, 3.0), 0.3, 6); });
+        let x = (i as f32 - 2.0) * 9.0;
+        b.at(t(x, 8.0, -214.5), |b| { b.rounded_box(v3(7.0, 14.0, 3.0), 0.3, 6); });
     }
-    // Chest plate bands.
     for k in 0..3 {
-        b.at(t(0.0, 34.0 + k as f32 * 13.0, -186.0), |b| { b.rounded_box(v3(48.0 - k as f32 * 6.0, 4.2, 6.0), 0.3, 8); });
+        b.at(t(0.0, 46.0 + k as f32 * 11.0, -184.0), |b| { b.rounded_box(v3(44.0 - k as f32 * 5.0, 3.6, 5.0), 0.3, 8); });
     }
-    // Collar.
-    b.at(t(0.0, 78.0, -195.0), |b| { b.rounded_box(v3(34.0, 7.0, 22.0), 0.4, 10); });
+    // A hanging cloak of moss and vines down his back.
+    b.paint(|p| lerp3([0.1, 0.18, 0.15], [0.2, 0.3, 0.22], vnoise(p, 6)));
+    b.cloth(10, 8, |u, v| v3((u - 0.5) * 56.0, 78.0 - v * 70.0, -216.0 - 4.0 * (v * 3.0).sin() * 0.5 - 2.0 * (u * 9.0).sin()));
     b.finish()
 }
 
-/// Ossan's bowed head, a hood of moss and a beard of vines.
+/// Ossan's bowed head: a heavy cowl, a shadowed face, a hooked nose, a beard of vines.
 pub fn ossan_head() -> MeshData {
     let mut b = Builder::new();
     b.paint(|p| moss_stone(p, 101, 118.0));
-    b.at(t(0.0, 96.0, -190.0), |b| { b.blob(v3(15.0, 16.0, 15.0), 18, 14, Some((0.06, 3))); });
-    // Brow ridge and cheekbones, bowed forward.
-    b.at(t(0.0, 100.0, -177.0), |b| { b.rounded_box(v3(22.0, 4.0, 6.0), 0.4, 8); });
-    for sx in [-1.0f32, 1.0] {
-        b.at(t(sx * 8.5, 92.0, -178.5), |b| { b.blob(v3(4.0, 3.0, 3.5), 8, 6, None); });
-    }
-    // Hanging vines.
+    // The cowl: a lathe slumped forward over the bowed head.
+    b.at(t(0.0, 100.0, -194.0) * rot(Vec3::X, 0.2), |b| {
+        b.lathe(&[(0.0, -15.0), (10.0, -14.0), (15.0, -7.0), (15.5, 1.0), (12.5, 9.0), (7.0, 14.0), (0.0, 15.5)], 20, |a, v| 1.0 + 0.05 * (a * 3.0).sin() * v);
+    });
+    // The face, in shadow under the cowl.
+    b.paint(|p| mul3(moss_stone(p, 103, 100.0), 0.55));
+    b.at(t(0.0, 95.0, -180.0), |b| { b.blob(v3(10.0, 11.0, 6.0), 14, 10, Some((0.05, 8))); });
+    b.at(t(0.0, 98.0, -176.5), |b| { b.rounded_box(v3(20.0, 3.5, 5.0), 0.4, 8); });
+    b.at(t(0.0, 93.0, -175.5) * rot(Vec3::X, 0.35), |b| { b.blob(v3(2.4, 5.5, 3.0), 8, 6, None); });
+    // Hanging vines like a beard.
     b.paint(|p| lerp3([0.1, 0.18, 0.15], [0.2, 0.3, 0.2], vnoise(p, 2)));
     let mut r = Lcg::new(5);
-    for _ in 0..16 {
-        let a = r.range(PI * 0.1, PI * 0.9);
-        let rad = 13.0;
-        let (x, z) = (-a.cos() * rad, -190.0 + 6.0 - a.sin() * rad);
-        let l = r.range(8.0, 18.0);
-        b.tube(&[v3(x, 90.0, z), v3(x * 1.05, 90.0 - l * 0.5, z - 1.0), v3(x * 1.1, 90.0 - l, z - 0.4)], |u| 0.5 * (1.0 - u * 0.8), 5);
+    for _ in 0..20 {
+        let a = r.range(PI * 0.15, PI * 0.85);
+        let (x, z) = (-a.cos() * 11.0, -190.0 + 6.0 - a.sin() * 11.0);
+        let l = r.range(8.0, 20.0);
+        b.tube(&[v3(x, 88.0, z), v3(x * 1.05, 88.0 - l * 0.5, z - 1.5), v3(x * 1.1, 88.0 - l, z - 0.6)], |u| 0.55 * (1.0 - u * 0.8), 5);
     }
     b.finish()
 }
