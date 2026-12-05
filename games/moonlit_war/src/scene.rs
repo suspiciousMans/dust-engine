@@ -12,6 +12,7 @@ use dust_engine::mesh::GpuMesh;
 
 use crate::gfx::{Frame, Gfx};
 use crate::sim::{Phase, Sim, ECHO_LEN};
+use crate::models::Model;
 use crate::world::{part, rot_z, Part, Shape, SWORD};
 
 pub const FAR: f32 = 1200.0;
@@ -447,7 +448,7 @@ impl Scene {
         g.set_blend(gl, true);
         let a = self.mood.echo_alpha * 0.7;
         let u = (t / ECHO_LEN).clamp(0.0, 1.0);
-        let spear = |x: f32| part(Shape::Cylinder, Vec3::new(x, 1.4, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.0, 0.06), [0.7, 0.85, 1.0], 0.8);
+        let spear = |x: f32| part(Shape::Model(Model::BrokenSpear), Vec3::new(x, -0.1, 0.0), Quat::IDENTITY, Vec3::splat(0.4), [0.7, 0.85, 1.0], 0.8);
         let half = std::f32::consts::FRAC_PI_2;
         match (sim.world.region, index) {
             (0, 0) => {
@@ -473,10 +474,9 @@ impl Scene {
                 }
                 // A banner that never lands.
                 let sway = (sim.time * 1.2).sin() * 0.2;
-                let pole = part(Shape::Cylinder, Vec3::new(0.0, 4.0, 0.0), Quat::IDENTITY, Vec3::new(0.1, 8.0, 0.1), [0.7, 0.85, 1.0], 0.8);
-                let cloth = part(Shape::Cube, Vec3::new(0.0, 6.6, 1.0 + sway), Quat::IDENTITY, Vec3::new(0.06, 2.0, 2.0), [0.5, 0.7, 1.0], 1.0);
+                let flag = part(Shape::Model(Model::Banner), Vec3::ZERO, Quat::from_rotation_z(sway * 0.3), Vec3::splat(1.15), [0.55, 0.75, 1.0], 0.9);
                 let base = Mat4::from_translation(SWORD + Vec3::new(70.0, 5.0, 0.0));
-                draw_parts(gl, g, &base, &[pole, cloth], a, 0.4);
+                draw_parts_vc(gl, g, &base, &[flag], a, 0.4, 0.0);
             }
             (0, _) => {
                 // At the tip the host kneels, and so does the giant.
@@ -498,7 +498,7 @@ impl Scene {
                     let lane = if i % 2 == 0 { -1.2 } else { 1.2 };
                     let z = 40.0 - 74.0 * ((u * 1.15) - i as f32 * 0.035).clamp(0.0, 1.0);
                     let hop = (sim.time * 6.0 + i as f32).sin().abs() * 0.1;
-                    let shaft = part(Shape::Cylinder, Vec3::new(0.5, 1.6, 0.0), Quat::IDENTITY, Vec3::new(0.06, 3.4, 0.06), [0.7, 0.85, 1.0], 0.8);
+                    let shaft = part(Shape::Model(Model::BrokenSpear), Vec3::new(0.5, -0.1, 0.0), Quat::IDENTITY, Vec3::splat(0.45), [0.7, 0.85, 1.0], 0.8);
                     self.ghost(gl, Vec3::new(crate::regions::SPX + lane, 0.4 + hop, z), 0.0, 2.0, 0.0, a, Some(shaft));
                 }
             }
@@ -531,7 +531,8 @@ impl Scene {
                     let ang = i as f32 / 14.0 * std::f32::consts::TAU + sim.time * (0.12 + (i % 3) as f32 * 0.03) * if i % 2 == 0 { 1.0 } else { -1.0 };
                     let rad = 9.0 + (i % 4) as f32 * 2.2;
                     let p = Vec3::new(ang.cos() * rad, 0.2, -50.0 + ang.sin() * rad);
-                    let goods = part(Shape::Cube, Vec3::new(0.5, 1.2, 0.2), Quat::IDENTITY, Vec3::splat(0.35), [1.0, 0.8, 0.5], 1.0);
+                    let m = [Model::Sack, Model::Barrel, Model::CrateBox, Model::Doll][i % 4];
+                    let goods = part(Shape::Model(m), Vec3::new(0.5, 0.7, 0.3), Quat::from_rotation_z(0.3), Vec3::splat(if m == Model::Barrel { 0.45 } else { 0.8 }), [1.0, 0.8, 0.5], 1.0);
                     self.ghost(gl, p, -ang, 2.0, 0.0, a * (u * 4.0).min(1.0), Some(goods));
                 }
             }
@@ -563,7 +564,7 @@ impl Scene {
                     let prog = ((u * 1.2) - i as f32 * 0.05).clamp(0.0, 1.0);
                     let z = -28.0 - 34.0 * prog;
                     let lane = if i % 2 == 0 { -1.0 } else { 1.0 };
-                    let shield = part(Shape::Cylinder, Vec3::new(0.7, 1.1, 0.0), rot_z(90.0), Vec3::new(1.5, 0.12, 1.5), [0.7, 0.85, 1.0], 0.9);
+                    let shield = part(Shape::Model(Model::ShieldBoss), Vec3::new(0.7, 1.1, 0.0), rot_z(-90.0), Vec3::splat(0.045), [0.7, 0.85, 1.0], 0.9);
                     self.ghost(gl, Vec3::new(lane, 0.8, z), 0.0, 2.0, 0.0, a, Some(shield));
                 }
             }
@@ -572,7 +573,7 @@ impl Scene {
                 for i in 0..16 {
                     let ang = i as f32 / 16.0 * std::f32::consts::TAU;
                     let p = Vec3::new(ang.cos() * 11.0, 0.8, -112.0 + ang.sin() * 11.0);
-                    let shield = part(Shape::Cylinder, Vec3::new(0.0, 1.1, 0.9), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::new(1.7, 0.12, 1.7), [0.7, 0.85, 1.0], 0.9);
+                    let shield = part(Shape::Model(Model::ShieldBoss), Vec3::new(0.0, 1.1, 0.9), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::splat(0.048), [0.7, 0.85, 1.0], 0.9);
                     self.ghost(gl, p, -ang + half, 2.0, 0.0, a * (u * 4.0).min(1.0), Some(shield));
                 }
                 let moon = part(Shape::Sphere, Vec3::new(0.0, 6.0 + 20.0 * u, 0.0), Quat::IDENTITY, Vec3::splat(9.0), [0.8, 0.9, 1.0], 1.6);
@@ -593,7 +594,7 @@ impl Scene {
                     let row = i / 8;
                     let x = (i % 8) as f32 * 3.0 - 10.5;
                     let z = -30.0 - row as f32 * 4.0;
-                    let pole = part(Shape::Cylinder, Vec3::new(0.5, 2.0, 0.0), Quat::IDENTITY, Vec3::new(0.08, 4.0, 0.08), [0.7, 0.85, 1.0], 0.8);
+                    let pole = part(Shape::Model(Model::Banner), Vec3::new(0.5, -0.1, 0.0), Quat::IDENTITY, Vec3::splat(0.55), [0.55, 0.75, 1.0], 0.9);
                     self.ghost(gl, Vec3::new(x, sim.world.map.height_at(x, z), z), 0.0, 2.0, 0.0, a * (u * 3.0 - row as f32 * 0.4).clamp(0.0, 1.0), if i % 3 == 0 { Some(pole) } else { None });
                 }
             }
