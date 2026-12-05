@@ -16,5 +16,5 @@ mod canvas;
 mod crt;
 pub mod font;
 
-pub use canvas::{hex, rgb, BlendMode, Color, PixelCanvas, Sprite};
+pub use canvas::{hex, rgb, BlendMode, Color, PixelCanvas, Sprite, TextBox};
 pub use crt::{save_screenshot, CrtParams, CrtPass, CRT_FRAG};

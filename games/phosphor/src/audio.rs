@@ -27,6 +27,8 @@ pub enum Sfx {
     /// The survey dish ticking, quiet and loud.
     Tick,
     TickHot,
+    /// The cat, content.
+    Purr,
 }
 
 fn noise(seed: &mut u32) -> f32 {
@@ -208,6 +210,21 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
             let mut v = tone(3100.0, 0.016, 0.3, 3.0);
             mix(&mut v, &tone(1550.0, 0.02, 0.2, 3.0), 0);
             v
+        }
+        Sfx::Purr => {
+            let n = (1.3 * RATE as f32) as usize;
+            let (mut a, mut b) = (0.0, 0.0);
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / RATE as f32;
+                    a += (noise(&mut s) - a) * 0.05;
+                    b += (a - b) * 0.05;
+                    // Two breaths of a ~24 Hz rumble.
+                    let breath = (t / 1.3 * std::f32::consts::TAU).sin().abs();
+                    let am = 0.5 + 0.5 * (t * 24.0 * std::f32::consts::TAU).sin();
+                    b * 3.2 * am * breath * env(i, n, 0.1, 0.8)
+                })
+                .collect()
         }
         Sfx::Warn => {
             let mut v = tone(330.0, 0.12, 0.3, 0.6);

@@ -1862,6 +1862,7 @@ dependencies = [
  "dust_engine",
  "env_logger",
  "glam",
+ "image",
  "log",
  "ron",
  "sdl2",

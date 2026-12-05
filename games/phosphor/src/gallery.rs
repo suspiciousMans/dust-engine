@@ -1,0 +1,210 @@
+//! Layout audit: plays every night with the scripted player and draws every screen
+//! (all tabs, every inbox item, every survey source, report, shop, endings) with
+//! text recording on. Fails on labels that overlap or leave the canvas.
+//! `PHOSPHOR_GALLERY=dir cargo test -p phosphor gallery` also writes 4x PNGs.
+
+use dust_engine::pixel::{PixelCanvas, TextBox};
+
+use crate::chrome::{self, Tab};
+use crate::game::Game;
+use crate::input::{Input, Key};
+use crate::report::Report;
+use crate::save::Save;
+use crate::shift::{Shift, View};
+use crate::story::Story;
+
+struct Audit {
+    dir: Option<std::path::PathBuf>,
+    problems: Vec<String>,
+    shots: usize,
+}
+
+impl Audit {
+    fn new() -> Self {
+        let dir = std::env::var_os("PHOSPHOR_GALLERY")
+            .filter(|d| !d.is_empty())
+            .map(std::path::PathBuf::from);
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        Self {
+            dir,
+            problems: Vec::new(),
+            shots: 0,
+        }
+    }
+
+    fn check(&mut self, name: &str, c: &PixelCanvas) {
+        self.shots += 1;
+        let boxes: &[TextBox] = c.text_log.as_deref().unwrap_or(&[]);
+        for (i, a) in boxes.iter().enumerate() {
+            if a.x < 0 || a.y < 0 || a.x + a.w > chrome::W || a.y + a.h > chrome::H {
+                self.problems.push(format!("{name}: off canvas {a:?}"));
+            }
+            for b in &boxes[i + 1..] {
+                if a.overlaps(b) {
+                    self.problems.push(format!(
+                        "{name}: {:?} @({},{}) overlaps {:?} @({},{})",
+                        a.text, a.x, a.y, b.text, b.x, b.y
+                    ));
+                }
+            }
+        }
+        if let Some(d) = &self.dir {
+            let (w, h) = (c.width() as u32, c.height() as u32);
+            let img = image::RgbaImage::from_raw(w, h, c.pixels().to_vec()).unwrap();
+            let big =
+                image::imageops::resize(&img, w * 4, h * 4, image::imageops::FilterType::Nearest);
+            big.save(d.join(format!("{name}.png"))).unwrap();
+        }
+    }
+}
+
+fn rec() -> PixelCanvas {
+    let mut c = PixelCanvas::new(chrome::W as u32, chrome::H as u32);
+    c.text_log = Some(Vec::new());
+    c
+}
+
+fn shoot_shift(a: &mut Audit, s: &mut Shift, story: &Story, tag: &str, every_item: bool) {
+    let tab0 = s.tab;
+    for tab in Tab::ALL {
+        s.tab = tab;
+        let mut out = rec();
+        s.render(&mut out, story);
+        a.check(
+            &format!("{tag}_{}", tab.label().to_lowercase()),
+            s.console_canvas(),
+        );
+    }
+    if !every_item {
+        s.tab = tab0;
+        return;
+    }
+    // Every inbox item and every survey source.
+    let (isel, ssel) = (s.inbox.sel, s.survey.sel);
+    s.tab = Tab::Comms;
+    for i in 0..s.inbox.items.len() {
+        s.inbox.sel = i;
+        s.inbox.reveal();
+        let mut out = rec();
+        s.render(&mut out, story);
+        a.check(&format!("{tag}_comms_{i:02}"), s.console_canvas());
+    }
+    s.tab = Tab::Survey;
+    for i in 0..s.survey.entries.len() {
+        s.survey.sel = i;
+        let mut out = rec();
+        s.render(&mut out, story);
+        a.check(&format!("{tag}_survey_{i:02}"), s.console_canvas());
+    }
+    s.inbox.sel = isel;
+    s.survey.sel = ssel;
+    s.tab = tab0;
+}
+
+fn clear(c: &mut PixelCanvas) {
+    if let Some(l) = &mut c.text_log {
+        l.clear();
+    }
+}
+
+#[test]
+fn gallery_every_screen_lays_out_cleanly() {
+    let story = Story::builtin();
+    let mut a = Audit::new();
+    let mut save = Save::default();
+    for n in 0..story.night_count() {
+        let mut s = Shift::new(n, 9, &save, &story);
+        s.autopilot = true;
+        s.bot = Some("final_sing");
+        s.record_text();
+        // Desk view once per night, with the night's title card up.
+        for _ in 0..40 {
+            s.update(0.1, &Input::default(), &story);
+        }
+        let mut out = rec();
+        s.render(&mut out, &story);
+        a.check(&format!("n{}_desk", n + 1), &out);
+        s.view = View::Console;
+        s.lean = 1.0;
+        let marks = [0.3, 0.7, 0.99];
+        let mut next = 0;
+        while !s.done {
+            s.update(0.1, &Input::default(), &story);
+            s.view = View::Console;
+            s.lean = 1.0;
+            if next < marks.len() && s.frac() >= marks[next] {
+                shoot_shift(
+                    &mut a,
+                    &mut s,
+                    &story,
+                    &format!("n{}_{:02}", n + 1, (marks[next] * 100.0) as i32),
+                    next + 1 == marks.len(),
+                );
+                next += 1;
+            }
+        }
+        let mut r = Report::new(s.result(), &save, &story);
+        let mut c = rec();
+        r.update(5.0, &Input::default(), &story);
+        r.render(&mut c, &story);
+        a.check(&format!("n{}_report_log", n + 1), &c);
+        r.update(0.0, &Input::with_pressed(&[Key::Enter]), &story);
+        r.update(5.0, &Input::default(), &story);
+        clear(&mut c);
+        r.render(&mut c, &story);
+        a.check(&format!("n{}_report_shop", n + 1), &c);
+        save = r.finish();
+    }
+    // Title, controls, boot, pause, endings.
+    let mut g = Game::new(Story::builtin(), None, 9);
+    for (name, keys) in [("title", vec![]), ("help", vec![Key::Down, Key::Enter])] {
+        for k in keys {
+            g.update(0.05, &Input::with_pressed(&[k]));
+        }
+        g.update(3.0, &Input::default());
+        let mut c = rec();
+        g.render(&mut c);
+        a.check(name, &c);
+    }
+    // A save mid-shift: title shows progress, boot shows the recap.
+    let mut g2 = Game::new(Story::builtin(), None, 9);
+    g2.save = save.clone();
+    g2.save.night = 3;
+    g2.save.endings_seen.insert("home".into());
+    let mut c = rec();
+    g2.render(&mut c);
+    a.check("title_continue", &c);
+    g2.update(0.05, &Input::with_pressed(&[Key::Enter]));
+    g2.update(0.1, &Input::default());
+    let mut c = rec();
+    g2.render(&mut c);
+    a.check("boot_previously", &c);
+    let mut c = rec();
+    g.start_night(0);
+    g.update(0.05, &Input::with_pressed(&[Key::Esc]));
+    g.render(&mut c);
+    a.check("pause", &c);
+    for (i, e) in story.endings.iter().enumerate() {
+        let mut c = rec();
+        let mut sv = save.clone();
+        for (f, _) in &e.extras {
+            sv.flags.insert(f.clone());
+        }
+        let n = crate::epilogue::pages(&story, Some(i), &sv).len();
+        for p in 0..=n {
+            clear(&mut c);
+            crate::epilogue::draw(&mut c, &story, Some(i), &sv, p, 99.0);
+            a.check(&format!("end_{}_{p}", e.id), &c);
+        }
+    }
+    assert!(a.shots > 50);
+    a.problems.dedup();
+    assert!(
+        a.problems.is_empty(),
+        "{} layout problems:\n{}",
+        a.problems.len(),
+        a.problems.join("\n")
+    );
+}

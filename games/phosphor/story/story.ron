@@ -53,6 +53,7 @@
                 (at: 0.94, ev: Glitch(0.7)),
             ],
             log_prompt: "HOW WAS THE FIRST NIGHT?",
+            teaser: "THE DISH GOES LIVE TOMORROW. ANSELM WROTE THAT THE BELT LISTENS.",
             log_choices: [
                 (label: "QUIET. I LIKED IT.", flag: "log1_warm"),
                 (label: "ROUTINE. NOTHING TO REPORT.", flag: "log1_book"),
@@ -79,6 +80,7 @@
                 (at: 0.91, ev: Glitch(1.2)),
             ],
             log_prompt: "ANYTHING ODD ON THE SCOPE?",
+            teaser: "A VOICE ON CHANNEL 9 SAID THE LIGHT IS WRONG. TOMORROW THE DRIFT IS FULL.",
             log_choices: [
                 (label: "A GLITCH. I LOGGED IT.", flag: "log2_glitch"),
                 (label: "I HEARD A VOICE.", flag: "log2_voice"),
@@ -107,6 +109,7 @@
                 (at: 0.84, ev: Glitch(1.0)),
             ],
             log_prompt: "WHAT DID YOU DO FOR THE SHIP THAT CALLED?",
+            teaser: "THE STATION BOARD GOES LIVE TOMORROW. THERE ARE CAMERAS IN THE ROOMS NOW.",
             log_choices: [
                 (label: "I BROUGHT IT HOME.", flag: "log3_home"),
                 (label: "I LEFT IT OUT THERE.", flag: "log3_left"),
@@ -134,6 +137,7 @@
                 (at: 0.90, ev: Glitch(1.4)),
             ],
             log_prompt: "WHO CAN YOU TRUST ON THIS STATION?",
+            teaser: "SOMEONE STOOD IN THE RELAY CORRIDOR. TOMORROW THE AUTHORITY WANTS YOUR POWER.",
             log_choices: [
                 (label: "THE PILOTS.", flag: "log4_pilots"),
                 (label: "THE AUTHORITY.", flag: "log4_authority"),
@@ -165,6 +169,7 @@
                 (at: 0.90, ev: Say("n5_end")),
             ],
             log_prompt: "THE DISH OR THE LIGHT. WHICH ONE DID YOU FEED?",
+            teaser: "A SECOND SIGNAL UNDER YOURS. TOMORROW YOU LEARN WHY THE RELAY ROOM RUNS COLD.",
             log_choices: [
                 (label: "THE LIGHT.", flag: "log5_light"),
                 (label: "THE DISH.", flag: "log5_dish"),
@@ -194,6 +199,7 @@
                 (at: 0.92, ev: Glitch(1.8)),
             ],
             log_prompt: "WHAT WAS IN THE RELAY ROOM?",
+            teaser: "CLEARWATER ARMS AT DAWN. TOMORROW EVERYONE COMES HOME, THE LIVING AND THE REST.",
             log_choices: [
                 (label: "A DEAD MAN'S LOGBOOK.", flag: "log6_book"),
                 (label: "SOMEONE WHO STAYED.", flag: "log6_stayed"),
@@ -309,6 +315,11 @@
         "n7_fire": "THE DISH SPINS UP. THE BEACON SAGS. IN THE DUST, THE SONG GOES OUT OF TUNE.",
         "n7_hold": "YOU KEEP THE LIGHT STEADY. THE BELT KEEPS SINGING. NEITHER OF YOU BLINKS.",
         "demo_end": "VESPER-7 SHIFT LOG CLOSED.",
+        // petting the cat (first time each night)
+        "pet_1": "BISCUIT PURRS. THE FANS SOUND FURTHER AWAY.",
+        "pet_2": "BISCUIT LEANS INTO YOUR HAND. FOR A MOMENT THE BOOTH IS WARM.",
+        "pet_3": "BISCUIT PURRS LIKE A SMALL ENGINE. YOU BREATHE OUT.",
+        "pet_4": "BISCUIT OPENS ONE AMBER EYE, DECIDES YOU ARE FINE, AND PURRS.",
     },
 
     // ----------------------------------------------------------------- THREADS

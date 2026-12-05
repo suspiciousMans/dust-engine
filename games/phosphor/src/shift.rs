@@ -46,6 +46,8 @@ pub struct NightResult {
     pub flags: BTreeSet<String>,
     /// The inbox as it stands: thread key and which reply was sent.
     pub inbox: Vec<(String, Option<usize>)>,
+    /// Times the cat was petted tonight.
+    pub pets: u32,
 }
 
 pub struct Shift {
@@ -83,6 +85,14 @@ pub struct Shift {
     pub done: bool,
     /// Plays itself (demo mode and tests).
     pub autopilot: bool,
+    /// Times the cat was petted tonight, and seconds left of her purr.
+    pub pets: u32,
+    pub purr: f32,
+    calm: f32,
+    pending_line: Option<String>,
+    /// Credits as of last frame, and the latest gain with seconds left to show it.
+    seen_credits: u32,
+    gain: (u32, f32),
     console: PixelCanvas,
 }
 
@@ -148,6 +158,12 @@ impl Shift {
             time: 0.0,
             done: false,
             autopilot: false,
+            pets: 0,
+            purr: 0.0,
+            calm: 0.0,
+            pending_line: None,
+            seen_credits: save.credits,
+            gain: (0, 0.0),
             console: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
         }
     }
@@ -189,6 +205,7 @@ impl Shift {
                 .rev()
                 .map(|i| (i.key.clone(), i.answered))
                 .collect(),
+            pets: self.pets,
         }
     }
 
@@ -205,6 +222,22 @@ impl Shift {
         self.log.tick(dt);
         self.glitch = (self.glitch - dt).max(0.0);
         self.pulse_flash = (self.pulse_flash - dt * 1.4).max(0.0);
+        self.purr = (self.purr - dt).max(0.0);
+        self.calm = (self.calm - dt).max(0.0);
+        self.gain.1 = (self.gain.1 - dt).max(0.0);
+        let now = self.credits();
+        if now > self.seen_credits {
+            let add = now - self.seen_credits;
+            self.gain = (
+                if self.gain.1 > 0.0 {
+                    self.gain.0 + add
+                } else {
+                    add
+                },
+                2.0,
+            );
+        }
+        self.seen_credits = now;
         if !self.done {
             self.t += dt;
         }
@@ -276,6 +309,12 @@ impl Shift {
         self.survey.speed = self.station.dish_speed();
 
         self.run_director(story, &mut sfx);
+        if let Some(key) = self.pending_line.take() {
+            let line = story.line(&key);
+            if !line.is_empty() {
+                self.log.push(line);
+            }
+        }
 
         // Replies that were promised to arrive later.
         let mut due = Vec::new();
@@ -324,7 +363,8 @@ impl Shift {
             + self.station.dread()
             + 0.45 * dead
             + 0.08 * self.nav.stats.lost as f32
-            + if self.glitch > 0.0 { 0.2 } else { 0.0 })
+            + if self.glitch > 0.0 { 0.2 } else { 0.0 }
+            - if self.calm > 0.0 { 0.12 } else { 0.0 })
         .clamp(0.0, 1.0);
         self.tension += (target - self.tension) * (dt * 0.6).min(1.0);
 
@@ -596,6 +636,22 @@ impl Shift {
         match self.view {
             View::Desk => {
                 self.lean = (self.lean - step).max(0.0);
+                let click_cat = input.click && input.mouse.is_some_and(desk::cat_hit);
+                if (click_cat || input.pressed(Key::C)) && self.lean <= 0.0 {
+                    if self.purr <= 0.5 {
+                        self.pets += 1;
+                        // Her purr settles you: the room's dread eases off a little.
+                        self.tension = (self.tension - 0.12).max(0.0);
+                        self.calm = 14.0;
+                        if self.pets == 1 {
+                            let n = (self.night % 4) + 1;
+                            let line = format!("pet_{n}");
+                            self.pending_line = Some(line);
+                        }
+                    }
+                    self.purr = 2.6;
+                    sfx.push(Sfx::Purr);
+                }
                 let fkey = [Key::F1, Key::F2, Key::F3, Key::F4]
                     .iter()
                     .position(|k| input.pressed(*k))
@@ -733,12 +789,24 @@ impl Shift {
     fn draw_console(&mut self, story: &Story) {
         let mut c = std::mem::replace(&mut self.console, PixelCanvas::new(1, 1));
         c.clear(BLACK);
+        if let Some(log) = &mut c.text_log {
+            log.clear();
+        }
         chrome::status_bar(
             &mut c,
             &story.station,
             self.night,
             self.clock_min(),
             self.credits(),
+        );
+        chrome::credit_gain(
+            &mut c,
+            &story.station,
+            self.night,
+            self.clock_min(),
+            self.credits(),
+            self.gain.0,
+            self.gain.1,
         );
         let locked = Tab::ALL.map(|t| self.tab_locked(t));
         chrome::tabs(&mut c, self.tab, self.badges(story), locked, self.time);
@@ -775,9 +843,63 @@ impl Shift {
             waiting: self.waiting(),
             home: self.nav.stats.home,
             lost: self.nav.stats.lost,
+            purr: self.purr,
             console: &self.console,
         };
         desk::draw(out, &v, self.lean);
+        if self.lean <= 0.0 {
+            self.title_card(out);
+        }
+    }
+
+    /// The night's name and handover, typed over the window as the shift opens.
+    fn title_card(&self, c: &mut PixelCanvas) {
+        const SHOW: f32 = 9.0;
+        let t = self.time;
+        if t >= SHOW || self.plan.title.is_empty() {
+            return;
+        }
+        let r = kit::Rect::new(44, 15, 232, 56);
+        // Wipe open and shut, like a scanline drawing it.
+        let open = (t / 0.35).min(1.0).min((SHOW - t) / 0.35);
+        let h = (r.h as f32 * open) as i32;
+        if h <= 2 {
+            return;
+        }
+        let y0 = r.y + (r.h - h) / 2;
+        c.fill_rect(r.x, y0, r.w, h, BLACK);
+        c.rect(r.x, y0, r.w, h, MID);
+        if open < 1.0 {
+            return;
+        }
+        let head = format!("NIGHT {:02}", self.night + 1);
+        c.text(r.x + 8, r.y + 5, &head, MID);
+        let typed = ((t - 0.4) * 30.0).max(0.0) as usize;
+        let title: String = self.plan.title.chars().take(typed).collect();
+        c.text_scaled(r.x + 8, r.y + 15, &title, BRIGHT, 2);
+        let rest = typed.saturating_sub(self.plan.title.chars().count() + 8);
+        let mut left = rest;
+        let brief = self
+            .plan
+            .handover
+            .split_once(". ")
+            .filter(|(a, _)| a.starts_with("NIGHT"))
+            .map(|(_, b)| b)
+            .unwrap_or(&self.plan.handover);
+        for (i, l) in kit::wrap(brief, 36).iter().take(2).enumerate() {
+            let n = l.chars().count();
+            let shown: String = l.chars().take(left).collect();
+            left = left.saturating_sub(n);
+            c.text(r.x + 8, r.y + 36 + i as i32 * 9, &shown, MID);
+        }
+        let clock = chrome::clock_text(self.clock_min());
+        c.text_right(r.right() - 8, r.y + 5, &clock, DIM);
+    }
+
+    /// Layout tests: record every label the console draws.
+    #[allow(dead_code)]
+    pub fn record_text(&mut self) {
+        self.console.text_log = Some(Vec::new());
     }
 
     /// The console as drawn last frame (for tests and screenshots).

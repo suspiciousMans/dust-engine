@@ -4,6 +4,9 @@ mod audio;
 mod chrome;
 mod comms;
 mod desk;
+mod epilogue;
+#[cfg(test)]
+mod gallery;
 mod game;
 mod help;
 mod input;
@@ -148,12 +151,14 @@ fn map_key(k: Keycode) -> Option<Key> {
         Keycode::Plus | Keycode::Equals | Keycode::KpPlus => Key::Plus,
         Keycode::Minus | Keycode::KpMinus => Key::Minus,
         Keycode::P => Key::P,
+        Keycode::C => Key::C,
         Keycode::LShift | Keycode::RShift => Key::Shift,
         _ => return None,
     })
 }
 
-const ALL_KEYS: [Keycode; 37] = [
+const ALL_KEYS: [Keycode; 38] = [
+    Keycode::C,
     Keycode::Up,
     Keycode::Down,
     Keycode::Left,
@@ -337,7 +342,12 @@ fn main() -> anyhow::Result<()> {
     let app = App2 {
         canvas: PixelCanvas::new(chrome::W as u32, chrome::H as u32),
         crt: None,
-        params: CrtParams::default(),
+        // A slightly flatter tube than the engine default, so the status bar's
+        // corners (clock, station name) never bend off the glass.
+        params: CrtParams {
+            curvature: 0.055,
+            ..CrtParams::default()
+        },
         game,
         audio,
         frame: 0,

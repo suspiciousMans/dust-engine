@@ -28,6 +28,7 @@ pub enum Key {
     Plus,
     Minus,
     P,
+    C,
     Shift,
 }
 

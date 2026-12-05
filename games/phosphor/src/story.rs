@@ -115,6 +115,9 @@ pub struct Night {
     pub dead_hour: String,
     #[serde(default)]
     pub log_prompt: String,
+    /// The open question shown on the report: what tomorrow holds.
+    #[serde(default)]
+    pub teaser: String,
     #[serde(default)]
     pub log_choices: Vec<LogChoice>,
     /// Real seconds the night lasts (22:00 to 06:00).
@@ -484,5 +487,35 @@ mod tests {
         let cs = s.pilots[0].callsign.clone();
         assert!(on_event(&s, &StoryEvent::ShipHome { callsign: &cs }).is_some());
         assert!(on_event(&s, &StoryEvent::ShipHome { callsign: "NOBODY" }).is_none());
+    }
+
+    #[test]
+    fn report_and_title_card_text_fits() {
+        let s = Story::builtin();
+        for (i, n) in s.nights.iter().enumerate() {
+            assert!(
+                crate::kit::wrap(&n.teaser, 42).len() <= 2,
+                "night {} teaser too long",
+                i + 1
+            );
+            assert!(
+                n.title.chars().count() <= 18,
+                "night {} title too wide for the card",
+                i + 1
+            );
+            let brief = n
+                .handover
+                .split_once(". ")
+                .map(|(_, b)| b)
+                .unwrap_or(&n.handover);
+            assert!(
+                crate::kit::wrap(brief, 36).len() <= 2,
+                "night {} handover too long",
+                i + 1
+            );
+        }
+        for k in 1..=4 {
+            assert!(!s.line(&format!("pet_{k}")).is_empty());
+        }
     }
 }

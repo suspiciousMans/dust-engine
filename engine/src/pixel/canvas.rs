@@ -64,12 +64,32 @@ pub struct PixelCanvas {
     data: Vec<u8>,
     /// Blend mode used by every drawing call.
     pub blend: BlendMode,
+    /// When `Some`, every [`text`](Self::text) call records its box here: layout tests
+    /// use it to find labels that overlap or run off the canvas.
+    pub text_log: Option<Vec<TextBox>>,
+}
+
+/// One recorded text draw: top-left, size in pixels, and the string.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextBox {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub text: String,
+}
+
+impl TextBox {
+    /// True if the two boxes share at least one pixel.
+    pub fn overlaps(&self, o: &TextBox) -> bool {
+        self.x < o.x + o.w && o.x < self.x + self.w && self.y < o.y + o.h && o.y < self.y + self.h
+    }
 }
 
 impl PixelCanvas {
     pub fn new(w: u32, h: u32) -> Self {
         let (w, h) = (w.max(1) as i32, h.max(1) as i32);
-        let mut c = Self { w, h, data: vec![0; (w * h * 4) as usize], blend: BlendMode::Replace };
+        let mut c = Self { w, h, data: vec![0; (w * h * 4) as usize], blend: BlendMode::Replace, text_log: None };
         c.clear([0, 0, 0, 255]);
         c
     }
@@ -241,6 +261,13 @@ impl PixelCanvas {
     /// Draws `text` with its top-left at (x, y); `\n` starts a new line.
     /// Returns the x just past the last glyph's cell.
     pub fn text(&mut self, x: i32, y: i32, text: &str, c: Color) -> i32 {
+        if let Some(log) = &mut self.text_log {
+            for (i, line) in text.split('\n').enumerate() {
+                if !line.trim().is_empty() {
+                    log.push(TextBox { x, y: y + i as i32 * CELL_H, w: Self::text_width(line), h: 7, text: line.to_string() });
+                }
+            }
+        }
         let (mut cx, mut cy) = (x, y);
         for ch in text.chars() {
             if ch == '\n' {

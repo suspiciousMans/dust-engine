@@ -43,8 +43,9 @@ pub struct Inbox {
 
 pub const LIST: Rect = Rect::new(4, 28, 104, 136);
 pub const PANE: Rect = Rect::new(112, 28, 204, 136);
-const BODY_COLS: usize = 32;
+const BODY_COLS: usize = 31;
 const ROW_H: i32 = 11;
+const LIST_ROWS: usize = 11;
 
 fn list_row(i: usize) -> Rect {
     Rect::new(
@@ -92,7 +93,13 @@ impl Inbox {
 
     /// First row shown, so the selection is always on screen.
     fn list_offset(&self) -> usize {
-        self.sel.saturating_sub(11)
+        self.sel.saturating_sub(LIST_ROWS - 1)
+    }
+
+    /// Layout tests: show the whole body at once.
+    #[cfg(test)]
+    pub fn reveal(&mut self) {
+        self.typed = 1.0e6;
     }
 
     pub fn unread(&self) -> usize {
@@ -213,7 +220,7 @@ impl Inbox {
         }
         if let Some(m) = input.mouse {
             if input.click {
-                if let Some(i) = (0..n.min(12)).find(|i| list_row(*i).contains(m)) {
+                if let Some(i) = (0..n.min(LIST_ROWS)).find(|i| list_row(*i).contains(m)) {
                     self.sel = i + self.list_offset();
                     changed = true;
                 }
@@ -283,7 +290,7 @@ impl Inbox {
             return;
         }
         let off = self.list_offset();
-        for (i, it) in self.items.iter().enumerate().skip(off).take(12) {
+        for (i, it) in self.items.iter().enumerate().skip(off).take(LIST_ROWS) {
             let r = list_row(i - off);
             let Some(t) = story.thread(&it.key) else {
                 continue;
@@ -304,6 +311,14 @@ impl Inbox {
             };
             let from: String = t.from.chars().take(12).collect();
             kit::row(c, r, sel, &from, mark);
+        }
+        let n = self.items.len();
+        if n > LIST_ROWS {
+            let (y0, y1) = (list_row(0).y, list_row(LIST_ROWS - 1).bottom());
+            let span = (y1 - y0) as f32;
+            let top = y0 + (span * off as f32 / n as f32) as i32;
+            let len = (span * LIST_ROWS as f32 / n as f32) as i32;
+            c.vline(LIST.right() - 2, top, top + len, MID);
         }
         let item = &self.items[self.sel.min(self.items.len() - 1)];
         let Some(t) = story.thread(&item.key) else {

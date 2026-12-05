@@ -5,6 +5,8 @@ use dust_engine::pixel::PixelCanvas;
 use crate::kit::{self, Rect};
 use crate::palette::*;
 
+/// Status bar baseline: low enough that the tube's curve never takes the corners.
+pub const SB_Y: i32 = 4;
 pub const W: i32 = 320;
 pub const H: i32 = 200;
 
@@ -37,18 +39,47 @@ pub fn clock_text(clock_min: f32) -> String {
 }
 
 pub fn status_bar(c: &mut PixelCanvas, station: &str, night: usize, clock_min: f32, credits: u32) {
-    c.text(5, 2, station, BRIGHT);
+    c.text(7, SB_Y, station, BRIGHT);
     c.text(
-        5 + PixelCanvas::text_width(station) + 6,
-        2,
+        7 + PixelCanvas::text_width(station) + 6,
+        SB_Y,
         "BEACON STATION",
         DIM,
     );
     let right = format!("NIGHT {:02}  {}", night + 1, clock_text(clock_min));
-    c.text_right(W - 5, 2, &right, MID);
+    c.text_right(W - 7, SB_Y, &right, MID);
     let cr = format!("CR {}", kit::credits(credits));
-    c.text_right(W - 5 - PixelCanvas::text_width(&right) - 12, 2, &cr, BRIGHT);
-    c.hline(3, W - 4, 11, DIM);
+    c.text_right(
+        W - 7 - PixelCanvas::text_width(&right) - 12,
+        SB_Y,
+        &cr,
+        BRIGHT,
+    );
+    c.hline(3, W - 4, 12, DIM);
+}
+
+/// A just-earned amount, shown beside the credits for a moment.
+pub fn credit_gain(
+    c: &mut PixelCanvas,
+    station: &str,
+    night: usize,
+    clock_min: f32,
+    credits: u32,
+    gain: u32,
+    left: f32,
+) {
+    if gain == 0 || left <= 0.0 {
+        return;
+    }
+    let right = format!("NIGHT {:02}  {}", night + 1, clock_text(clock_min));
+    let cr = format!("CR {}", kit::credits(credits));
+    let x = W - 7 - PixelCanvas::text_width(&right) - 12 - PixelCanvas::text_width(&cr) - 6;
+    let s = format!("+{gain}");
+    // The dim subtitle steps aside while the figure shows.
+    let from = 7 + PixelCanvas::text_width(station) + 4;
+    c.fill_rect(from, SB_Y - 1, (x + 1 - from).max(0), 9, BLACK);
+    // Bright, then fading to the structure colour before it goes.
+    c.text_right(x, SB_Y, &s, if left > 0.6 { BRIGHT } else { MID });
 }
 
 /// Per-tab marker: a count or `!` shown after the label.
