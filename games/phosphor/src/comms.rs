@@ -418,7 +418,11 @@ pub fn body_lines(story: &Story, key: &str) -> Vec<String> {
 pub fn body_rows(story: &Story, key: &str) -> usize {
     let n = story.thread(key).map(|t| t.replies.len()).unwrap_or(0) as i32;
     let body_top = PANE.y + 4 + 23;
-    let limit = if n == 0 { PANE.bottom() - 5 } else { PANE.bottom() - 5 - n * ROW_H - 4 };
+    let limit = if n == 0 {
+        PANE.bottom() - 5
+    } else {
+        PANE.bottom() - 5 - n * ROW_H - 4
+    };
     ((limit - body_top) / 8).max(3) as usize
 }
 

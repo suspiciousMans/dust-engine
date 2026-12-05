@@ -55,8 +55,12 @@ pub enum Ev {
     Target(String),
     /// Set a story flag.
     Flag(String),
-    /// The beacon sags for this many seconds: sweep and pulse reach 40% less.
+    /// A brownout: the reactor drops to half for this many seconds.
     Dim(f32),
+    /// Something shows on a camera ("DOCK", "RELAY", "BOOTH") for this many seconds.
+    Figure(String, f32),
+    /// Trips a breaker ("BEACON", "DISH", "HEAT").
+    Trip(String),
     /// Credits paid (or lost, if negative).
     Credits(i32),
 }
@@ -336,6 +340,136 @@ mod tests {
             .pilots
             .iter()
             .all(|p| (0.0..=1.0).contains(&p.skill) && (0.0..=1.0).contains(&p.nerve)));
+    }
+
+    #[test]
+    fn every_reference_in_the_story_points_at_something() {
+        let s = Story::builtin();
+        let mut flags_set: std::collections::BTreeSet<String> = Default::default();
+        for t in s.threads.values() {
+            for r in &t.replies {
+                if let Some(f) = &r.flag {
+                    flags_set.insert(f.clone());
+                }
+            }
+        }
+        for (n, night) in s.nights.iter().enumerate() {
+            assert!(
+                !night.title.is_empty()
+                    && night.secs >= 120.0
+                    && night.spawn_gap.0 <= night.spawn_gap.1,
+                "night {n}"
+            );
+            for cue in &night.cues {
+                assert!(
+                    (0.0..1.0).contains(&cue.at),
+                    "night {n}: cue at {} is outside the night",
+                    cue.at
+                );
+                match &cue.ev {
+                    Ev::Say(k) => assert!(!s.line(k).is_empty(), "night {n}: missing line '{k}'"),
+                    Ev::Message(k) => {
+                        assert!(s.threads.contains_key(k), "night {n}: missing thread '{k}'")
+                    }
+                    Ev::Target(k) => {
+                        assert!(s.targets.contains_key(k), "night {n}: missing target '{k}'")
+                    }
+                    Ev::Arrival(c) => {
+                        assert!(s.pilot(c).is_some(), "night {n}: missing pilot '{c}'")
+                    }
+                    Ev::Figure(c, secs) => assert!(
+                        crate::station::CAMS.contains(&c.as_str()) && *secs > 0.0,
+                        "night {n}: bad camera '{c}'"
+                    ),
+                    Ev::Trip(c) => assert!(
+                        crate::station::SYSTEMS.contains(&c.as_str()),
+                        "night {n}: bad system '{c}'"
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        for (k, t) in &s.threads {
+            for r in &t.replies {
+                if let Some((next, secs)) = &r.follow {
+                    assert!(
+                        s.threads.contains_key(next),
+                        "{k}: follow-up '{next}' is missing"
+                    );
+                    assert!(*secs > 0.0);
+                }
+            }
+        }
+        // Every thread is reachable: cue, survey target, or a follow-up.
+        for k in s.threads.keys() {
+            let by_cue = s
+                .nights
+                .iter()
+                .flat_map(|n| &n.cues)
+                .any(|c| c.ev == Ev::Message(k.clone()));
+            let by_target = s.targets.values().any(|t| t.thread.as_deref() == Some(k));
+            let by_follow = s
+                .threads
+                .values()
+                .flat_map(|t| &t.replies)
+                .any(|r| r.follow.as_ref().is_some_and(|f| &f.0 == k));
+            assert!(
+                by_cue || by_target || by_follow,
+                "thread '{k}' can never arrive"
+            );
+        }
+        // Every target is shown by some night's cue, and all seven notes exist exactly once.
+        for k in s.targets.keys() {
+            assert!(
+                s.nights
+                    .iter()
+                    .flat_map(|n| &n.cues)
+                    .any(|c| c.ev == Ev::Target(k.clone())),
+                "target '{k}' never appears"
+            );
+        }
+        let notes: Vec<u8> = s.note_targets().iter().map(|(n, _)| *n).collect();
+        assert_eq!(notes, vec![1, 2, 3, 4, 5, 6, 7]);
+        // Conditions only use flags something can set.
+        let known = |f: &String| {
+            flags_set.contains(f)
+                || [
+                    "read_", "replied_", "missed_", "seen_", "sampled_", "note_", "home_", "lost_",
+                ]
+                .iter()
+                .any(|p| f.starts_with(p))
+                || s.targets.values().any(|t| t.flag.as_ref() == Some(f))
+                || ["notes_all", "lost_many", "lost_none"].contains(&f.as_str())
+        };
+        for night in &s.nights {
+            for c in &night.cues {
+                for f in c.if_all.iter().chain(&c.if_none) {
+                    assert!(known(f), "cue condition uses a flag nothing sets: {f}");
+                }
+            }
+        }
+        for e in &s.endings {
+            for f in e
+                .if_all
+                .iter()
+                .chain(&e.if_none)
+                .chain(e.extras.iter().map(|x| &x.0))
+            {
+                assert!(known(f), "ending '{}' uses a flag nothing sets: {f}", e.id);
+            }
+        }
+        // Reply gates and thread/target hooks too.
+        for t in s.threads.values() {
+            for r in &t.replies {
+                for f in &r.requires {
+                    assert!(known(f), "reply gate uses a flag nothing sets: {f}");
+                }
+            }
+        }
+        assert!(
+            s.endings.last().unwrap().if_all.is_empty(),
+            "the last ending must be the fallback"
+        );
     }
 
     #[test]
