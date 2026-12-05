@@ -357,6 +357,41 @@ client.submit(action);
 No matchmaking, NAT traversal or encryption: LAN or a forwarded port, like
 the real-time `NetHost`.
 
+## Pixel art 2D and the CRT pass (`pixel`)
+
+For low-res 2D screens (terminals, radar, HUD-as-the-game), skip egui and draw
+into a CPU `PixelCanvas`, then show it with `CrtPass`:
+
+```rust
+use dust_engine::pixel::{hex, CrtParams, CrtPass, PixelCanvas};
+
+let mut canvas = PixelCanvas::new(320, 200);          // your "screen"
+let mut crt = CrtPass::new(ctx.gl(), 320, 200)?;      // in Game::init
+let params = CrtParams::default();
+
+// each frame
+canvas.clear(hex(0x000000));
+canvas.text(8, 8, "HELLO, KEEPER", hex(0x39FF6E));    // built-in 6x8 bitmap font
+canvas.line(0, 20, 100, 60, hex(0x1FA64A));
+crt.update(ctx.gl(), &canvas, dt, params.persistence); // upload + phosphor trails
+crt.present(ctx.gl(), w, h, &params);                  // scanlines, curve, bloom
+```
+
+* `PixelCanvas`: `set`, `line`, `dotted_line`, `rect`, `fill_rect`, `circle`,
+  `fill_circle`, `polygon`, `text`/`text_centered`/`text_right`, `sprite`
+  (`Sprite::from_art` builds one from ASCII art). `canvas.blend` switches
+  between `Replace`, `Alpha` and `Additive`. Row 0 is the top row.
+* The font (`pixel::font`) is 5x7 glyphs in a 6x8 cell, printable ASCII; anything else draws as `?`.
+* `CrtParams`: `scanline`, `curvature`, `bloom`, `vignette`, `noise`, `flicker`,
+  `mask`, `tint`, `persistence` (fraction of the last frame's light kept per 1/60 s;
+  moving things leave fading trails). The picture is aspect-fitted and letterboxed.
+* `crt.window_to_canvas(w, h, x, y)` maps a window pixel to a canvas pixel (for the mouse).
+* `save_screenshot(gl, w, h, path)` writes the window to a PNG; call it before swapping.
+  Under `xvfb-run` with `ENGINE_NOVSYNC=1` this gives deterministic screenshots in CI.
+* The shader source is public as `pixel::CRT_FRAG` if you want to fork it.
+
+See `games/phosphor` for a full game built on this.
+
 ## Shader profiles
 
 A `ShaderProfile` (in `dust_engine::profile`) bundles shader file paths + a
