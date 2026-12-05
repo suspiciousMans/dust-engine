@@ -302,3 +302,43 @@ fn art_preview() {
     }
     a.check("sheet2", &c);
 }
+
+/// `PHOSPHOR_GALLERY=/tmp/crit cargo test -p phosphor critters_preview`
+#[test]
+fn critters_preview() {
+    use crate::kit::Rect;
+    let mut a = Audit::new("crit_");
+    for (i, cam) in [2usize, 0, 1].iter().enumerate() {
+        let mut c = rec();
+        c.clear(crate::palette::BLACK);
+        for stage in 0..=3u8 {
+            let r = Rect::new(4 + (stage as i32 % 2) * 156, 4 + (stage as i32 / 2) * 96, 150, 90);
+            crate::station::preview_cam(&mut c, r, *cam, stage, 0.37);
+        }
+        a.check(&format!("cams{i}"), &c);
+    }
+}
+
+#[test]
+fn desk_preview() {
+    let mut a = Audit::new("desk_");
+    for (n, tension, purr) in [("calm", 0.0f32, 0.0f32), ("dread", 0.9, 0.0), ("purr", 0.2, 3.0)] {
+        let mut c = rec();
+        let console = rec();
+        let v = crate::desk::View {
+            time: 2.3,
+            sweep: 0.5,
+            pulse: 0.0,
+            tension,
+            waiting: 0,
+            home: 2,
+            lost: 0,
+            purr,
+            questions: 0,
+            guide_note: false,
+            console: &console,
+        };
+        crate::desk::draw(&mut c, &v, 0.0);
+        a.check(n, &c);
+    }
+}

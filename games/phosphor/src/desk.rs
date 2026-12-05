@@ -122,21 +122,6 @@ fn window(c: &mut PixelCanvas, v: &View) {
     c.vline(w.x + w.w / 2, w.y, w.bottom() - 1, DIM);
 }
 
-/// Outline-then-fill so every shape has the same clean edge.
-fn blob(c: &mut PixelCanvas, shapes: &[(i32, i32, i32)], rects: &[(i32, i32, i32, i32)]) {
-    for &(x, y, r) in shapes {
-        c.fill_circle(x, y, r + 1, MID);
-    }
-    for &(x, y, w, h) in rects {
-        c.fill_rect(x - 1, y - 1, w + 2, h + 2, MID);
-    }
-    for &(x, y, r) in shapes {
-        c.fill_circle(x, y, r, DIM);
-    }
-    for &(x, y, w, h) in rects {
-        c.fill_rect(x, y, w, h, DIM);
-    }
-}
 
 fn cat(c: &mut PixelCanvas, v: &View) {
     let (x, y) = (252, 150);
@@ -160,87 +145,21 @@ fn cat(c: &mut PixelCanvas, v: &View) {
     } else {
         ((v.time * 1.1).sin() * 0.6) as i32
     };
-    // Loaf body and head.
-    blob(
+    crate::critters::cat(
         c,
-        &[
-            (x, y + 6 - breathe, 11),
-            (x + 14, y + 8, 8),
-            (x - 10, y + 8, 7),
-        ],
-        &[(x - 12, y + 6, 36, 8)],
+        x,
+        y,
+        &crate::critters::Cat {
+            time: v.time,
+            head_up: v.tension > 0.55 || v.purr > 0.0,
+            purring: v.purr > 0.0,
+            breathe,
+        },
     );
-    let head_up = v.tension > 0.55 || v.purr > 0.0;
-    let (hx, hy) = (x - 14, y + if head_up { -1 } else { 4 });
-    blob(c, &[(hx, hy, 6)], &[]);
-    // Ears.
-    for (ex, dir) in [(hx - 5, -1), (hx + 2, 1)] {
-        c.polygon(
-            &[
-                (ex, hy - 4),
-                (ex + 3, hy - 4),
-                (ex + if dir < 0 { 0 } else { 3 }, hy - 9),
-            ],
-            MID,
-        );
-    }
-    // Eyes: closed lines most of the time, amber slits when she wakes, rarely a blink.
-    let open = head_up || ((v.time * 0.37).sin() > 0.97);
-    if v.purr > 0.0 {
-        // Content: eyes squeezed into little arches.
-        for ex in [hx - 4, hx + 1] {
-            c.set(ex, hy, AMBER);
-            c.set(ex + 1, hy - 1, AMBER);
-            c.set(ex + 2, hy, AMBER);
-        }
-        // Purr lines rising off her back.
-        for k in 0..3 {
-            let ph = (v.time * 1.6 + k as f32 * 0.33).fract();
-            let py = y - 2 - (ph * 10.0) as i32;
-            let px = x + 2 + k * 7;
-            if ph < 0.8 {
-                c.set(px, py, MID);
-                c.set(px + 1, py - 1, DIM);
-                c.set(px + 2, py, MID);
-            }
-        }
-    } else if open {
-        c.hline(hx - 4, hx - 3, hy - 1, AMBER);
-        c.hline(hx + 1, hx + 2, hy - 1, AMBER);
-        c.set(hx - 4, hy, AMBER);
-        c.set(hx + 2, hy, AMBER);
-    } else {
-        c.hline(hx - 4, hx - 2, hy, MID);
-        c.hline(hx + 1, hx + 3, hy, MID);
-    }
-    // Tail flicks.
-    let flick = ((v.time * 0.8).sin() * 3.0) as i32;
-    c.line(x + 22, y + 12, x + 30, y + 10 + flick, MID);
-    c.line(x + 30, y + 10 + flick, x + 33, y + 6 + flick, MID);
 }
 
 fn mug(c: &mut PixelCanvas, v: &View) {
-    let (x, y) = (50, 170);
-    c.fill_rect(x, y, 16, 18, BLACK);
-    c.rect(x, y, 16, 18, AMBER);
-    c.rect(x + 16, y + 4, 5, 9, AMBER);
-    c.hline(x + 2, x + 13, y + 3, AMBER);
-    // Steam: three wisps that thin out as the coffee goes cold over the night.
-    let warmth = (1.0 - v.tension).max(0.0);
-    for k in 0..3 {
-        let phase = v.time * 0.9 + k as f32 * 2.1;
-        for j in 0..9 {
-            let t = j as f32 / 9.0;
-            if t > warmth + 0.2 {
-                break;
-            }
-            let wx = x + 4 + k * 4 + ((phase + t * 4.0).sin() * 2.0) as i32;
-            let wy = y - 2 - j * 2;
-            if (j + k) % 2 == 0 {
-                c.set(wx, wy, if j < 4 { MID } else { DIM });
-            }
-        }
-    }
+    crate::critters::mug(c, 50, 168, v.time, v.tension);
 }
 
 /// The paper ledger beside the monitor: a tally mark for every ship brought home.

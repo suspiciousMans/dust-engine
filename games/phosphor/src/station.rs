@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use dust_engine::pixel::PixelCanvas;
 
+use crate::critters;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
 use crate::palette::*;
@@ -539,40 +540,6 @@ fn fill_poly(c: &mut PixelCanvas, pts: &[(i32, i32)], col: dust_engine::pixel::C
     }
 }
 
-/// A tall, narrow human shape with its arms hanging a little too far from the body.
-/// `h` is its height in pixels; (x, y) is between its feet.
-fn draw_figure(c: &mut PixelCanvas, x: i32, y: i32, h: i32, stage: u8) {
-    // Right half from the neck to the feet, in hundredths of the height.
-    const HALF: [(i32, i32); 9] = [
-        (3, -84),
-        (17, -78),
-        (21, -56),
-        (23, -34),
-        (18, -33),
-        (14, -52),
-        (11, -40),
-        (10, -2),
-        (2, 0),
-    ];
-    let sx = |v: i32| v * h / 100;
-    let mut pts: Vec<(i32, i32)> = HALF
-        .iter()
-        .map(|(px, py)| (x + sx(*px), y + sx(*py)))
-        .collect();
-    pts.extend(HALF.iter().rev().map(|(px, py)| (x - sx(*px), y + sx(*py))));
-    fill_poly(c, &pts, BLACK);
-    c.polygon(&pts, if stage >= 3 { BRIGHT } else { MID });
-    let hr = (sx(7)).max(2);
-    let (hx, hy) = (x, y + sx(-92));
-    c.fill_circle(hx, hy, hr, BLACK);
-    c.circle(hx, hy, hr, if stage >= 3 { BRIGHT } else { MID });
-    if stage >= 2 && hr >= 3 {
-        // Two points of light where a face would be.
-        c.set(hx - hr / 3, hy, BRIGHT);
-        c.set(hx + hr / 3, hy, BRIGHT);
-    }
-}
-
 fn hash2(a: i32, b: i32) -> u32 {
     let mut x = (a as u32).wrapping_mul(0x9E37_79B1) ^ (b as u32).wrapping_mul(0x85EB_CA6B);
     x ^= x >> 15;
@@ -677,34 +644,72 @@ fn draw_cam(
             c.rect(r.x + 30, hor - 6, r.w - 60, 14, MID);
             // Monitor glow.
             let glow = 0.6 + 0.4 * (time * 3.0).sin().abs();
-            c.fill_rect(
-                cx - 16,
-                hor - 22,
-                32,
-                16,
-                if glow > 0.8 { MID } else { DIM },
-            );
+            c.fill_rect(cx - 16, hor - 22, 32, 16, if glow > 0.8 { MID } else { DIM });
             c.rect(cx - 16, hor - 22, 32, 16, MID);
-            // The keeper's chair and shoulders.
-            c.fill_circle(cx, hor + 22, 6, DIM);
-            c.circle(cx, hor + 22, 6, MID);
-            c.fill_rect(cx - 12, hor + 28, 24, 12, DIM);
-            c.rect(cx - 12, hor + 28, 24, 12, MID);
+            // The figure stands right behind the chair, drawn first so the
+            // chair and the keeper hide part of it.
+            let mut ghost = None;
+            if let Some(f) = st.figure {
+                if f.cam == cam && hash2((time * 11.0) as i32, f.stage as i32) % 17 != 0 {
+                    let (gx, gy, gh) = match f.stage {
+                        1 => (cx + 32, hor + 30, 24),
+                        2 => (cx + 20, hor + 34, 44),
+                        _ => (cx + 13, hor + 36, 62),
+                    };
+                    critters::figure(c, gx, gy, gh, f.stage, -1, time);
+                    ghost = Some((gx, gy, gh, f.stage));
+                }
+            }
+            // Chair back with armrests.
+            c.fill_rect(cx - 15, hor + 4, 30, 34, BLACK);
+            for yy in (hor + 4)..(hor + 38) {
+                for xx in (cx - 15)..(cx + 15) {
+                    if (xx + yy) % 2 == 0 {
+                        c.set(xx, yy, DIM);
+                    }
+                }
+            }
+            c.rect(cx - 15, hor + 4, 30, 34, MID);
+            c.vline(cx - 18, hor + 22, hor + 38, MID);
+            c.vline(cx + 18, hor + 22, hor + 38, MID);
+            // The keeper, seen from behind: shoulders, neck, head, hair, headset.
+            let sh = [(cx - 14, hor + 38), (cx - 13, hor + 25), (cx - 6, hor + 19), (cx + 6, hor + 19), (cx + 13, hor + 25), (cx + 14, hor + 38)];
+            fill_poly(c, &sh, DIM);
+            c.polygon(&sh, MID);
+            c.fill_rect(cx - 2, hor + 14, 4, 6, DIM);
+            c.fill_circle(cx, hor + 9, 6, DIM);
+            for yy in (hor + 3)..=(hor + 15) {
+                for xx in (cx - 6)..=(cx + 6) {
+                    let (dx, dy) = (xx - cx, yy - (hor + 9));
+                    if dx * dx + dy * dy <= 30 && (yy < hor + 11 || (xx + yy) % 2 == 0) && (xx + yy) % 2 == 0 {
+                        c.set(xx, yy, MID);
+                    }
+                }
+            }
+            c.circle(cx, hor + 9, 6, MID);
+            c.hline(cx - 6, cx + 6, hor + 10, BRIGHT);
+            c.fill_rect(cx - 7, hor + 9, 2, 4, BRIGHT);
+            c.fill_rect(cx + 6, hor + 9, 2, 4, BRIGHT);
+            // Stage 3: the hand comes over the shoulder, in front.
+            if let Some((gx, gy, gh, st3)) = ghost {
+                if st3 >= 3 {
+                    critters::arms(c, gx, gy, gh, st3, -1, time);
+                }
+            }
             // The mug.
             c.fill_rect(r.x + 48, hor - 10, 4, 4, AMBER);
         }
     }
-    // The figure, if it is on this camera.
+    // The figure on the other cameras.
     if let Some(f) = st.figure {
-        if f.cam == cam {
-            let (px, py, h) = match (cam, f.stage) {
-                (_, 1) => (cx, hor + 8, 16),
-                (_, 2) => (cx + 3, hor + 22, 36),
-                _ => (cx + 2, hor + 44, 74),
+        if f.cam == cam && cam != 2 {
+            let (px, py, h) = match f.stage {
+                1 => (cx, hor + 16, 16),
+                2 => (cx + 3, hor + 30, 36),
+                _ => (cx + 2, hor + 38, 70),
             };
-            let flick = hash2((time * 11.0) as i32, f.stage as i32) % 17 == 0;
-            if !flick {
-                draw_figure(c, px, py, h, f.stage);
+            if hash2((time * 11.0) as i32, f.stage as i32) % 17 != 0 {
+                critters::figure(c, px, py, h, f.stage, 0, time);
             }
         }
     }
@@ -906,4 +911,20 @@ mod tests {
             s.draw(&mut c, &flags, 2.0, 0.9);
         }
     }
+}
+
+/// Draws one camera with the figure at `stage` (0 = none); used by the art preview.
+#[cfg(test)]
+pub(crate) fn preview_cam(c: &mut PixelCanvas, r: Rect, cam: usize, stage: u8, time: f32) {
+    let mut st = Station::new(1);
+    if stage > 0 {
+        st.figure = Some(Figure {
+            cam,
+            stage,
+            life: 10.0,
+            away: 0.0,
+            watching: 0.0,
+        });
+    }
+    draw_cam(c, r, cam, &st, &BTreeSet::new(), time, 0.3);
 }
