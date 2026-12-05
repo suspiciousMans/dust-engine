@@ -304,7 +304,8 @@ impl Moonlit {
                     self.set_banner(&format!("Region {}", ui::roman(r as u32 + 1)), info.name, 5.0);
                 }
                 Event::Fell => self.set_banner("", "You slip. The dream sets you back.", 2.5),
-                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness => {}
+                Event::EndingStart | Event::Footstep { .. } | Event::SceneStart | Event::SceneEnd | Event::Choice | Event::Blip | Event::Stillness | Event::Stalked => {}
+                Event::Taken => self.set_banner("", "They were close. The dream sets you back.", 3.0),
             }
         }
     }

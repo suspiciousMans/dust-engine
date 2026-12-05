@@ -803,3 +803,34 @@ fn standing_still_makes_the_world_notice() {
     run(&mut s, SimInput::default(), 10.0);
     assert_eq!(before, s.stills_seen);
 }
+
+#[test]
+fn watchers_creep_only_when_unseen() {
+    // Looking at a watcher freezes it; looking away lets it close in until it takes you.
+    let mut s = play_sim();
+    place(&mut s, 0.0, 60.0);
+    s.last_safe = s.player.pos;
+    let w0 = s.world.staring.iter().position(|w| w.from_night == 0).expect("a night-0 watcher");
+    let spot = Vec3::new(0.0, 0.0, 30.0);
+    s.world.staring[w0].pos = spot;
+    s.world.staring[w0].home = spot;
+    for w in s.world.staring.iter_mut().enumerate().filter(|(i, _)| *i != w0) {
+        w.1.from_night = 99;
+    }
+    // Facing it (it is at -z from the player, camera yaw 0 looks along -z).
+    s.cam_yaw = 0.0;
+    run(&mut s, SimInput::default(), 6.0);
+    assert!((s.world.staring[w0].pos.z - 30.0).abs() < 0.5, "it moved while watched");
+    // Turn away: it comes.
+    s.cam_yaw = std::f32::consts::PI;
+    let mut taken = false;
+    for _ in 0..(40.0 / DT) as usize {
+        s.step(&SimInput::default(), DT);
+        if s.events.iter().any(|e| *e == Event::Taken) {
+            taken = true;
+            break;
+        }
+        s.events.clear();
+    }
+    assert!(taken, "an unwatched watcher never reached the Walker");
+}

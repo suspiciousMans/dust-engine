@@ -53,6 +53,10 @@ pub enum Event {
     Blip,
     /// The world answers a long pause.
     Stillness,
+    /// A watcher is close and nobody is looking at it.
+    Stalked,
+    /// The watchers reached the Walker; the dream sets them back.
+    Taken,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -109,6 +113,9 @@ pub struct Sim {
     /// Which stillness moments have played (bit = region * 3 + k) and the cooldown before the next.
     pub stills_seen: u32,
     pub still_cooldown: f32,
+    pub stalk_cooldown: f32,
+    /// Watchers creep closer whenever they are not looked at (switch off for movement tests).
+    pub watchers_stalk: bool,
     pub echo: Option<EchoPlay>,
     pub echo_cooldown: f32,
     /// Bit per span ever unlocked (see `Span::bit`).
@@ -168,6 +175,8 @@ impl Sim {
             notes_seen: 0,
             stills_seen: 0,
             still_cooldown: 12.0,
+            stalk_cooldown: 0.0,
+            watchers_stalk: true,
             echo: None,
             echo_cooldown: 0.0,
             unlocked: 0,
@@ -449,6 +458,7 @@ impl Sim {
         self.update_rest(dt, &input);
         self.update_notes(&input);
         self.update_stillness(dt);
+        self.update_watchers(dt);
         self.update_gate(dt);
         self.update_ability(dt, &input);
         self.update_fall(dt);
@@ -583,6 +593,66 @@ impl Sim {
 
     pub fn note_seen(&self, index: usize) -> bool {
         self.notes_seen & (1u64 << crate::notes::id(index)) != 0
+    }
+
+    /// The watchers move only when unseen: look at one and it freezes, look away and it is closer.
+    fn update_watchers(&mut self, dt: f32) {
+        let live = self.watchers_stalk && self.phase == Phase::Play && self.rest.is_none() && self.dialogue.is_none() && self.echo.is_none();
+        self.stalk_cooldown = (self.stalk_cooldown - dt).max(0.0);
+        let p = self.player.pos;
+        let fwd = Vec2::new(-self.cam_yaw.sin(), -self.cam_yaw.cos());
+        let safe = self.near_fire();
+        let night = self.night;
+        let mut taken = false;
+        let mut stalked = false;
+        for i in 0..self.world.staring.len() {
+            let (pos, home, from) = {
+                let s = &self.world.staring[i];
+                (s.pos, s.home, s.from_night)
+            };
+            if from > night {
+                continue;
+            }
+            let to = Vec2::new(p.x - pos.x, p.z - pos.z);
+            let d = to.length();
+            let dir = to / d.max(0.001);
+            // In view: roughly the camera's cone, close enough to see.
+            let seen = d < 90.0 && fwd.dot(-dir) > 0.5;
+            let mut np = pos;
+            if live && !safe && d < 80.0 && !seen {
+                let speed = 2.2 + 0.35 * night as f32;
+                np.x += dir.x * speed * dt;
+                np.z += dir.y * speed * dt;
+                if d < 16.0 && self.stalk_cooldown <= 0.0 {
+                    stalked = true;
+                }
+            } else if d > 120.0 || safe {
+                let back = Vec2::new(home.x - pos.x, home.z - pos.z);
+                if back.length() > 0.5 {
+                    let step = back.normalize() * 4.0 * dt;
+                    np.x += step.x;
+                    np.z += step.y;
+                }
+            }
+            np.y = self.world.map.height_at(np.x, np.z);
+            self.world.staring[i].pos = np;
+            if live && !safe && d < 2.4 {
+                taken = true;
+                self.world.staring[i].pos = home;
+            }
+        }
+        if stalked {
+            self.stalk_cooldown = 3.5;
+            self.events.push(Event::Stalked);
+        }
+        if taken {
+            self.player.pos = self.last_safe;
+            self.player.vy = 0.0;
+            self.fall_t = 1.4;
+            self.events.push(Event::Taken);
+            let s = self.last_safe;
+            self.place_party_at(s);
+        }
     }
 
     /// Stand still long enough and the place notices.
