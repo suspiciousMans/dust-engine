@@ -15,8 +15,8 @@ uniform int uTerrain;          // 1 = colour from height/slope
 uniform vec3 uMoonDir;         // toward the moon
 uniform vec3 uMoonColor;
 uniform vec3 uAmbient;
-uniform vec4 uLightPos[8];     // xyz, radius
-uniform vec3 uLightCol[8];
+uniform vec4 uLightPos[12];    // xyz, radius
+uniform vec3 uLightCol[12];
 uniform int uLightCount;
 uniform vec2 uSnap;            // internal resolution for vertex snapping
 uniform float uFogStart;
@@ -28,6 +28,10 @@ out vec3 vBase;
 noperspective out vec2 vUV;
 out float vFog;
 out vec3 vWorld;
+out float vDist;
+out float vGround;
+uniform float uFogFloor;       // height below which ground fog pools
+uniform float uGroundFog;      // 0..1 strength
 
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
@@ -71,4 +75,7 @@ void main() {
     vWorld = world.xyz;
     float dist = length(view.xyz);
     vFog = min(clamp((dist - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0), uFogCap);
+    vDist = dist;
+    // Low fog that pools in hollows and thickens with distance.
+    vGround = uGroundFog * exp(-max(world.y - uFogFloor, 0.0) * 0.19) * clamp((dist - 5.0) / 70.0, 0.0, 1.0) * min(uFogCap + 0.35, 1.0);
 }

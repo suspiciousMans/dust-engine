@@ -26,6 +26,17 @@ pub enum Shape {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub pos: Vec3,
+    pub color: [f32; 3],
+    pub radius: f32,
+    /// Lowest y the light pool may sit at (water or deck).
+    pub floor: f32,
+    /// Whether a soft pool of light is drawn on the ground beneath.
+    pub pool: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Part {
     pub shape: Shape,
     pub local: Mat4,
@@ -121,6 +132,8 @@ pub struct World {
     /// Y below which a walker has fallen out of the world.
     pub fall_y: f32,
     pub river: bool,
+    /// Street lamps, braziers and lanterns: they light the ground nearby.
+    pub lamps: Vec<Lamp>,
 }
 
 pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -230,8 +243,10 @@ impl World {
             landmark_line: Vec::new(),
             fall_y: -60.0,
             river: region == 0,
+            lamps: Vec::new(),
         };
         crate::regions::build(&mut w);
+        crate::dressing::build(&mut w);
         w.build_camp();
         w.scatter();
         w.build_staring();

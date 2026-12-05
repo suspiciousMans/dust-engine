@@ -310,6 +310,27 @@ impl Tour {
                 place_r(g, 1, (30.0, -190.0), 0.0, 0.1, 12.0, 1);
                 free(g, [20.0, 6.0, -205.0], [30.0, 7.0, -225.0]);
             } },
+            Shot { name: "60_offerings", settle: 24, setup: |g| {
+                place(g, (-12.0, -24.0), 0.9, 0.15, 12.0, 1);
+                free(g, [-10.0, 4.0, -18.0], [-20.0, 0.8, -36.0]);
+            } },
+            Shot { name: "61_garrison", settle: 24, setup: |g| {
+                place_r(g, 1, (30.0, -120.0), 0.0, 0.14, 12.0, 1);
+                free(g, [40.0, 5.0, -112.0], [26.0, 1.0, -134.0]);
+            } },
+            Shot { name: "62_feast", settle: 24, setup: |g| {
+                place_r(g, 2, (-2.0, -56.0), 0.0, 0.14, 12.0, 1);
+                free(g, [0.0, 4.0, -58.0], [-7.0, 1.0, -67.0]);
+            } },
+            Shot { name: "63_pier_end", settle: 24, setup: |g| {
+                place_r(g, 3, (0.0, -148.0), 0.0, 0.14, 12.0, 1);
+                g.sim.unlocked = 1 << 6;
+                free(g, [5.0, 3.2, -146.0], [0.0, 0.6, -160.0]);
+            } },
+            Shot { name: "64_palm_offerings", settle: 24, setup: |g| {
+                place_r(g, 4, (0.0, -72.0), 0.0, 0.14, 12.0, 3);
+                free(g, [6.0, 4.0, -70.0], [0.0, 1.0, -88.0]);
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

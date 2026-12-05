@@ -9,7 +9,7 @@ use dust_engine::terrain::fbm;
 
 use crate::models::Model;
 
-use crate::world::{part, rot_z, smooth, Aabb, EchoSite, FarLandmark, Obstacle, Part, Prop, Shape, Span, World, CAMP, SWORD};
+use crate::world::{Lamp, part, rot_z, smooth, Aabb, EchoSite, FarLandmark, Obstacle, Part, Prop, Shape, Span, World, CAMP, SWORD};
 
 /// Regions that exist so far (the story plans five).
 pub const REGION_COUNT: usize = 5;
@@ -150,6 +150,7 @@ fn build_spearhold(w: &mut World) {
         if i % 3 == 0 {
             keep.push(part(Shape::Model(Model::Brazier), Vec3::new(x, y + h, z), id, Vec3::splat(1.3), [1.0; 3], 0.0));
             keep.push(part(Shape::Model(Model::Flame), Vec3::new(x, y + h + 1.2, z), id, Vec3::splat(1.6), [1.0; 3], 2.4));
+            w.lamps.push(Lamp { pos: Vec3::new(x, y + h + 1.6, z), color: [1.0, 0.55, 0.22], radius: 22.0, floor: -99.0, pool: true });
         }
     }
     w.props.push(Prop { pos: Vec3::ZERO, parts: keep, cull: 520.0 });
@@ -281,6 +282,7 @@ fn build_market(w: &mut World) {
                 let h = h * 0.9;
                 w.obstacles.push(Obstacle { x, z, r: 3.2 });
                 if n % 2 == 0 {
+                    w.lamps.push(Lamp { pos: Vec3::new(x, y + h + 0.1, z + 1.9), color: [1.0, 0.6, 0.26], radius: 16.0, floor: -99.0, pool: true });
                     glow.push(part(Shape::Sphere, Vec3::new(x, y + h + 0.1, z + 1.9), id, Vec3::splat(0.5), [1.0, 0.62, 0.28], 2.6));
                 }
                 n += 1;
@@ -298,6 +300,7 @@ fn build_market(w: &mut World) {
         let (x, z) = (a.cos() * 15.0, -50.0 + a.sin() * 15.0);
         plaza.push(part(Shape::Model(Model::LampPost), Vec3::new(x, 0.0, z), Quat::from_rotation_y(-a + std::f32::consts::PI), Vec3::splat(1.35), [1.0; 3], 0.0));
         let c = Quat::from_rotation_y(-a + std::f32::consts::PI) * Vec3::new(0.5 * 1.35, 0.0, 0.0);
+        w.lamps.push(Lamp { pos: Vec3::new(x + c.x, 3.78, z + c.z), color: [1.0, 0.64, 0.3], radius: 22.0, floor: -99.0, pool: true });
         plaza.push(part(Shape::Sphere, Vec3::new(x + c.x, 3.78, z + c.z), id, Vec3::splat(0.45), [1.0, 0.66, 0.3], 2.8));
     }
     w.props.push(Prop { pos: Vec3::ZERO, parts: plaza, cull: 520.0 });
@@ -398,6 +401,7 @@ fn build_lake(w: &mut World) {
         for sx in [-3.2f32, 3.2] {
             let yaw = if sx < 0.0 { 0.0 } else { std::f32::consts::PI };
             lamps.push(part(Shape::Model(Model::LampPost), Vec3::new(sx, DECK, z), Quat::from_rotation_y(yaw), Vec3::splat(0.8), [1.0; 3], 0.0));
+            w.lamps.push(Lamp { pos: Vec3::new(sx + if sx < 0.0 { 0.4 } else { -0.4 }, DECK + 2.42, z), color: [0.62, 0.8, 1.0], radius: 14.0, floor: DECK, pool: true });
             lamps.push(part(Shape::Sphere, Vec3::new(sx + if sx < 0.0 { 0.4 } else { -0.4 }, DECK + 2.42, z), id, Vec3::splat(0.3), [0.7, 0.85, 1.0], 2.6));
         }
     }
@@ -476,6 +480,10 @@ fn build_crown(w: &mut World) {
     parts.push(part(Shape::Sphere, Vec3::new(0.0, 117.0, -190.0), id, Vec3::splat(4.2), [1.0, 0.62, 0.28], 3.0));
     // The moon is Ossan's open eye: a pale lamp hung low over the shoulder.
     parts.push(part(Shape::Sphere, Vec3::new(0.0, 97.0, -174.0), id, Vec3::new(5.0, 5.0, 2.0), [0.85, 0.92, 1.0], 2.2));
+    // Ossan's eye and the Crown's ember light him from the front so he reads against the moon.
+    w.lamps.push(Lamp { pos: Vec3::new(0.0, 98.0, -165.0), color: [0.55, 0.68, 1.0], radius: 140.0, floor: -99.0, pool: false });
+    w.lamps.push(Lamp { pos: Vec3::new(0.0, 60.0, -150.0), color: [0.45, 0.55, 0.85], radius: 120.0, floor: -99.0, pool: false });
+    w.lamps.push(Lamp { pos: Vec3::new(0.0, 122.0, -190.0), color: [1.0, 0.6, 0.3], radius: 60.0, floor: -99.0, pool: false });
     // A field of broken banners and cairns.
     for i in 0..30 {
         let f = i as f32;

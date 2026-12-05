@@ -37,7 +37,10 @@ pub struct Frame {
     pub fog_start: f32,
     pub fog_end: f32,
     pub snap: [f32; 2],
-    /// Up to 8 point lights: (pos, radius, rgb).
+    /// Height below which low fog pools, and how thick it is (0..1).
+    pub fog_floor: f32,
+    pub ground_fog: f32,
+    /// Up to 12 point lights: (pos, radius, rgb).
     pub lights: Vec<(Vec3, f32, [f32; 3])>,
 }
 
@@ -96,6 +99,9 @@ struct MeshLocs {
     fog_end: Option<glow::UniformLocation>,
     fog_cap: Option<glow::UniformLocation>,
     fog_color: Option<glow::UniformLocation>,
+    fog_floor: Option<glow::UniformLocation>,
+    ground_fog: Option<glow::UniformLocation>,
+    time: Option<glow::UniformLocation>,
 }
 
 pub struct Gfx {
@@ -132,6 +138,9 @@ impl Gfx {
             fog_end: u("uFogEnd"),
             fog_cap: u("uFogCap"),
             fog_color: u("uFogColor"),
+            fog_floor: u("uFogFloor"),
+            ground_fog: u("uGroundFog"),
+            time: u("uTime"),
         };
         let prims = Prims {
             cube: GpuMesh::upload(gl, &primitives::cube())?,
@@ -182,9 +191,12 @@ impl Gfx {
             gl.uniform_1_f32(l.fog_end.as_ref(), f.fog_end);
             gl.uniform_1_f32(l.fog_cap.as_ref(), 1.0);
             gl.uniform_3_f32(l.fog_color.as_ref(), f.fog_color[0], f.fog_color[1], f.fog_color[2]);
-            let n = f.lights.len().min(8);
-            let mut pos = [0.0f32; 32];
-            let mut col = [0.0f32; 24];
+            gl.uniform_1_f32(l.fog_floor.as_ref(), f.fog_floor);
+            gl.uniform_1_f32(l.ground_fog.as_ref(), f.ground_fog);
+            gl.uniform_1_f32(l.time.as_ref(), f.time);
+            let n = f.lights.len().min(12);
+            let mut pos = [0.0f32; 48];
+            let mut col = [0.0f32; 36];
             for (i, (p, r, c)) in f.lights.iter().take(n).enumerate() {
                 pos[i * 4..i * 4 + 4].copy_from_slice(&[p.x, p.y, p.z, *r]);
                 col[i * 3..i * 3 + 3].copy_from_slice(c);

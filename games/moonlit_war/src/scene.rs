@@ -141,6 +141,14 @@ impl Scene {
             let a = sim.span_anim;
             l.push((k, 26.0, [sp.color[0] * a, sp.color[1] * a * 0.9, sp.color[2] * a * 0.8]));
         }
+        // The nearest few street lamps and braziers, so warm pools sit on the ground.
+        let p = sim.player.pos;
+        let mut near: Vec<&crate::world::Lamp> = sim.world.lamps.iter().filter(|m| m.pos.distance(p) < 80.0 + m.radius).collect();
+        near.sort_by(|a, b| (a.pos.distance(p) - a.radius).total_cmp(&(b.pos.distance(p) - b.radius)));
+        for m in near.into_iter().take(12usize.saturating_sub(l.len() + 1).min(5)) {
+            let k = 0.92 + 0.08 * (sim.time * 3.1 + m.pos.x).sin();
+            l.push((m.pos, m.radius, [m.color[0] * k, m.color[1] * k, m.color[2] * k]));
+        }
         // The gate's pale doorway.
         if sim.gate_open {
             l.push((sim.world.gate + Vec3::new(0.0, 6.0, 4.0), 40.0, [0.4, 0.6, 0.9]));
@@ -160,6 +168,8 @@ impl Scene {
             fog_start: 18.0,
             fog_end: 430.0,
             snap: [internal.0, internal.1],
+            fog_floor: [0.5, 0.5, 0.0, -2.5, 0.0][sim.world.region.min(4)],
+            ground_fog: [0.8, 0.7, 0.85, 1.0, 0.9][sim.world.region.min(4)],
             lights: self.lights(sim),
         }
     }
@@ -250,10 +260,12 @@ impl Scene {
         }
         g.set_fog_cap(gl, 1.0);
 
+        self.draw_pools(gl, sim, eye);
         self.draw_fire(gl, sim);
         self.draw_actors(gl, sim, anim_time);
         self.draw_watchers(gl, sim, eye);
         self.draw_motes(gl, sim);
+        self.draw_drift(gl, sim);
         self.draw_echo(gl, sim);
     }
 
@@ -278,6 +290,26 @@ impl Scene {
             let m = Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(s));
             g.draw(gl, &g.prims.cube, &m, [1.0, 0.45 + 0.25 * (1.0 - life), 0.15, 1.0], 1.4);
         }
+    }
+
+    /// Soft pools of lamplight laid on the ground, so the dark has warm islands in it.
+    fn draw_pools(&self, gl: &glow::Context, sim: &Sim, eye: Vec3) {
+        let g = &self.gfx;
+        g.set_blend(gl, true);
+        g.set_fog_cap(gl, 0.6);
+        for m in &sim.world.lamps {
+            if !m.pool || m.pos.distance(eye) > 190.0 {
+                continue;
+            }
+            let y = sim.world.map.height_at(m.pos.x, m.pos.z).max(m.floor) + 0.06;
+            let k = 0.9 + 0.1 * (sim.time * 2.3 + m.pos.z).sin();
+            for (r, a) in [(m.radius * 0.42, 0.05), (m.radius * 0.28, 0.07), (m.radius * 0.15, 0.09)] {
+                let t = Mat4::from_translation(Vec3::new(m.pos.x, y, m.pos.z)) * Mat4::from_scale(Vec3::new(r, 0.02, r));
+                g.draw(gl, &g.prims.cylinder, &t, [m.color[0], m.color[1], m.color[2], a * k], 0.5);
+            }
+        }
+        g.set_blend(gl, false);
+        g.set_fog_cap(gl, 1.0);
     }
 
     fn blob_shadow(&self, gl: &glow::Context, sim: &Sim, pos: Vec3, radius: f32) {
@@ -370,6 +402,31 @@ impl Scene {
             let y = sim.world.map.height_at(wp.x, wp.z) + off.y;
             let c = if i % 3 == 0 { [1.0, 0.8, 0.4] } else { [0.5, 0.75, 1.0] };
             g.draw(gl, &g.prims.cube, &(Mat4::from_translation(Vec3::new(wp.x, y, wp.z)) * Mat4::from_scale(Vec3::splat(0.07))), [c[0], c[1], c[2], 1.0], 2.2);
+        }
+    }
+
+    /// Slow drifting ash, pollen or dust that gives still air a direction.
+    fn draw_drift(&self, gl: &glow::Context, sim: &Sim) {
+        let g = &self.gfx;
+        let (count, col, fall, size): (usize, [f32; 3], f32, f32) = match sim.world.region {
+            0 => (50, [0.55, 0.6, 0.7], 0.25, 0.05),
+            1 => (90, [0.75, 0.6, 0.5], 0.9, 0.06),
+            2 => (60, [0.8, 0.7, 0.55], 0.3, 0.05),
+            3 => (40, [0.6, 0.75, 0.9], 0.1, 0.05),
+            _ => (110, [0.85, 0.82, 0.8], 0.6, 0.07),
+        };
+        let p = sim.player.pos;
+        let t = sim.time;
+        for i in 0..count {
+            let f = i as f32;
+            let sx = hash(f * 1.3) * 60.0;
+            let sz = hash(f * 2.7 + 5.0) * 60.0;
+            let life = (t * (0.05 + hash(f + 11.0) * 0.04) * fall * 4.0 + hash(f + 3.0)).fract();
+            let x = p.x + (sx + t * 1.4 + (t * 0.3 + f).sin() * 1.5).rem_euclid(60.0) - 30.0;
+            let z = p.z + (sz + t * 0.6 + (t * 0.4 + f * 0.7).cos() * 1.5).rem_euclid(60.0) - 30.0;
+            let y = sim.world.map.height_at(x, z).max(-2.0) + 9.0 * (1.0 - life) + 0.2;
+            let m = Mat4::from_translation(Vec3::new(x, y, z)) * Mat4::from_scale(Vec3::new(size, size * 0.3, size));
+            g.draw(gl, &g.prims.cube, &m, [col[0], col[1], col[2], 1.0], 0.55);
         }
     }
 

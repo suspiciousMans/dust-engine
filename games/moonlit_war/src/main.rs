@@ -7,11 +7,13 @@
 
 mod audio;
 mod cast;
+mod dressing;
 mod landmarks;
 mod dialogue;
 mod gfx;
 mod modeling;
 mod models;
+mod props;
 mod party;
 mod regions;
 mod scene;
