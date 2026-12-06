@@ -2,6 +2,7 @@
 //! libraries, print the generated API declarations, or convert `.pss`.
 //!
 //!   oxc_scripts build <scripts_dir> [--out DIR] [--opt N]
+//!   oxc_scripts static <scripts_dir> --out FILE [--engine-path dust_engine] [--work DIR]
 //!   oxc_scripts api [--out FILE]
 //!   oxc_scripts convert <file.pss>... [--out-dir DIR]
 
@@ -17,10 +18,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("build") => cmd_build(&args[1..]),
+        Some("static") => cmd_static(&args[1..]),
         Some("api") => cmd_api(&args[1..]),
         Some("convert") => cmd_convert(&args[1..]),
         _ => {
-            eprintln!("usage:\n  oxc_scripts build <scripts_dir> [--out DIR] [--opt N]\n  oxc_scripts api [--out FILE]\n  oxc_scripts convert <file.pss>... [--out-dir DIR]");
+            eprintln!("usage:\n  oxc_scripts static <scripts_dir> --out FILE [--engine-path dust_engine] [--work DIR]\n  oxc_scripts build <scripts_dir> [--out DIR] [--opt N]\n  oxc_scripts api [--out FILE]\n  oxc_scripts convert <file.pss>... [--out-dir DIR]");
             2
         }
     };
@@ -84,6 +86,84 @@ fn cmd_build(args: &[String]) -> i32 {
     }
     println!("{} script(s), {} failed", files.len(), failed);
     if failed > 0 { 1 } else { 0 }
+}
+
+/// Ship builds: transpiles every script and writes ONE Rust file that links
+/// them all into the game (no cdylib, no `oxidized`/`rustc` at run time).
+/// The game does `include!("ox_static.rs")` and `OxScripts::from_static(SCRIPTS)`.
+fn cmd_static(args: &[String]) -> i32 {
+    let Some(dir) = positional(args).into_iter().next() else {
+        eprintln!("static: missing <scripts_dir>");
+        return 2;
+    };
+    let Some(out_file) = flag(args, "--out") else {
+        eprintln!("static: missing --out FILE");
+        return 2;
+    };
+    let engine_path = flag(args, "--engine-path").unwrap_or_else(|| "dust_engine".to_string());
+    let work_root = PathBuf::from(flag(args, "--work").unwrap_or_else(|| format!("{dir}/.ox-build")));
+    let tc = match Toolchain::discover() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 2;
+        }
+    };
+    let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd.flatten().map(|e| e.path()).filter(|p| p.extension().map_or(false, |e| e == "ox")).collect(),
+        Err(e) => {
+            eprintln!("error: cannot read {dir}: {e}");
+            return 2;
+        }
+    };
+    files.sort();
+    let mut sources: Vec<(String, String, Vec<&'static build::codegen::HookDef>)> = Vec::new();
+    let mut failed = 0;
+    for f in &files {
+        let label = f.display().to_string();
+        let name = f.file_stem().and_then(|s| s.to_str()).unwrap_or("script").replace(|c: char| !c.is_alphanumeric() && c != '_', "_");
+        let result = (|| {
+            let src = std::fs::canonicalize(f).map_err(|e| build::ScriptDiagnostics::single(&label, 0, 0, format!("cannot read script: {e}")))?;
+            let text = std::fs::read_to_string(&src).map_err(|e| build::ScriptDiagnostics::single(&label, 0, 0, format!("cannot read script: {e}")))?;
+            let hooks = build::codegen::find_hooks(&text, &label)?;
+            let work = work_root.join(&name);
+            std::fs::create_dir_all(&work).map_err(|e| build::ScriptDiagnostics::single(&label, 0, 0, format!("cannot create {}: {e}", work.display())))?;
+            let work = std::fs::canonicalize(&work).map_err(|e| build::ScriptDiagnostics::single(&label, 0, 0, e.to_string()))?;
+            let rs_path = work.join(format!("{name}.rs"));
+            let pub_rs = build::compile::transpile(&tc, &work, &src, &name, &rs_path, build::spec::Profile::Behavior, &hooks, &label)?;
+            let rs = std::fs::read_to_string(&pub_rs).map_err(|e| build::ScriptDiagnostics::single(&label, 0, 0, e.to_string()))?;
+            Ok::<_, build::ScriptDiagnostics>((rs, hooks))
+        })();
+        match result {
+            Ok((rs, hooks)) => {
+                println!("ok    {name} [hooks: {}]", hooks.iter().map(|h| h.name).collect::<Vec<_>>().join(", "));
+                sources.push((name, rs, hooks));
+            }
+            Err(d) => {
+                failed += 1;
+                println!("FAIL  {label}");
+                for line in d.to_strings() {
+                    println!("  {line}");
+                }
+            }
+        }
+    }
+    if failed > 0 {
+        println!("{} script(s), {failed} failed; nothing written", files.len());
+        return 1;
+    }
+    let entries: Vec<build::codegen::StaticEntry> =
+        sources.iter().map(|(n, rs, h)| build::codegen::StaticEntry { name: n, rs_source: rs, hooks: h }).collect();
+    let text = build::codegen::gen_static_file(&engine_path, &entries);
+    if let Some(p) = PathBuf::from(&out_file).parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    if let Err(e) = std::fs::write(&out_file, text) {
+        eprintln!("error: {out_file}: {e}");
+        return 1;
+    }
+    println!("wrote {out_file} ({} script(s))", files.len());
+    0
 }
 
 fn cmd_api(args: &[String]) -> i32 {

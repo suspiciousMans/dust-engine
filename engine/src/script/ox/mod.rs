@@ -17,10 +17,14 @@ pub use host::{OxScripts, ScriptSpawner};
 #[cfg(not(target_os = "emscripten"))]
 pub use smoke::SmokeDriver;
 #[cfg(not(target_os = "emscripten"))]
-pub use runtime::{LoadedScript, OxBehavior, OxRuntime, ScriptSlot};
+pub use runtime::{LoadedScript, OxBehavior, OxRuntime, ScriptSlot, StaticScript};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[rustfmt::skip]
+#[path = "static_demo_gen.rs"]
+mod static_demo_gen;
 
 /// Result of one (re)build, as surfaced to the editor console.
 #[derive(Clone, Debug)]
