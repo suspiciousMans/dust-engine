@@ -388,3 +388,13 @@ fn coach_gallery() {
     }
     assert!(a.problems.is_empty(), "{}", a.problems.join("\n"));
 }
+
+#[test]
+fn note_preview() {
+    let mut a = Audit::new("note_");
+    let mut c = rec();
+    let console = rec();
+    let v = crate::desk::View { time: 1.0, sweep: 0.5, pulse: 0.0, tension: 0.0, waiting: 0, home: 0, lost: 0, purr: 0.0, questions: 0, guide_note: true, console: &console };
+    crate::desk::draw(&mut c, &v, 0.0);
+    a.check("desk", &c);
+}
