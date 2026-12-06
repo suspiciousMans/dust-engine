@@ -60,6 +60,10 @@ jobs:
 
   build:
     runs-on: windows-latest
+    env:
+      # No audio device on the runner: opening one crashes with
+      # STATUS_ACCESS_VIOLATION rather than failing cleanly.
+      DUST_NO_AUDIO: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
