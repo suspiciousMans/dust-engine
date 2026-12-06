@@ -139,9 +139,19 @@ pub struct NativeBackend {
     sinks: HashMap<TrackId, NativeTrack>,
 }
 
+/// True when `DUST_NO_AUDIO` is set to anything but empty/`0`. CI sets it:
+/// opening the default output device on a headless Windows runner crashes the
+/// process with STATUS_ACCESS_VIOLATION instead of returning an error.
+fn audio_disabled(var: Option<&str>) -> bool {
+    var.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
 impl NativeBackend {
     /// Opens the default output device; `Err` if there is none.
     pub fn open() -> anyhow::Result<Self> {
+        if audio_disabled(std::env::var("DUST_NO_AUDIO").ok().as_deref()) {
+            anyhow::bail!("audio disabled by DUST_NO_AUDIO");
+        }
         let (stream, handle) = OutputStream::try_default()?;
         Ok(Self { _stream: stream, handle, sinks: HashMap::new() })
     }
@@ -303,6 +313,15 @@ mod tests {
         assert!(src.by_ref().count() > 0); // exhausting publishes the peak
         assert_eq!(f32::from_bits(c.peak.swap(0, Ordering::Relaxed)), 0.5);
         assert_eq!(c.peak.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn dust_no_audio_env_parsing() {
+        assert!(!audio_disabled(None));
+        assert!(!audio_disabled(Some("")));
+        assert!(!audio_disabled(Some("0")));
+        assert!(audio_disabled(Some("1")));
+        assert!(audio_disabled(Some("true")));
     }
 
     /// Uses a real device when there is one and must not panic when there is
