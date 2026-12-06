@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use dust_engine::dialogue::Flags;
-use dust_engine::glam::Vec2;
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::defs::*;
@@ -249,6 +249,9 @@ pub struct Town {
     pub found: Vec<String>,
     pub kills: u32,
     pub dread: f32,
+    /// 0 gentle, 1 standard, 2 hard (from settings).
+    #[serde(default)]
+    pub pace: u8,
     #[serde(skip)]
     pub light: LightField,
     #[serde(skip)]
@@ -276,7 +279,7 @@ impl Default for Town {
 }
 
 mod v2s {
-    use dust_engine::glam::Vec2;
+    use glam::Vec2;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(v: &Vec2, s: S) -> Result<S::Ok, S::Error> {
         (v.x, v.y).serialize(s)
@@ -353,6 +356,7 @@ impl Town {
             found: Vec::new(),
             kills: 0,
             dread: 0.0,
+            pace: 1,
             light: LightField::default(),
             events: Vec::new(),
             triggers: VecDeque::new(),
@@ -848,7 +852,7 @@ impl Town {
         self.phase = Phase::Dim;
         self.phase_t = 0.0;
         self.events.push(Event::DimBegan);
-        let n = hush_count(self.night, self.pressure, self.offered > 0.0);
+        let n = ((hush_count(self.night, self.pressure, self.offered > 0.0) as f32) * [0.75, 1.0, 1.3][(self.pace as usize).min(2)]).round().max(1.0) as u32;
         let len = dim_len(self.night);
         let active: Vec<usize> = (0..self.map.fissures.len()).filter(|&i| self.night >= [1, 2, 3, 4, 6, 8][i]).collect();
         let mut plan = Vec::new();
@@ -1331,7 +1335,7 @@ impl Town {
         let mut heap = std::collections::BinaryHeap::new();
         for b in &self.buildings {
             let d = def(b.kind);
-            let start: u16 = if b.kind.is_lantern() || b.kind == Kind::Hearth { 0 } else { 30 };
+            let start: u16 = if (b.kind.is_lantern() && b.lit) || b.kind == Kind::Hearth { 0 } else { 14 };
             for z in b.tz..b.tz + d.h {
                 for x in b.tx..b.tx + d.w {
                     let i = idx(x as usize, z as usize);
@@ -1371,6 +1375,12 @@ impl Town {
         self.flow_dirty = false;
     }
 
+    #[cfg(test)]
+    pub fn flow_field(&mut self) -> Vec<u16> {
+        self.compute_flow();
+        self.flow.clone()
+    }
+
     fn hushes_step(&mut self, dt: f32) {
         if self.hushes.is_empty() {
             return;
@@ -1397,7 +1407,7 @@ impl Town {
                 if let Some(b) = self.buildings.iter().find(|b| {
                     let d = def(b.kind);
                     let (cx, cz) = (h.pos.x.clamp(b.tx as f32, (b.tx + d.w) as f32), h.pos.y.clamp(b.tz as f32, (b.tz + d.h) as f32));
-                    Vec2::new(cx, cz).distance(h.pos) < 1.35
+                    Vec2::new(cx, cz).distance(h.pos) < 1.7
                 }) {
                     h.attacking = Some(b.id);
                     attacks.push((b.id, h.kind.dmg() * dt, l, hi));
@@ -1440,6 +1450,11 @@ impl Town {
                         b.hp = 0.0;
                         b.lit = false;
                         snuffed.push(b.id);
+                    }
+                } else {
+                    b.hp -= d * 0.6;
+                    if b.hp <= -20.0 {
+                        collapsed.push(b.id);
                     }
                 }
             } else {

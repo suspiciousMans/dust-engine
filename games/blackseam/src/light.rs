@@ -1,7 +1,7 @@
 //! The light field: how bright every half-tile is, summed from every flame.
 //! Everything in the game that cares about "lit" asks this.
 
-use dust_engine::glam::Vec2;
+use glam::Vec2;
 
 use crate::map::{H, W};
 

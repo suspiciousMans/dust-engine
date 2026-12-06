@@ -235,6 +235,27 @@ impl Map {
                 }
             }
         }
+        // Every fissure must have a way down to the Hearth, or its Hush stand there forever.
+        let hearth_c = (hearth.0 + 1, hearth.1 + 1);
+        for &(fx, fz) in &fissures {
+            if !reaches(&ground, (fx, fz), hearth_c) {
+                let (mut x, mut z) = (fx as i32, fz as i32);
+                while (x, z) != (hearth_c.0 as i32, hearth_c.1 as i32) {
+                    if (x - hearth_c.0 as i32).abs() >= (z - hearth_c.1 as i32).abs() {
+                        x += (hearth_c.0 as i32 - x).signum();
+                    } else {
+                        z += (hearth_c.1 as i32 - z).signum();
+                    }
+                    let i = idx(x as usize, z as usize);
+                    if matches!(ground[i], Ground::Rock | Ground::Water | Ground::Boulders) {
+                        ground[i] = Ground::Soil;
+                    }
+                    if reaches(&ground, (fx, fz), hearth_c) {
+                        break;
+                    }
+                }
+            }
+        }
         // Landmarks; each stands in a cleared pad so it is never buried.
         let landmarks = vec![
             Landmark { kind: LandmarkKind::CompanyOffice, tx: 21, tz: 38 },
@@ -479,4 +500,29 @@ mod dump {
             println!("{s}");
         }
     }
+}
+
+
+/// Flood fill over passable ground.
+fn reaches(ground: &[Ground], from: (usize, usize), to: (usize, usize)) -> bool {
+    let mut seen = vec![false; W * H];
+    let mut stack = vec![from];
+    seen[idx(from.0, from.1)] = true;
+    while let Some((x, z)) = stack.pop() {
+        if (x, z) == to {
+            return true;
+        }
+        for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            let (nx, nz) = (x as i32 + dx, z as i32 + dz);
+            if nx < 0 || nz < 0 || nx >= W as i32 || nz >= H as i32 {
+                continue;
+            }
+            let i = idx(nx as usize, nz as usize);
+            if !seen[i] && (ground[i].passable() || ground[i] == Ground::Fissure) {
+                seen[i] = true;
+                stack.push((nx as usize, nz as usize));
+            }
+        }
+    }
+    false
 }

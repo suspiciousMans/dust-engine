@@ -1,0 +1,267 @@
+// BLACKSEAM story. Edit freely: the game reads this file next to the executable if present.
+// scenes: id, when (trigger: duskN, dawnN, tutorial_done, final), requires [(flag, min)], lines [(speaker, text)],
+//         choices [(text, set [(flag, +n)], reply [(speaker, text)])].
+// endings: first one whose requires hold is played. Flags come from choices plus derived ones:
+//         p_low, p_high, tags_all, tags_most, beacon, radio, lift, wall, chapel, offered.
+(
+title: "BLACKSEAM",
+tagline: "Every lantern pushes back the unknown.",
+intro: [
+"Blackseam sat on a seam of lumen: solid daylight, cut out of the dark, bottled, and sold to the cities by the Company.",
+"Fourteen months ago the night shift went down the Throat and did not come up. Then the Dim came up after them.",
+"Light is all that holds it back. Where a flame burns, the ground is yours. Past the flame there is only what the dark remembers.",
+"You woke in the Hearth Hall with five others and one stove that has never gone out. You are the Warden now. It is all anyone knows about you.",
+"Dusk is coming.",
+],
+guide: [
+"Look around: arrow keys, the stick, or the mouse. Nothing past the light is known yet. Lit ground is the only ground you own.",
+"Build a Tallow Lamp near the Hearth. Light lets you build, and lets people work. Pick it from the bar and press ENTER on lit ground.",
+"Now a Woodcutter's Camp next to the pines. Timber builds everything. Crews only work where it is lit.",
+"Build a Cabin. People need beds, food and hope before newcomers will walk in at dawn.",
+"Last, a Lamplighters' Hall. Its crews refill and relight your lamps, and lamps fail in the Dim. Build it and hold the night.",
+],
+nights: [
+(title: "Six Lamps", line: "The Dim comes when dusk ends. Keep the Hearth lit.", goals: [("Build 2 Tallow Lamps", "build:Lamp:2"), ("Build a Cabin", "build:Cabin:1"), ("Build a Lamplighters' Hall", "build:Lamplighter:1")]),
+(title: "Hands", line: "Stone, iron, and mouths to feed.", goals: [("Build a Quarry", "build:Quarry:1"), ("Build an Ore Mine on the vein", "build:IronMine:1"), ("Reach 9 souls", "pop:9")]),
+(title: "Bottled Daylight", line: "Lumen burns brighter, and the dark notices.", goals: [("Build a Smelter", "build:Smelter:1"), ("Build 2 Lumen Lanterns", "build:Lantern:2"), ("Light 260 tiles", "lit:260")]),
+(title: "The Slack Pint", line: "A town that sings is a town that stays.", goals: [("Build the Slack Pint", "build:Tavern:1"), ("Build a Names Wall", "build:NamesWall:1"), ("Reach 14 souls", "pop:14")]),
+(title: "Brass", line: "Every Hush that falls leaves a name behind.", goals: [("Build a Chapel", "build:Chapel:1"), ("Build a Lumen Shaft", "build:LumenShaft:1"), ("Find 2 brass tags", "tags:2")]),
+(title: "Iron Weather", line: "The Foundry, the bell, and a growing town.", goals: [("Build a Foundry", "build:Foundry:1"), ("Build a Bell Tower", "build:BellTower:1"), ("Reach 20 souls", "pop:20")]),
+(title: "The Ledger", line: "Someone is listening on the wire.", goals: [("Raise the Radio Mast", "build:RadioMast:1"), ("Hold 30 lumen", "res:Lumen:30"), ("Find 5 brass tags", "tags:5")]),
+(title: "White Tower", line: "A beacon can be seen from very far away. By everyone.", goals: [("Raise a Beacon", "build:Beacon:1"), ("Hope at 60", "hope:60"), ("Light 600 tiles", "lit:600")]),
+(title: "The Cage", line: "The old lift goes down to the Throat.", goals: [("Build a Searchlight", "build:Searchlight:1"), ("Rebuild the Cage Lift", "build:CageLift:1"), ("Find 8 brass tags", "tags:8")]),
+(title: "Roll Call", line: "A hundred and forty-one names. Say them.", goals: [("Reach 30 souls", "pop:30"), ("Keep 8 Lumen Lanterns", "build:Lantern:8"), ("Find 12 brass tags", "tags:12")]),
+(title: "The Last Shift", line: "Lights in the tunnel. Someone is coming.", goals: [("Light 900 tiles", "lit:900"), ("Find 18 brass tags", "tags:18"), ("Hope at 65", "hope:65")]),
+(title: "The Long Night", line: "Whatever you chose, the night is long.", goals: [("Reach 34 souls", "pop:34"), ("Hope at 70", "hope:70"), ("Find all 24 brass tags", "tags:24")]),
+],
+tags: [
+(no: "No. 003", name: "Hallam Pellow", note: "Pit-prop man. Nan's husband. Whistled."),
+(no: "No. 014", name: "Agnes Cray", note: "Cook at the canteen. Never once short of bread."),
+(no: "No. 021", name: "Dov Ashby", note: "Shot-firer. Careful, they said."),
+(no: "No. 027", name: "Mina Thorne", note: "Lamp-room girl. Trimmed every wick by hand."),
+(no: "No. 031", name: "Wick Larder", note: "Cart-boy, age fifteen. Lied about it."),
+(no: "No. 036", name: "Olwen Bree", note: "Schoolteacher. Chalked the roll."),
+(no: "No. 040", name: "Jory Hask", note: "Cage-man. Ran the lift for nine years."),
+(no: "No. 044", name: "Pim Tallow", note: "Chandler. Yes, really."),
+(no: "No. 052", name: "Sef Orrin", note: "Surveyor. Drew the maps nobody read."),
+(no: "No. 057", name: "Ruth Dace", note: "Midwife. Walked down in her nightgown."),
+(no: "No. 063", name: "Calum Reeve", note: "Union man. Argued with the Company in writing."),
+(no: "No. 068", name: "Edda Voss", note: "Ore-sorter. Sang under her breath."),
+(no: "No. 071", name: "Brennan Moy", note: "Foreman, second shift. Odell's friend."),
+(no: "No. 075", name: "Hettie Lund", note: "Washerwoman. Knew everything about everyone."),
+(no: "No. 080", name: "Cass Wray", note: "Rope-splicer. Three fingers on the left."),
+(no: "No. 086", name: "Anselm Pike", note: "Priest of a church with no roof."),
+(no: "No. 090", name: "Ivo Garrity", note: "Drunk, mostly. Good with a pick."),
+(no: "No. 093", name: "Mara Quill", note: "Post-mistress. Read the telegrams. Told no one."),
+(no: "No. 097", name: "Tam Hollis", note: "Boy, age eleven. Followed his father down."),
+(no: "No. 101", name: "Nell Orrin", note: "Sef's sister. Kept bees on the slag heap."),
+(no: "No. 108", name: "Bert Mabry", note: "Ines's brother. Counted out the shift."),
+(no: "No. 112", name: "Tobin Pellow", note: "Nine years old. His boots are still by the blue door."),
+(no: "No. 120", name: "Sorrel Finch", note: "Company clerk. The only one who knew why."),
+(no: "No. 000", name: "The Warden", note: "Shift-boss, last night shift. Rang the bell. Came back up."),
+],
+finds: [
+("ore", "An iron vein, rust-red under the lamplight. Good for a mine."),
+("lumen", "A lumen seam: the dark rock glitters like frost. It hums if you hold still."),
+("fissure", "A crack in the world, breathing out cold. The Hush come up through places like this."),
+("forest", "Pine wood, black and close. Woodcutters could fell it."),
+("boulders", "A field of fallen boulders. A Quarry could break them."),
+("throat", "The Throat. The main shaft, a mile deep, and the thing that is looking back."),
+],
+lost: [
+"The last lamp in the Hearth goes out, and the Dim walks in without hurry.",
+"Somewhere a bell rings, once, and nobody answers it.",
+"Every lantern you lit is still burning in the dark, a little further away each time.",
+],
+credits: ["A GAME MADE IN THE DUST ENGINE", "THANK YOU FOR KEEPING THE LIGHT"],
+story: (
+scenes: [
+(id: "dusk1", when: "dusk1", lines: [
+("Odell", "Easy now, Warden. You've been out since the bell. Don't try to stand."),
+("Odell", "Odell. Foreman, once. This is Nan, and Ines, and Corvin on the set. The little one is Dray; she doesn't talk."),
+("Nan", "There's six of us and a stove. That's the town."),
+("Odell", "Dusk's short. When it ends the Dim comes up out of the ground. Shapes. Don't look them in the face."),
+("Odell", "They won't cross a light. Not yet, anyway. So we make light. Here, I'll show you how."),
+]),
+(id: "tutorial_done", when: "tutorial_done", lines: [
+("Odell", "That's the whole trick of it. Light, hands, a roof. The rest is nerve."),
+("Nan", "You keep hold of that, Warden. I don't care what you were before."),
+]),
+(id: "dawn1", when: "dawn1", lines: [
+("Nan", "They came right up to the edge of the lamp. Stood there. Wearing us."),
+("Odell", "Wearing what's left of us. Hush, we call them. For the quiet."),
+("Warden", "..."),
+("Odell", "You'll talk when you've something to say. Get some sleep."),
+]),
+(id: "dusk2", when: "dusk2", lines: [
+("Ines", "I've been through the Company office. They kept a ledger on every soul in the valley. A hundred and forty-one names."),
+("Ines", "Six of us accounted for. I'd like very much to find out where the rest are, Warden."),
+("Odell", "We'll need stone and iron before we go looking. More hands, too."),
+]),
+(id: "dawn2", when: "dawn2", lines: [
+("Dray", "Lights."),
+("Nan", "She spoke! Did you hear? She said lights."),
+("Odell", "First word in fourteen months. Well. We'd better give her some."),
+]),
+(id: "dusk3", when: "dusk3", lines: [
+("Corvin", "Static on every band, Warden. But there's a pattern under it. Pulsing, slow, like breathing."),
+("Odell", "Lumen. It's in the rock round the Throat. Burns white, three times the reach of tallow."),
+("Ines", "And every flask we burn, the Dim leans in a little harder. I've been writing it down."),
+("Odell", "Use it where it counts."),
+]),
+(id: "dawn3", when: "dawn3", lines: [
+("Ines", "I found the Company's warning notices, in the safe. Three of them, dated before the night shift."),
+("Ines", "They knew the seam was waking. They sent the men down anyway."),
+("Ines", "I can read it out in the Hall. Or keep it between you and me. Your call."),
+], choices: [
+(text: "Read it to everyone.", set: [("ledger_public", 1), ("trust", 1)], reply: [("Ines", "Good. A town ought to know what it was sold for."), ("Odell", "Aye. Aye, I expect it should.")]),
+(text: "Keep it between us for now.", set: [("ledger_secret", 1)], reply: [("Ines", "Then it stays in the safe. But I won't forget it.")]),
+]),
+(id: "dusk4", when: "dusk4", lines: [
+("Nan", "We should have a place to sit. A town that only works is only a camp."),
+("Odell", "A roof, a fire, a keg. I know a man with a still. Knew."),
+("Nan", "Warden, build us a tavern. I'll sing."),
+]),
+(id: "dawn4", when: "dawn4", lines: [
+("Nan", "The one that got close last night. It had a brass check tag on a string, Warden."),
+("Nan", "I know that tag. That's Hallam's. That was my Hallam."),
+("Odell", "Nan..."),
+], choices: [
+(text: "Tell her it was quick.", set: [("nan_soft", 1)], reply: [("Nan", "You're kind. You're a liar, but you're kind.")]),
+(text: "Tell her the truth: they are still in there somewhere.", set: [("trust", 1), ("nan_truth", 1)], reply: [("Nan", "Somewhere. Yes. Then we'll bring the tags home, one by one. The wall, Warden. We carve them on the wall.")]),
+]),
+(id: "dusk5", when: "dusk5", lines: [
+("Ines", "Look at the gauge, Warden. I made one. It tracks how hard the Dim presses on us."),
+("Ines", "It climbs with every drop of lumen we burn. And it falls when we give lumen back to the Throat."),
+("Odell", "Give it back. Like a toll. Stand at the Throat and offer it."),
+("Ines", "The seam is not a mine. It is something's body, and we've been burning it for light."),
+]),
+(id: "dawn5", when: "dawn5", lines: [
+("Corvin", "I got a voice on the set this morning. A real one. A man. He said 'Relief Station Harrow, state your count.'"),
+("Corvin", "Then the wire went dead. I'll need a proper mast."),
+("Odell", "Harrow Junction. Company. They'll want their seam back."),
+]),
+(id: "dusk6", when: "dusk6", lines: [
+("Odell", "Iron weather coming. The Foundry will let us raise beacons."),
+("Dray", "Bell."),
+("Odell", "A bell, too. Its toll slows them. I used to ring the old one at the shaft-head, myself."),
+]),
+(id: "dawn6", when: "dawn6", lines: [
+("Ines", "Odell. The night-shift order from the safe is signed. It's your hand."),
+("Odell", "...Aye. I signed what the Company put in front of me. I thought it was a routine seam inspection."),
+("Odell", "Brennan went down first. My Brennan."),
+]),
+(id: "dusk7", when: "dusk7", lines: [
+("Corvin", "Mast's up. I've got Harrow."),
+("Harrow", "Relief Station Harrow, receiving. Identify yourselves."),
+("Corvin", "Blackseam. Thirty souls. We are alive."),
+("Harrow", "Understood. Stay where you are. Keep the lumen stockpile intact. Do not use the Throat. Repeat: do not use the Throat."),
+]),
+(id: "dawn7", when: "dawn7", lines: [
+("Ines", "Odell signed the order. I want to hear him say why."),
+("Odell", "Because I believed a man in a clean collar. Because the pay was triple. Because I wanted to be rid of the cold."),
+("Odell", "I'll carry that. I'm asking you to let me carry it with a lamp in my hand."),
+], choices: [
+(text: "We all carry something. Light the lamp.", set: [("trust", 1), ("odell_forgiven", 1)], reply: [("Odell", "I'll keep it lit longer than any of you. You have my word.")]),
+(text: "You will answer for it when this is over.", set: [("odell_judged", 1)], reply: [("Odell", "That is fair. That is more than fair.")]),
+]),
+(id: "dusk8", when: "dusk8", lines: [
+("THE DIM", "WARDEN."),
+("Nan", "Did you hear that? Tell me you heard that."),
+("THE DIM", "YOU STILL HAVE MY LIGHT. YOU STILL HAVE MY LIGHT."),
+("Odell", "It knows your name. How does it know your name?"),
+]),
+(id: "dawn8", when: "dawn8", lines: [
+("Harrow", "Blackseam, this is Harrow. We have a bearing on your light. Do NOT go dark. We are sending a relief column."),
+("Ines", "They're coming for the seam."),
+("Corvin", "They're coming for us, Ines. It's the same thing."),
+]),
+(id: "dusk9", when: "dusk9", lines: [
+("Odell", "The cage lift is whole again. It goes all the way down."),
+("Nan", "The tags. The men who went down, the ones we haven't found."),
+("Odell", "Somebody will have to ride it."),
+]),
+(id: "dawn9", when: "dawn9", lines: [
+("Nan", "I saw you in the lamplight, Warden. You didn't have a shadow."),
+("Odell", "...You rang the bell, that night. You were the shift boss. The last one down and the first one up."),
+("Odell", "We didn't know how to tell you. Or whether we should."),
+("Ines", "There is a brass tag on the wall with your name on it. We found it in the first week and did not carve it."),
+], choices: [
+(text: "Then carve it. I am still one of you.", set: [("trust", 1), ("warden_owned", 1)], reply: [("Nan", "Aye. Carved and kept. You are a warden and a Warden."), ("Odell", "Welcome home.")]),
+(text: "Leave it. I will carve it myself, at the end.", set: [("warden_closed", 1)], reply: [("Odell", "As you like. It will wait.")]),
+]),
+(id: "dusk10", when: "dusk10", lines: [
+("Ines", "Roll call. A hundred and forty-one names. I'll read them, you answer for the ones who came back."),
+("Nan", "And the ones that haven't, we leave a candle."),
+("Corvin", "The column's two nights out."),
+]),
+(id: "dawn10", when: "dawn10", lines: [
+("Dray", "They are not angry. They are lost. All of them. They are following the lamps because they think it is home."),
+("Odell", "Out of the mouths..."),
+]),
+(id: "dusk11", when: "dusk11", lines: [
+("Corvin", "Lights in the Harrow tunnel. A column, trucks, rifles. Two hundred men."),
+("Harrow", "Blackseam, hold your light. We will be at the Throat by dawn."),
+("Ines", "They will take the seam, take the lamps, and leave us the Dim."),
+("Odell", "One more night, then we choose."),
+]),
+(id: "dawn11", when: "dawn11", lines: [
+("Odell", "Tonight is the last. By dawn the Company will be here, and the Throat will have its answer."),
+("Nan", "Choose well, Warden. We will stand behind whatever you choose."),
+]),
+(id: "dusk12", when: "dusk12", lines: [
+("Odell", "It's the long night, Warden. Hold the lamps."),
+("THE DIM", "ONE MORE NIGHT, WARDEN. THEN YOU COME DOWN."),
+]),
+(id: "final", when: "final", lines: [
+("Ines", "Dawn. The Company's trucks are at the bridge, and the Throat is breathing behind you."),
+("Nan", "It's your choice, Warden. Whatever you do, we'll stand with you."),
+("Odell", "There are only a few ways this ends. Think what each one costs."),
+], choices: [
+(text: "Seal the Throat with stone, and the town with it.", set: [("c_seal", 1)], reply: [("Odell", "Then we seal it. Lamps up.")]),
+(text: "Light the Beacon and burn the Dim back.", set: [("c_beacon", 1)], reply: [("Corvin", "Beacon's ready.")]),
+(text: "Call the Company in. Let them have the seam.", set: [("c_relief", 1)], reply: [("Ines", "Then I'll write the terms myself.")]),
+(text: "Go down the cage, with the tags, and give the light back.", set: [("c_descend", 1)], reply: [("Nan", "Then carry them well. Carry all of us.")]),
+(text: "Do nothing. Hold the lamps and wait.", set: [("c_stay", 1)], reply: [("Odell", "We hold, then.")]),
+]),
+],
+endings: [
+(id: "dawn_true", title: "The Long Dawn", requires: [("c_descend", 1), ("tags_all", 1), ("p_low", 1), ("wall", 1), ("lift", 1)], lines: [
+"You ride the cage down with twenty-four brass tags in your hands. Every Hush you passed on the way stands aside.",
+"At the bottom there is a seam the size of a sleeping thing, glowing faintly. You lay the tags on its breast, one by one, and say each name.",
+"The light that comes up out of the Throat is not the Dim. It is the dawn, a year late.",
+"Above you, in Blackseam, the lamps go quietly out, one by one, and nobody needs them. The sun is up.",
+]),
+(id: "descent", title: "Down the Cage", requires: [("c_descend", 1), ("lift", 1)], lines: [
+"You ride the cage down. The Dim parts for you the way water parts for a stone.",
+"At the bottom you set down what tags you carry, and you do not have all of them, and the Throat knows.",
+"The Dim sinks back, but not out. Blackseam lives, and every night a little of it walks down to join you.",
+]),
+(id: "white_tower", title: "The White Tower", requires: [("c_beacon", 1), ("beacon", 1)], lines: [
+"The Beacon burns white for forty nights. You can see it from Harrow, and from the sea.",
+"The Dim shrinks to a ring around the Throat, a black coin on a bright table. Blackseam is safe, and famous, and very bright.",
+"On the forty-first night the lumen runs out, and nobody left alive has a plan.",
+]),
+(id: "relief", title: "The Company Returns", requires: [("c_relief", 1), ("radio", 1)], lines: [
+"The trucks cross the bridge at noon. The Company signs the town over to itself in an afternoon.",
+"They take the seam, the lamps, and your ledger. They leave you a pension and a stone with your name on it.",
+"The Dim does not come to Harrow. The Company has plenty of lumen to burn. For now.",
+]),
+(id: "sealed", title: "The Sealed Seam", requires: [("c_seal", 1), ("offered", 1)], lines: [
+"You give back what you can, and then you bring the stone down.",
+"The Throat closes with a sound like a long breath let out. The Dim does not come again, and Blackseam learns what quiet is.",
+"The town is smaller every year. Nobody leaves, nobody comes. Somebody always keeps a lamp lit.",
+]),
+(id: "vigil", title: "The Vigil", requires: [("c_stay", 1), ("chapel", 1)], lines: [
+"You hold the lamps and wait. The Dim does not come in, and does not leave.",
+"The Chapel's candles are lit every night for the missing. Some mornings, there are more candles than the night before.",
+"Nobody calls it a victory. Nobody calls it anything. It is simply the next night, and the one after.",
+]),
+(id: "burn_down", title: "The Lanterns Burn Down", requires: [], lines: [
+"You make your choice and it is not enough.",
+"The oil runs low. The Company's trucks turn back at the bridge, and the Dim comes up the main street at its own pace.",
+"By the time the sun comes up the lamps are out, and the town is exactly as quiet as the rest of the valley.",
+]),
+],
+),
+)
