@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use dust_engine::pixel::PixelCanvas;
 
+use dust_engine::save::{SaveSlots, SlotError};
+
 use crate::audio::Sfx;
 use crate::input::{Input, Key};
 use crate::kit::{self, Rect};
@@ -36,7 +38,10 @@ pub struct Game {
     pub phase: Phase,
     pub story: Story,
     pub save: Save,
-    save_path: Option<PathBuf>,
+    /// The three save slots (engine `SaveSlots`) beside the legacy save file.
+    slots: Option<SaveSlots>,
+    /// The slot in play, 1..=SLOT_COUNT.
+    pub slot: u32,
     seed: u64,
     pub quit: bool,
     pub time: f32,
@@ -50,24 +55,50 @@ pub struct Game {
     pub story_root: Option<PathBuf>,
 }
 
+/// How many save slots the title offers.
+pub const SLOT_COUNT: u32 = 3;
+
 /// What the renderer should do to the CRT this frame.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Fx {
     pub tension: f32,
     pub glitch: f32,
+    /// 0..1 swell of the CRT glow: the beacon pulse blooms the whole screen.
+    pub bloom: f32,
 }
 
 impl Game {
     pub fn new(story: Story, save_path: Option<PathBuf>, seed: u64) -> Self {
-        let save = save_path
-            .as_deref()
-            .and_then(Save::read)
+        let slots = save_path.as_deref().map(|p| {
+            let dir = p.parent().map(|d| d.join("slots")).unwrap_or_else(|| PathBuf::from("slots"));
+            SaveSlots::new(dir, 1)
+        });
+        // An older single-file save becomes slot 1.
+        if let (Some(s), Some(p)) = (&slots, save_path.as_deref()) {
+            if !s.exists(1) {
+                if let Some(old) = Save::read(p) {
+                    if s.save(1, &Self::label(&old), &old).is_ok() {
+                        let _ = std::fs::rename(p, p.with_extension("ron.old"));
+                    }
+                }
+            }
+        }
+        // Open the most recently written slot.
+        let slot = slots
+            .as_ref()
+            .and_then(|s| s.list().into_iter().max_by_key(|i| i.saved_at_unix))
+            .map(|i| i.slot.clamp(1, SLOT_COUNT))
+            .unwrap_or(1);
+        let save = slots
+            .as_ref()
+            .and_then(|s| Self::read_slot(s, slot))
             .unwrap_or_default();
         Self {
+            slots,
+            slot,
             phase: Phase::Title { sel: 0 },
             story,
             save,
-            save_path,
             seed,
             quit: false,
             time: 0.0,
@@ -77,6 +108,47 @@ impl Game {
             tune_demo: false,
             story_root: None,
         }
+    }
+
+    fn label(s: &Save) -> String {
+        format!("NIGHT {:02}  CR {}", s.night + 1, s.credits)
+    }
+
+    fn read_slot(slots: &SaveSlots, slot: u32) -> Option<Save> {
+        match slots.load::<Save, _>(slot, |_, v| Ok(v)) {
+            Ok(e) => Some(e.data),
+            Err(SlotError::Empty(_)) => None,
+            Err(e) => {
+                log::error!("save slot {slot} unreadable ({e}); ignoring it");
+                None
+            }
+        }
+    }
+
+    /// The saved game in `slot`, if any (tests, title screen).
+    pub fn slot_save(&self, slot: u32) -> Option<Save> {
+        self.slots.as_ref().and_then(|s| Self::read_slot(s, slot))
+    }
+
+    /// Writes `save` to the slot in play.
+    fn persist(&self, save: &Save) {
+        if let Some(s) = &self.slots {
+            if let Err(e) = s.save(self.slot, &Self::label(save), save) {
+                log::error!("could not write save slot {}: {e}", self.slot);
+            }
+        }
+    }
+
+    /// Moves to the next slot, carrying what belongs to every playthrough.
+    fn next_slot(&mut self) {
+        self.slot = self.slot % SLOT_COUNT + 1;
+        let endings = std::mem::take(&mut self.save.endings_seen);
+        let slow = self.save.slow;
+        self.save = self
+            .slot_save(self.slot)
+            .unwrap_or_default();
+        self.save.endings_seen.extend(endings);
+        self.save.slow = slow;
     }
 
     fn has_continue(&self) -> bool {
@@ -115,11 +187,13 @@ impl Game {
             Phase::Shift(s) => Fx {
                 tension: s.tension,
                 glitch: (s.glitch / 0.6).min(1.0),
+                bloom: s.pulse_flash.clamp(0.0, 1.0),
             },
             Phase::Title { .. } | Phase::Boot(_) | Phase::Help => Fx::default(),
             _ => Fx {
                 tension: 0.15,
                 glitch: 0.0,
+                bloom: 0.0,
             },
         }
     }
@@ -142,6 +216,7 @@ impl Game {
                     title::items(
                         self.save.night > 0 && self.save.night < story.night_count(),
                         self.save.slow,
+                        self.slot,
                     );
                 let n = items.len();
                 if input.pressed(Key::Down) {
@@ -165,7 +240,7 @@ impl Game {
                         .is_some_and(|m| (0..n).any(|i| title::row_rect(i).contains(m)));
                 if input.pressed(Key::Enter) || input.pressed(Key::Space) || click_row {
                     sfx.push(Sfx::Confirm);
-                    match items[*sel] {
+                    match items[*sel].as_str() {
                         "CONTINUE" => next = Some(Phase::Boot(2.6)),
                         "NEW SHIFT" => {
                             self.save = Save {
@@ -178,11 +253,11 @@ impl Game {
                         "CONTROLS" => next = Some(Phase::Help),
                         "PACE: NORMAL" | "PACE: SLOW" => {
                             self.save.slow = !self.save.slow;
-                            if let Some(p) = &self.save_path {
-                                if let Err(e) = self.save.write(p) {
-                                    log::error!("could not write save {}: {e}", p.display());
-                                }
-                            }
+                            let s = self.save.clone();
+                            self.persist(&s);
+                        }
+                        s if s.starts_with("SLOT") => {
+                            self.next_slot();
                         }
                         _ => self.quit = true,
                     }
@@ -265,22 +340,14 @@ impl Game {
                 let (s, done) = report.update(dt, input, story);
                 sfx.extend(s);
                 if let Some(save) = done {
-                    if let Some(p) = &self.save_path {
-                        if let Err(e) = save.write(p) {
-                            log::error!("could not write save {}: {e}", p.display());
-                        }
-                    }
+                    self.persist(&save);
                     if save.night >= story.night_count() {
                         let mut save = save;
                         save.finalize(story);
                         let ending = story.ending_index(&save.flags);
                         if let Some(e) = ending.and_then(|i| story.endings.get(i)) {
                             save.endings_seen.insert(e.id.clone());
-                            if let Some(p) = &self.save_path {
-                                if let Err(e) = save.write(p) {
-                                    log::error!("could not write save {}: {e}", p.display());
-                                }
-                            }
+                            self.persist(&save);
                         }
                         self.save = save.clone();
                         next = Some(Phase::End {
@@ -338,11 +405,14 @@ impl Game {
         let story = &self.story;
         match &mut self.phase {
             Phase::Title { sel } => {
-                let status = title_status(story, &self.save, has_continue);
+                let status = title_status(story, &self.save, has_continue, self.slot);
                 title::draw(
                     c,
                     story,
-                    &title::items(has_continue, self.save.slow),
+                    &title::items(has_continue, self.save.slow, self.slot)
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>(),
                     *sel,
                     self.time,
                     &status,
@@ -407,11 +477,14 @@ fn boot_screen(c: &mut PixelCanvas, lines: &[String], t: f32) {
 }
 
 /// Lines under the title: the shift in progress and the endings found so far.
-fn title_status(story: &Story, save: &Save, has_continue: bool) -> Vec<String> {
+fn title_status(story: &Story, save: &Save, has_continue: bool, slot: u32) -> Vec<String> {
     let mut v = Vec::new();
+    if !has_continue {
+        v.push(format!("SLOT {slot}  EMPTY"));
+    }
     if has_continue {
         let n = save.night.min(story.night_count() - 1);
-        let mut l = format!("NIGHT {:02} OF {:02}", n + 1, story.night_count());
+        let mut l = format!("SLOT {slot}  NIGHT {:02} OF {:02}", n + 1, story.night_count());
         let key = crate::epilogue::notes_found(story, save);
         if key > 0 {
             l.push_str(&format!("   KEY {key}/7"));
@@ -521,22 +594,48 @@ mod tests {
     fn the_pace_item_toggles_slow_mode_and_it_is_remembered() {
         let (mut g, _) = game("pace");
         assert!(!g.save.slow);
-        for _ in 0..2 {
+        for _ in 0..3 {
             step(&mut g, &[Key::Down]);
         }
         step(&mut g, &[Key::Enter]); // PACE: NORMAL -> SLOW
         assert!(g.save.slow);
         assert!(matches!(g.phase, Phase::Title { .. }));
-        step(&mut g, &[Key::Up]);
-        step(&mut g, &[Key::Up]);
+        for _ in 0..3 {
+            step(&mut g, &[Key::Up]);
+        }
         step(&mut g, &[Key::Enter]); // NEW SHIFT keeps slow mode
         assert!(g.save.slow);
     }
 
     #[test]
+    fn save_slots_keep_separate_shifts() {
+        let (mut g, path) = game("slots");
+        assert_eq!(g.slot, 1);
+        g.save.night = 2;
+        g.save.credits = 90;
+        let s = g.save.clone();
+        g.persist(&s);
+        // CONTINUE, NEW SHIFT, then the slot item: moves to slot 2, which starts empty.
+        step(&mut g, &[Key::Down]);
+        step(&mut g, &[Key::Down]);
+        step(&mut g, &[Key::Enter]);
+        assert_eq!(g.slot, 2);
+        assert_eq!(g.save.night, 0);
+        // Slot 1 is still on disk, and a new game opens on the newest slot.
+        assert_eq!(g.slot_save(1).map(|s| s.credits), Some(90));
+        let mut g2 = Game::new(Story::builtin(), Some(path), 9);
+        assert_eq!((g2.slot, g2.save.night), (1, 2));
+        g2.next_slot();
+        g2.next_slot();
+        g2.next_slot();
+        assert_eq!(g2.slot, 1);
+        assert_eq!(g2.save.credits, 90);
+    }
+
+    #[test]
     fn quit_item_quits() {
         let (mut g, _) = game("quit");
-        for _ in 0..3 {
+        for _ in 0..4 {
             step(&mut g, &[Key::Down]);
         }
         step(&mut g, &[Key::Enter]);
@@ -546,6 +645,7 @@ mod tests {
     #[test]
     fn controls_screen_opens_and_returns_to_the_title() {
         let (mut g, _) = game("help");
+        step(&mut g, &[Key::Down]);
         step(&mut g, &[Key::Down]);
         step(&mut g, &[Key::Enter]);
         assert!(matches!(g.phase, Phase::Help));
@@ -613,7 +713,7 @@ mod tests {
         assert_eq!(g.save.night, nights);
         g.render(&mut c);
         // The last save is on disk and is a finished one.
-        let on_disk = Save::read(&path).expect("save written");
+        let on_disk = g.slot_save(1).expect("save written");
         assert_eq!(on_disk.night, nights);
         assert!(on_disk.flags.iter().any(|f| f.starts_with("log1")));
         // Esc returns to the title.
