@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dust_engine::glam::{Mat3, Mat4, Quat, Vec2, Vec3};
-use dust_engine::mesh::{MeshData, Vertex};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
+use super::{MeshData, Vertex};
 
 /// Raw geometry before it is committed: positions carry a smoothing group, so
 /// caps and side walls never share normals.

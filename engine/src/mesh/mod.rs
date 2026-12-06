@@ -1,6 +1,7 @@
 mod gltf_loader;
 mod obj_loader;
 pub mod instancing;
+pub mod modeling;
 pub mod primitives;
 
 pub use gltf_loader::{load_gltf, GltfImage, GltfMeshEntry, GltfScene};
