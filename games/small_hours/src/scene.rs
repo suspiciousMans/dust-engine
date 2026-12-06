@@ -5,6 +5,7 @@ use dust_engine::glam::{Mat4, Vec3};
 use dust_engine::glow;
 use dust_engine::mesh::GpuMesh;
 
+use crate::dynamic::Dynamic;
 use crate::furnish;
 use crate::geo::{hex, mat, Geo};
 use crate::gfx::{Frame, Gfx, Light};
@@ -23,6 +24,7 @@ pub struct Scene {
     glow: GpuMesh,
     glass: GpuMesh,
     water: GpuMesh,
+    dynamic: Dynamic,
 }
 
 /// The mood the sim hands the renderer each frame.
@@ -63,6 +65,7 @@ impl Scene {
             glow: GpuMesh::upload(gl, &furn.glow.finish())?,
             glass: GpuMesh::upload(gl, &shell.glass.finish())?,
             water: GpuMesh::upload(gl, &water_quad().finish())?,
+            dynamic: Dynamic::new(gl)?,
         })
     }
 
@@ -125,7 +128,7 @@ impl Scene {
         }
     }
 
-    pub fn render(&self, gl: &glow::Context, cam: &Cam, size: (u32, u32), internal: (f32, f32), m: &Mood) {
+    pub fn render(&mut self, gl: &glow::Context, cam: &Cam, size: (u32, u32), internal: (f32, f32), m: &Mood, sim: Option<&crate::sim::Sim>) {
         let f = self.frame(cam, size, internal, m);
         {
             use dust_engine::glow::HasContext;
@@ -143,9 +146,22 @@ impl Scene {
         // Lake: rises a little each night. The big quarry water sits far below the rim at first.
         let y = -21.0 + m.water * 21.0;
         self.gfx.draw(gl, &self.water, &Mat4::from_translation(Vec3::new(30.0, y, 0.0)), [1.0, 1.0, 1.0, 1.0], 0.0);
+        if let Some(sim) = sim {
+            self.dynamic.draw(gl, &self.gfx, sim, m.time);
+        }
         // Glass last, see-through.
         self.gfx.set_blend(gl, true);
+        if let Some(sim) = sim {
+            self.dynamic.draw_ghosts(gl, &self.gfx, sim, m.time);
+        }
         self.gfx.draw(gl, &self.glass, &id, [1.0, 1.0, 1.0, 0.22], 0.0);
         self.gfx.set_blend(gl, false);
+        if let Some(sim) = sim {
+            if !sim.hands.is_empty() && sim.dialogue.is_none() {
+                use dust_engine::glow::HasContext;
+                unsafe { gl.clear(glow::DEPTH_BUFFER_BIT) };
+                self.dynamic.draw_held(gl, &self.gfx, sim, cam.eye, (cam.target - cam.eye).normalize_or_zero());
+            }
+        }
     }
 }

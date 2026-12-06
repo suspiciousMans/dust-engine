@@ -122,7 +122,7 @@ impl Sim {
         self.sign_on = false;
         self.report = None;
         self.player.pos = layout::START;
-        self.player.yaw = std::f32::consts::PI;
+        self.player.yaw = -std::f32::consts::FRAC_PI_2;
         self.player.pitch = 0.0;
         self.player.walked = 0.0;
         self.water = (self.base_water()).clamp(0.0, 100.0);

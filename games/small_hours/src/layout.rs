@@ -33,7 +33,7 @@ pub const DOOR_X: (f32, f32) = (-8.3, -7.1);
 pub const DOOR_IN: Vec3 = Vec3::new(-7.7, 0.0, 5.4);
 pub const DOOR_OUT: Vec3 = Vec3::new(-7.7, 0.0, 9.0);
 /// Where the player starts a shift.
-pub const START: Vec3 = Vec3::new(1.0, 0.0, -1.6);
+pub const START: Vec3 = Vec3::new(-6.6, 0.0, 3.1);
 /// Corridor doorway in the kitchen back wall.
 pub const CORR_DOOR_X: (f32, f32) = (6.0, 7.2);
 pub const BACK_DOOR: Vec3 = Vec3::new(8.6, 0.0, -5.5);

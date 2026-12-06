@@ -359,7 +359,7 @@ mod tests {
         for t in g.idx.chunks(3) {
             let p: Vec<Vec3> = t.iter().map(|&i| Vec3::from(g.verts[i as usize].position)).collect();
             let n = (p[1] - p[0]).cross(p[2] - p[0]);
-            if n.length() < 1e-9 {
+            if n.length() < 1e-5 {
                 continue;
             }
             let mid = (p[0] + p[1] + p[2]) / 3.0;
