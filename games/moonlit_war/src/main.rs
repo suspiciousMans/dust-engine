@@ -776,7 +776,7 @@ impl Game for Moonlit {
             let song = s.song.as_ref().map_or(0.0, |g| g.lit.iter().cloned().fold(0.0, f32::max));
             let vault = s.world.vaults.iter().map(|v| v.hold[0].min(v.hold[1]).max(0.0) / 3.0).fold(0.0, f32::max).min(1.0);
             let surge = s.flare_t.max(song).max(vault * 0.8).clamp(0.0, 1.0);
-            renderer.set_bloom(gl, Some(BloomSettings { intensity: BLOOM.intensity + 0.7 * surge, threshold: BLOOM.threshold - 0.1 * surge, ..BLOOM }));
+            renderer.set_bloom(gl, Some(BloomSettings { intensity: BLOOM.intensity + 0.3 * surge, ..BLOOM }));
         }
         renderer.set_time(self.sim.time);
         renderer.begin_scene(gl);
