@@ -191,8 +191,8 @@ Verified against `target/release/oxidized` (built 2026-10-16):
 * Static ship build, option (a): games currently need `oxidized` + `rustc` on the machine that *builds* scripts (first run);
   a player machine can run from a pre-filled `.ox-build` cache only if the `oxidized` binary is still discoverable (the cache key
   hashes the compiler binaries). A build-time/`build.rs` path or a keyed-by-source cache that does not need the compiler is open.
-* `spawn`/`despawn`: the engine now has `ScriptSpawner` (register a template closure per name, then call `OxScripts::apply_commands_with(world, &mut spawner)`). The bundled games still use `apply_commands` and log `spawn`/`despawn` as unsupported until they register templates.
-* `ui_text` and `screen_flash` reach the game as `OxCommand::UiText` / `OxCommand::ScreenFlash`; the bundled games do not draw them yet (they log unhandled commands).
+* `spawn`/`despawn`: the engine has `ScriptSpawner` (register a template closure per name, then call `OxScripts::apply_commands_with(world, &mut spawner)`). `sandbox` uses it (`pickup_spark` = a short-lived spark emitter); `mushroom_man` and `walkaround_demo` still use `apply_commands` and log `spawn`/`despawn` as unsupported.
+* `ui_text` and `screen_flash` reach the game as `OxCommand::UiText` / `OxCommand::ScreenFlash`; `sandbox` shows `ui_text("title", ..)` as the HUD title (other names as a 3 s toast) and plays `screen_flash` as a quick tint; the other bundled games log them as unhandled.
 * `oxidized` discovery uses the CLI; if/when oxidized is vendored the same code could call `oxidized::pipeline::compile_file` in-process.
 * Windows/macOS lib naming is handled in `lib_file_name` but untested.
 * `[profile.release] panic = "abort"` applies to the engine only; script libraries are built by `rustc` with `panic=unwind`
