@@ -126,6 +126,7 @@ struct App2 {
     canvas: PixelCanvas,
     crt: Option<CrtPass>,
     params: CrtParams,
+    base_bloom: f32,
     game: Game,
     audio: AudioOut,
     frame: u32,
@@ -372,6 +373,8 @@ impl EngineGame for App2 {
         self.audio.update();
         self.params.time = self.time;
         self.params.glitch = fx.glitch;
+        // The beacon pulse swells the glow, then it settles back.
+        self.params.bloom = self.base_bloom * (1.0 + 1.1 * fx.bloom);
         self.params.noise = 0.05 + 0.07 * fx.tension;
         self.params.flicker = 0.02 + 0.05 * fx.tension;
         if self.game.quit {
@@ -435,6 +438,7 @@ fn main() -> anyhow::Result<()> {
             curvature: 0.055,
             ..CrtParams::default()
         },
+        base_bloom: CrtParams::default().bloom,
         game,
         audio,
         frame: 0,
