@@ -577,7 +577,7 @@ impl Moonlit {
             night: s.night,
             subtitle: s.subtitle(),
             prompt: None,
-            letterbox: letter.max(if s.echo.is_some() { 0.6 } else { 0.0 }).max(if s.dialogue.is_some() { (s.dialogue.as_ref().map_or(0.0, |d| d.age) / 0.6).min(1.0) * 0.55 } else { 0.0 }),
+            letterbox: letter.max(if s.echo.is_some() { 0.6 } else { 0.0 }).max(if s.dialogue.is_some() { (s.dialogue_view().map_or(0.0, |v| v.age) / 0.6).min(1.0) * 0.55 } else { 0.0 }),
             banner: banner.or(title_banner),
             fade,
             center_text: None,

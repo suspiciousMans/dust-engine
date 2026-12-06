@@ -58,15 +58,35 @@ fn echo(g: &mut Moonlit, index: usize, t: f32) {
     g.set_banner(&format!("Echo {}", crate::ui::roman(index as u32 + 1)), &title, 60.0);
 }
 
-/// Start the named scene at line `idx` with `t` seconds of typewriter.
+/// Start the named scene, then play it for real: `idx` lines read, `t` seconds into the next.
 fn scene(g: &mut Moonlit, id: &str, _night: u32, idx: usize, t: f32) {
+    use crate::sim::SimInput;
     if let Some(i) = g.sim.story.scenes.iter().position(|s| s.id == id) {
         g.sim.start_scene(i);
-        if let Some(d) = g.sim.dialogue.as_mut() {
-            d.idx = idx;
-            d.t = t;
+        for _ in 0..idx {
+            g.sim.step(&SimInput::default(), 8.0);
+            g.sim.step(&SimInput { confirm: true, ..Default::default() }, 0.0);
         }
+        g.sim.step(&SimInput::default(), t.max(0.001));
     }
+}
+
+/// Read a scene to its choices, then press `nav` (e.g. 1 to move the cursor down).
+fn scene_choices(g: &mut Moonlit, id: &str, nav: i32) {
+    use crate::sim::SimInput;
+    use crate::dialogue::Stage;
+    scene(g, id, 0, 0, 0.0);
+    for _ in 0..40 {
+        if g.sim.dialogue.as_ref().map_or(true, |d| d.stage() == Stage::Choose) {
+            break;
+        }
+        g.sim.step(&SimInput::default(), 8.0);
+        g.sim.step(&SimInput { confirm: true, ..Default::default() }, 0.0);
+    }
+    if nav != 0 {
+        g.sim.step(&SimInput { nav, ..Default::default() }, 0.0);
+    }
+    g.sim.step(&SimInput::default(), 6.0);
 }
 
 fn all_explored(g: &mut Moonlit) {
@@ -181,30 +201,17 @@ impl Tour {
             Shot { name: "27_dialogue_line", settle: 40, setup: |g| {
                 place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 1);
                 free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
-                scene(g, "wren_map", 1, 0, 0.0);
-                if let Some(d) = g.sim.dialogue.as_mut() {
-                    d.t = 1.4;
-                }
+                scene(g, "wren_map", 1, 0, 1.4);
             } },
             Shot { name: "28_dialogue_choice", settle: 40, setup: |g| {
                 place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 1);
                 free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
-                scene(g, "wren_map", 1, 0, 0.0);
-                if let Some(d) = g.sim.dialogue.as_mut() {
-                    d.stage = crate::dialogue::Stage::Choose;
-                    d.cursor = 1;
-                    d.age = 6.0;
-                }
+                scene_choices(g, "wren_map", 1);
             } },
             Shot { name: "29_final_choice", settle: 40, setup: |g| {
                 place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 3);
                 free(g, [5.0, 3.0, 19.5], [-3.0, 2.6, 6.0]);
-                scene(g, "final_choice", 3, 0, 0.0);
-                if let Some(d) = g.sim.dialogue.as_mut() {
-                    d.stage = crate::dialogue::Stage::Choose;
-                    d.cursor = 0;
-                    d.age = 6.0;
-                }
+                scene_choices(g, "final_choice", 0);
             } },
             Shot { name: "30_ending_card", settle: 160, setup: |g| {
                 place(g, (3.0, 10.0), 3.4, 0.12, 8.0, 3);
@@ -437,10 +444,15 @@ impl Tour {
                 g.sources = vec![Src::Pad(1), Src::Pad(2), Src::Pad(3)];
                 place(g, (3.0, 12.0), 0.1, 0.16, 9.0, 1);
                 g.pad_active = true;
-                if let Some(i) = g.sim.story.scenes.iter().position(|sc| sc.choices.len() >= 2) {
-                    g.sim.start_scene(i);
-                    g.sim.vote_for_shot();
-                }
+                scene_choices(g, "wren_map", 0);
+                use crate::sim::{SimInput, PadInput};
+                let mut inp = SimInput::default();
+                inp.others[0] = PadInput { nav: 1, ..Default::default() };
+                inp.others[1] = PadInput { nav: 1, ..Default::default() };
+                g.sim.step(&inp, 0.0);
+                let mut inp = SimInput { confirm: true, ..Default::default() };
+                inp.others[1] = PadInput { confirm: true, ..Default::default() };
+                g.sim.step(&inp, 0.0);
             } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
