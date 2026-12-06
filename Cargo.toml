@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["engine", "games/sandbox", "games/mushroom_man", "games/walkaround_demo", "games/physics-sandbox", "games/moonlit_war", "games/undelivered", "tools/oxc_scripts", "games/phosphor"]
+members = ["engine", "games/sandbox", "games/mushroom_man", "games/walkaround_demo", "games/physics-sandbox", "games/moonlit_war", "games/undelivered", "tools/oxc_scripts", "games/phosphor", "games/small_hours"]
 
 [workspace.dependencies]
 sdl2 = { version = "0.37" }
