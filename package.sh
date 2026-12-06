@@ -2,8 +2,9 @@
 # Builds a game in release mode and assembles a distributable folder under
 # dist/<game>/. POSIX/bash equivalent of package.ps1.
 #
-# Usage: ./package.sh <game> [--skip-build]
+# Usage: ./package.sh <game> [--skip-build] [--zip]
 #   --skip-build   reuse an existing release binary instead of running cargo
+#   --zip          also write dist/<game>.zip (the folder's contents under <game>/)
 #
 # Release builds automatically strip the dev editor (the games' own
 # editor_available() returns cfg!(debug_assertions)), so a packaged game
@@ -11,15 +12,17 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 <game> [--skip-build]" >&2
+    echo "Usage: $0 <game> [--skip-build] [--zip]" >&2
     exit 2
 }
 
 game=""
 build=1
+zip=0
 for arg in "$@"; do
     case "$arg" in
         --skip-build) build=0 ;;
+        --zip) zip=1 ;;
         -h|--help) usage ;;
         -*) echo "error: unknown option '$arg'" >&2; usage ;;
         *)
@@ -79,3 +82,25 @@ find "$dist_dir" -name .ox-build -type d -prune -exec rm -rf {} +
 
 echo "Packaged to $dist_dir"
 (cd "$dist_dir" && find . -mindepth 1 | sed 's|^\./|  |' | sort)
+
+if [ "$zip" -eq 1 ]; then
+    zip_path="$root/dist/$game.zip"
+    rm -f "$zip_path"
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$root/dist" && zip -qr "$game.zip" "$game")
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 - "$root/dist" "$game" <<'PY'
+import os, sys, zipfile
+dist, game = sys.argv[1:3]
+with zipfile.ZipFile(os.path.join(dist, game + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    for base, _, files in os.walk(os.path.join(dist, game)):
+        for f in sorted(files):
+            p = os.path.join(base, f)
+            z.write(p, os.path.relpath(p, dist))
+PY
+    else
+        echo "error: --zip needs the 'zip' command or python3" >&2
+        exit 1
+    fi
+    echo "Zipped to $zip_path"
+fi
