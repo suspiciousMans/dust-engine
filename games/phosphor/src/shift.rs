@@ -79,7 +79,7 @@ pub struct Shift {
     earned_other: u32,
     next_event: usize,
     pub glitch: f32,
-    pulse_flash: f32,
+    pub pulse_flash: f32,
     pub tension: f32,
     skip_beat: bool,
     pub time: f32,

@@ -49,6 +49,7 @@ impl Save {
         }
     }
 
+    #[allow(dead_code)]
     pub fn to_text(&self) -> String {
         ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
             .expect("save serialises")
@@ -58,6 +59,7 @@ impl Save {
         ron::from_str(s)
     }
 
+    #[allow(dead_code)]
     pub fn write(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
