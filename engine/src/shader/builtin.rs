@@ -50,6 +50,8 @@ pub struct SceneLighting {
     pub fog_color: [f32; 3],
     pub fog_start: f32,
     pub fog_end: f32,
+    /// Height fog (see [`crate::fog`]); `None` = off.
+    pub height_fog: Option<crate::fog::HeightFog>,
     /// Only the first [`MAX_POINT_LIGHTS`] are used.
     pub point_lights: Vec<PointLight>,
 }
@@ -65,6 +67,7 @@ impl Default for SceneLighting {
             fog_color: [0.02, 0.02, 0.03],
             fog_start: 1.0e4,
             fog_end: 2.0e4,
+            height_fog: None,
             point_lights: Vec::new(),
         }
     }
@@ -86,6 +89,10 @@ impl SceneLighting {
             v3("uFogColor", self.fog_color);
             gl.uniform_1_f32(loc("uFogStart").as_ref(), self.fog_start);
             gl.uniform_1_f32(loc("uFogEnd").as_ref(), self.fog_end);
+            let hf = self.height_fog.unwrap_or(crate::fog::HeightFog::OFF);
+            gl.uniform_1_f32(loc("uHeightFogDensity").as_ref(), hf.density);
+            gl.uniform_1_f32(loc("uHeightFogBase").as_ref(), hf.base_y);
+            gl.uniform_1_f32(loc("uHeightFogFalloff").as_ref(), hf.falloff);
             let lights = &self.point_lights[..self.point_lights.len().min(MAX_POINT_LIGHTS)];
             gl.uniform_1_i32(loc("uPointLightCount").as_ref(), lights.len() as i32);
             for (i, l) in lights.iter().enumerate() {

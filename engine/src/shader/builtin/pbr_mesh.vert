@@ -14,6 +14,9 @@ uniform mat4 uView;
 uniform mat4 uProj;
 uniform float uFogStart;
 uniform float uFogEnd;
+uniform float uHeightFogDensity; // 0 = off (GL default), else 0..1 strength
+uniform float uHeightFogBase;    // world Y at/below which fog is at full strength
+uniform float uHeightFogFalloff; // per-unit exponential falloff above the base
 
 #ifdef AFFINE_UV
 noperspective out vec2 vUV;
@@ -40,5 +43,12 @@ void main() {
     vWorldNormal = normalize(transpose(inverse(mat3(model))) * aNormal);
     vBakedLight = aColor;
     float d = length(viewPos.xyz);
-    vFogFactor = clamp((d - uFogStart) / max(uFogEnd - uFogStart, 0.001), 0.0, 1.0);
+    float distFog = clamp((d - uFogStart) / max(uFogEnd - uFogStart, 0.001), 0.0, 1.0);
+    // Height fog: pools below uHeightFogBase, thins exponentially above it,
+    // and fades in with distance so nearby ground stays readable. Mirrors
+    // `dust_engine::fog::height_fog_factor`.
+    float heightFog = uHeightFogDensity
+        * exp(-max(worldPos.y - uHeightFogBase, 0.0) * uHeightFogFalloff)
+        * clamp((d - 5.0) / 70.0, 0.0, 1.0);
+    vFogFactor = 1.0 - (1.0 - distFog) * (1.0 - clamp(heightFog, 0.0, 1.0));
 }
