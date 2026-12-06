@@ -399,7 +399,9 @@ impl Audio {
         let fire = (1.0 - (fire_d - 4.0) / 26.0).clamp(0.0, 1.0);
         let duck = if paused { 0.45 } else { 1.0 };
         let night_dark = 1.0 + (sim.night as f32 * 0.05).min(0.3);
-        e.fade_track("wind", 0.55 * duck * (1.0 - 0.5 * fire) * night_dark.min(1.0), 0.6);
+        // Thick ground mist muffles the wind a little.
+        let mist = crate::regions::fog_at(sim.world.region, sim.player.pos.y, 60.0);
+        e.fade_track("wind", 0.55 * duck * (1.0 - 0.5 * fire) * night_dark.min(1.0) * (1.0 - 0.3 * mist), 0.6);
         e.fade_track("fire", 0.7 * fire * duck, 0.4);
         e.fade_track("drone", (0.5 - 0.3 * echo) * duck, 1.2);
         e.fade_track("echo", 0.55 * echo * duck, 1.5);

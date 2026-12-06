@@ -39,6 +39,18 @@ pub fn terrain(region: usize, x: f32, z: f32) -> f32 {
     }
 }
 
+/// Each region's ground fog as the engine's `HeightFog`: how thick it lies, the height it
+/// pools below, and how fast it thins above that. The scene shader and the CPU read the same numbers.
+pub fn height_fog(region: usize) -> dust_engine::fog::HeightFog {
+    let r = region.min(4);
+    dust_engine::fog::HeightFog { density: [0.8, 0.7, 0.85, 1.0, 0.9][r], base_y: [0.5, 0.5, 0.0, -2.5, 0.0][r], falloff: 0.19 }
+}
+
+/// How foggy it is `dist` away at height `y` in `region` (0 clear .. 1 thick).
+pub fn fog_at(region: usize, y: f32, dist: f32) -> f32 {
+    dust_engine::fog::height_fog_factor(height_fog(region), y, dist)
+}
+
 /// True where scatter must not place trees and rocks.
 pub fn keep_clear(region: usize, x: f32, z: f32) -> bool {
     match region {

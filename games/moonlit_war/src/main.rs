@@ -21,6 +21,7 @@ mod regions;
 mod scene;
 mod scripting;
 mod settings;
+mod slots;
 mod shots;
 mod sim;
 mod story;
@@ -61,6 +62,8 @@ pub enum Screen {
     Playing,
     Paused,
     Settings { from_pause: bool },
+    /// The save slot picker (`from_pause`: pick where to save instead of what to load).
+    Slots { from_pause: bool },
     Map,
     Journal,
     /// Couch co-op: gather the party.
@@ -89,6 +92,10 @@ pub struct Moonlit {
     pub cam_override: Option<Cam>,
     wall: f32,
     can_continue: bool,
+    /// Which slot this game saves to.
+    slot: u32,
+    slots_menu: MenuState,
+    slots_armed: Option<(u32, bool)>,
     quit: bool,
     fonts_ready: bool,
     last_mouse: (i32, i32),
@@ -103,10 +110,6 @@ pub struct Moonlit {
     root: PathBuf,
 }
 
-fn save_path() -> PathBuf {
-    settings::data_dir().join("save.ron")
-}
-
 fn settings_path() -> PathBuf {
     settings::data_dir().join("settings.ron")
 }
@@ -116,6 +119,7 @@ impl Moonlit {
         let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
         let sim = Sim::new(Story::load(&root));
         let settings = Settings::load(&settings_path());
+        slots::import_legacy(&slots::store());
         let relief = build_relief(&sim);
         Self {
             scene: None,
@@ -136,7 +140,10 @@ impl Moonlit {
             fixed_dt: None,
             cam_override: None,
             wall: 0.0,
-            can_continue: save_path().exists(),
+            can_continue: false,
+            slot: 1,
+            slots_menu: MenuState::default(),
+            slots_armed: None,
             quit: false,
             fonts_ready: false,
             last_mouse: (0, 0),
@@ -193,6 +200,7 @@ impl Moonlit {
         self.sim.configure(&roster);
         self.sim.shuffle = self.lobby.shuffle;
         self.party_mode = true;
+        self.slot = slots::slot_for_new_game(&self.slot_list());
         self.banner = None;
         self.set_screen(Screen::Playing);
     }
@@ -225,6 +233,7 @@ impl Moonlit {
     }
 
     fn begin_game(&mut self) {
+        self.slot = slots::slot_for_new_game(&self.slot_list());
         self.party_mode = false;
         self.sources.clear();
         self.sim.configure(&[Kind::Walker]);
@@ -232,9 +241,26 @@ impl Moonlit {
         self.set_screen(Screen::Playing);
     }
 
+    /// The slot list, newest first for "continue".
+    fn slot_list(&self) -> Vec<dust_engine::save::SlotInfo> {
+        slots::store().list()
+    }
+
+    fn refresh_saves(&mut self) {
+        self.can_continue = !self.slot_list().is_empty();
+    }
+
     fn continue_game(&mut self) {
-        match dust_engine::save::load_from_file(&save_path()) {
+        match slots::latest(&self.slot_list()) {
+            Some(slot) => self.load_slot(slot),
+            None => self.begin_game(),
+        }
+    }
+
+    fn load_slot(&mut self, slot: u32) {
+        match slots::load(&slots::store(), slot) {
             Ok(s) => {
+                self.slot = slot;
                 self.party_mode = false;
                 self.sources.clear();
                 self.sim.configure(&[Kind::Walker]);
@@ -243,23 +269,27 @@ impl Moonlit {
                 self.set_screen(Screen::Playing);
             }
             Err(e) => {
-                log::warn!("could not load save: {e}");
-                self.begin_game();
+                log::warn!("could not load slot {slot}: {e}");
+                self.set_banner("", "That save could not be read", 3.0);
             }
         }
     }
 
     fn save_game(&mut self) {
-        let path = save_path();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        match dust_engine::save::save_to_file(&self.sim.to_save(), &path) {
+        self.save_to(self.slot);
+    }
+
+    fn save_to(&mut self, slot: u32) {
+        match slots::store().save(slot, &slots::label(&self.sim), &self.sim.to_save()) {
             Ok(()) => {
-                self.can_continue = true;
-                self.set_banner("", "Saved", 2.0);
+                self.slot = slot;
+                self.refresh_saves();
+                self.set_banner("", &format!("Saved to slot {slot}"), 2.0);
             }
-            Err(e) => log::error!("save failed: {e}"),
+            Err(e) => {
+                log::error!("save failed: {e}");
+                self.set_banner("", "Could not save", 3.0);
+            }
         }
     }
 
@@ -470,6 +500,7 @@ impl Moonlit {
             right: inp.just_pressed(Keycode::Right) || inp.just_pressed(Keycode::D) || self.pad_nav(inp).3,
             confirm: inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.just_pressed(Keycode::KpEnter) || inp.controller_just_pressed(Pad::A),
             back: inp.just_pressed(Keycode::Escape) || inp.just_pressed(Keycode::Backspace) || inp.controller_just_pressed(Pad::B) || inp.controller_just_pressed(Pad::Start),
+            alt: inp.just_pressed(Keycode::Delete) || inp.controller_just_pressed(Pad::X),
             mouse_pos_changed: (mx, my) != self.last_mouse,
         }
     }
@@ -625,6 +656,7 @@ impl Game for Moonlit {
         self.egui = Some(EguiState::new(ctx.gl_arc())?);
         self.audio.set_volume(self.settings.volume);
         self.sim.siege_on = self.settings.long_night;
+        self.refresh_saves();
         if self.shots.is_some() {
             self.fixed_dt = Some(1.0 / 30.0);
         }
@@ -702,7 +734,7 @@ impl Game for Moonlit {
                     self.set_screen(Screen::Playing);
                 }
             }
-            Screen::Paused | Screen::Settings { .. } | Screen::Map | Screen::End => {
+            Screen::Paused | Screen::Settings { .. } | Screen::Slots { .. } | Screen::Map | Screen::End => {
                 // The world holds its breath; only the clock for animation moves.
                 if self.screen == Screen::End {
                     self.sim.time += dt;
@@ -738,6 +770,14 @@ impl Game for Moonlit {
         self.scene.as_mut().unwrap().mood = mood;
         let mut renderer = self.renderer.take().unwrap();
         renderer.resize_if_needed(gl, size)?;
+        // Bloom swells with bright magic: a flare, a singing stone, a lit seal plate, the dawn after a siege.
+        if self.settings.bloom {
+            let s = &self.sim;
+            let song = s.song.as_ref().map_or(0.0, |g| g.lit.iter().cloned().fold(0.0, f32::max));
+            let vault = s.world.vaults.iter().map(|v| v.hold[0].min(v.hold[1]).max(0.0) / 3.0).fold(0.0, f32::max).min(1.0);
+            let surge = s.flare_t.max(song).max(vault * 0.8).clamp(0.0, 1.0);
+            renderer.set_bloom(gl, Some(BloomSettings { intensity: BLOOM.intensity + 0.7 * surge, threshold: BLOOM.threshold - 0.1 * surge, ..BLOOM }));
+        }
         renderer.set_time(self.sim.time);
         renderer.begin_scene(gl);
         let anim = self.sim.time;
@@ -775,6 +815,18 @@ impl Game for Moonlit {
         let mut menu = std::mem::take(&mut self.menu);
         let mut smenu = std::mem::take(&mut self.settings_menu);
         let can_continue = self.can_continue;
+        let slot_rows: Vec<ui::SlotRow> = if matches!(self.screen, Screen::Slots { .. }) {
+            let list = self.slot_list();
+            (1..=slots::COUNT).map(|n| {
+                let info = list.iter().find(|i| i.slot == n);
+                ui::SlotRow { slot: n, label: info.map(|i| i.label.clone()), ago: info.map(|i| slots::ago(i.saved_at_unix)).unwrap_or_default(), current: n == self.slot }
+            }).collect()
+        } else {
+            Vec::new()
+        };
+        let mut slots_menu = std::mem::take(&mut self.slots_menu);
+        let mut slots_armed = self.slots_armed;
+        let mut slots_out = ui::SlotsOut::None;
         let relief = std::mem::take(&mut self.relief);
         let s = &self.sim;
         let title = s.story.title.clone();
@@ -840,6 +892,9 @@ impl Game for Moonlit {
                     ui::draw_hud(&p, &m, &hud);
                     action = ui::draw_pause(&p, &m, &mut menu, s.night, s.total_found(), &ui_in);
                 }
+                Screen::Slots { from_pause } => {
+                    slots_out = ui::draw_slots(&p, &m, &mut slots_menu, &slot_rows, from_pause, &mut slots_armed, &ui_in);
+                }
                 Screen::Settings { from_pause } => {
                     action = ui::draw_settings(&p, &m, &mut smenu, &mut settings, &ui_in, from_pause);
                 }
@@ -889,6 +944,9 @@ impl Game for Moonlit {
         es.paint(size, out);
         self.menu = menu;
         self.settings_menu = smenu;
+        self.slots_menu = slots_menu;
+        self.slots_armed = slots_armed;
+        self.handle_slots(slots_out);
         self.relief = relief;
         let _ = shots_mode;
 
@@ -1007,12 +1065,44 @@ impl Moonlit {
             .collect()
     }
 
+    fn handle_slots(&mut self, out: ui::SlotsOut) {
+        match out {
+            ui::SlotsOut::None => {}
+            ui::SlotsOut::Back => {
+                let back = match self.screen {
+                    Screen::Slots { from_pause: true } => Screen::Paused,
+                    _ => Screen::Title,
+                };
+                self.set_screen(back);
+            }
+            ui::SlotsOut::Load(slot) => self.load_slot(slot),
+            ui::SlotsOut::New(slot) => {
+                self.begin_game();
+                self.slot = slot;
+            }
+            ui::SlotsOut::Save(slot) => {
+                self.save_to(slot);
+                self.set_screen(Screen::Paused);
+            }
+            ui::SlotsOut::Delete(slot) => {
+                let _ = slots::store().delete(slot);
+                self.refresh_saves();
+            }
+        }
+    }
+
     fn handle_action(&mut self, action: Action, ctx: &mut Context) {
         match action {
             Action::None | Action::Changed => {}
             Action::Continue => self.continue_game(),
             Action::NewGame => self.begin_game(),
             Action::Party => self.stage_lobby(),
+            Action::OpenSlots => {
+                let from_pause = self.screen == Screen::Paused;
+                self.slots_armed = None;
+                self.slots_menu = MenuState::default();
+                self.set_screen(Screen::Slots { from_pause });
+            }
             Action::Resume => self.set_screen(Screen::Playing),
             Action::OpenSettings => {
                 let from_pause = self.screen == Screen::Paused;
@@ -1026,8 +1116,8 @@ impl Moonlit {
                 self.set_screen(Screen::Title);
             }
             Action::Back => match self.screen {
-                Screen::Settings { from_pause: true } | Screen::Map => self.set_screen(Screen::Paused),
-                Screen::Settings { from_pause: false } => self.set_screen(Screen::Title),
+                Screen::Settings { from_pause: true } | Screen::Slots { from_pause: true } | Screen::Map => self.set_screen(Screen::Paused),
+                Screen::Settings { from_pause: false } | Screen::Slots { from_pause: false } => self.set_screen(Screen::Title),
                 _ => self.set_screen(Screen::Playing),
             },
             Action::Quit => ctx.should_quit = true,

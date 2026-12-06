@@ -1425,3 +1425,31 @@ fn a_sung_song_is_saved() {
     t.apply_save(&save);
     assert_eq!(t.songs_done, 0b10101);
 }
+
+// ---- engine upgrade ----
+
+#[test]
+fn the_ground_fog_comes_from_the_engines_height_fog() {
+    for r in 0..5 {
+        let f = crate::regions::height_fog(r);
+        assert!(f.density > 0.0 && f.density <= 1.0 && (f.falloff - 0.19).abs() < 1e-6);
+        // Thicker with distance, thinner with height.
+        assert!(crate::regions::fog_at(r, f.base_y, 80.0) > crate::regions::fog_at(r, f.base_y, 10.0));
+        assert!(crate::regions::fog_at(r, f.base_y, 80.0) > crate::regions::fog_at(r, f.base_y + 30.0, 80.0));
+    }
+}
+
+#[test]
+fn conversations_run_on_the_engine_runner_and_flags_reach_the_ending() {
+    let mut s = play_sim();
+    // The engine's copy of the story has the same scenes in the same order.
+    assert_eq!(s.story.dlg.scenes.len(), s.story.scenes.len());
+    for (a, b) in s.story.dlg.scenes.iter().zip(&s.story.scenes) {
+        assert_eq!(a.id, b.id);
+        assert_eq!(a.choices.len(), b.choices.len());
+    }
+    assert_eq!(s.story.dlg.endings.len(), s.story.endings.len());
+    s.flags.set("trust", 9);
+    s.flags.set("mercy", 9);
+    assert_eq!(s.pick_ending(), s.story.endings.iter().position(|e| e.requires.iter().all(|(k, v)| s.flag(k) >= *v)));
+}

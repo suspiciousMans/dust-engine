@@ -454,6 +454,20 @@ impl Tour {
                 inp.others[1] = PadInput { confirm: true, ..Default::default() };
                 g.sim.step(&inp, 0.0);
             } },
+            Shot { name: "79_save_slots", settle: 20, setup: |g| {
+                let store = crate::slots::store();
+                let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("slots"));
+                g.sim.night = 2;
+                g.sim.found = 0b1111;
+                let _ = store.save(1, &crate::slots::label(&g.sim), &g.sim.to_save());
+                g.sim.night = 5;
+                g.sim.enter_region(3);
+                g.sim.found = 0b1111111;
+                let _ = store.save(3, &crate::slots::label(&g.sim), &g.sim.to_save());
+                g.slot = 3;
+                g.slots_menu = Default::default();
+                g.set_screen(Screen::Slots { from_pause: false });
+            } },
             Shot { name: "44_arm_stairs", settle: 50, setup: |g| {
                 place_r(g, 4, (0.0, -108.0), 0.0, 0.26, 12.0, 3);
                 g.sim.unlocked = 1 << 8;

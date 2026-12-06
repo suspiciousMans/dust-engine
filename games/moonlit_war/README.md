@@ -27,6 +27,9 @@ Four plates ring the camp fire. Stand by the fire and press X / Q to wake the st
 ## Party votes
 In party play every conversation choice is a vote: each player moves their marker (D-pad up/down or W/S) and locks it in with A; when everyone has, the most votes wins and ties go to the leader. Moving your marker unlocks you.
 
+## Save slots
+Three slots (title: Saves; pause: Save to slot). Continue loads the newest. A new game uses the first empty slot, else the oldest. Delete / X erases the highlighted save after a second press. An old single-file save is imported into slot 1 on first launch.
+
 ## Party play (couch co-op, 1 to 4 players)
 Title screen, "Party play". Each controller joins with A and picks a character (Walker, Wizard, Brannoc, Wren); the
 keyboard can be a player too. Everyone shares one camera (player one's right stick or mouse) and is tethered to the group.
