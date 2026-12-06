@@ -44,6 +44,11 @@ being reworked, so check there if a key differs. Release builds have no editor.
   `Telemetry`, input action maps, skeletal animation, and a headless test
   harness (see GUIDE.md; none of these are used by the bundled games yet)
 - **Turn-based multiplayer** (`net::turn`) — host-validated actions, per-seat hidden-information views, reconnect by token; see GUIDE.md
+- **2026 additions** — per-profile bloom, rendered `Fade` alpha, height fog and
+  fog volumes, a procedural modeling kit (`mesh::modeling`), save slots with
+  versioning, local multiplayer slots, dialogue + flags, script
+  spawn/despawn, and a layout-audit gallery harness. One short example each in
+  **[docs/FEATURES.md](docs/FEATURES.md)**
 - **Physics** — a small, readable RigidBody/Collider simulation (gravity,
   AABB/Sphere collision)
 - **Object classes** — share mesh/texture/physics/behavior across many
@@ -74,7 +79,7 @@ dust-engine/
   games/mushroom_man/, games/walkaround_demo/  larger demos from the same template
   tools/oxc_scripts/   builds .ox scripts, prints the script API, migrates old .pss files
   new_game.ps1 / .sh   scaffold a new game from the sandbox template
-  package.ps1 / .sh    builds a game in release mode and assembles a dist/ folder
+  package.ps1 / .sh    builds a game in release mode, assembles a dist/ folder (`--zip` / `-Zip` adds a zip)
   docs/               ROADMAP.md (status), KNOWN-ISSUES.md, examples/
 ```
 
