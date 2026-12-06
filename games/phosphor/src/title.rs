@@ -8,20 +8,21 @@ use crate::kit::{self, Rect};
 use crate::palette::*;
 use crate::story::Story;
 
-pub fn items(has_continue: bool, slow: bool) -> Vec<&'static str> {
-    let mut v = Vec::new();
+pub fn items(has_continue: bool, slow: bool, slot: u32) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
     if has_continue {
-        v.push("CONTINUE");
+        v.push("CONTINUE".into());
     }
-    v.push("NEW SHIFT");
-    v.push("CONTROLS");
-    v.push(if slow { "PACE: SLOW" } else { "PACE: NORMAL" });
-    v.push("QUIT");
+    v.push("NEW SHIFT".into());
+    v.push(format!("SLOT {slot}: CHANGE"));
+    v.push("CONTROLS".into());
+    v.push(if slow { "PACE: SLOW" } else { "PACE: NORMAL" }.into());
+    v.push("QUIT".into());
     v
 }
 
 pub fn row_rect(i: usize) -> Rect {
-    Rect::new(112, 124 + i as i32 * 13, 96, 11)
+    Rect::new(112, 122 + i as i32 * 11, 96, 10)
 }
 
 pub fn draw(
@@ -149,11 +150,11 @@ mod tests {
     #[test]
     fn continue_only_when_a_save_exists() {
         assert_eq!(
-            items(false, false),
-            vec!["NEW SHIFT", "CONTROLS", "PACE: NORMAL", "QUIT"]
+            items(false, false, 2),
+            vec!["NEW SHIFT", "SLOT 2: CHANGE", "CONTROLS", "PACE: NORMAL", "QUIT"]
         );
-        assert_eq!(items(true, true)[0], "CONTINUE");
-        assert!(items(false, true).contains(&"PACE: SLOW"));
+        assert_eq!(items(true, true, 1)[0], "CONTINUE");
+        assert!(items(false, true, 1).iter().any(|s| s == "PACE: SLOW"));
     }
 
     #[test]
@@ -162,7 +163,7 @@ mod tests {
         draw(
             &mut c,
             &Story::builtin(),
-            &items(true, false),
+            &items(true, false, 1).iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             1,
             2.0,
             &["NIGHT 04".into()],
