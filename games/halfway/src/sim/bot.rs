@@ -342,3 +342,59 @@ mod heat_probe {
         }
     }
 }
+
+#[cfg(test)]
+mod reach {
+    use super::*;
+    use dust_engine::glam::Vec2;
+
+    #[test]
+    fn every_spot_can_be_targeted_by_a_walking_player() {
+        let story = story_from_ron(include_str!("../../story/story.ron"));
+        let mut s = Sim::new(story);
+        s.day = 5; // PhoneLine active
+        s.flags.set("case_hidden", 1);
+        let mut bad = Vec::new();
+        for (i, sp) in s.furn.spots.clone().iter().enumerate() {
+            let lv = level_of(sp.pos.y);
+            let mut ok = false;
+            let mut seen_other = Vec::new();
+            let mut tried = 0;
+            'o: for r in [0.6f32, 0.8, 1.0, 1.2, 1.4, 1.8, 2.2] {
+                for a in 0..16 {
+                    let ang = a as f32 * std::f32::consts::TAU / 16.0;
+                    let p = Vec2::new(sp.pos.x + ang.cos() * r, sp.pos.z + ang.sin() * r);
+                    // Is the spot free to stand at (not inside furniture or a wall)?
+                    let q = s.col.slide(p, p, lv, RADIUS);
+                    if (q - p).length() > 0.01 {
+                        continue;
+                    }
+                    let y = if lv == 1 { UPPER } else { 0.0 };
+                    if room_at(Vec3::new(p.x, y, p.y)) != sp.room && !matches!(sp.kind, SpotKind::Door(_)) {
+                        continue;
+                    }
+                    s.player.pos = Vec3::new(p.x, floor_y(p.x, p.y, y), p.y);
+                    let eye = s.eye();
+                    let d = sp.pos - eye;
+                    s.player.yaw = d.x.atan2(-d.z);
+                    s.player.pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.01)).atan();
+                    s.update_target();
+                    if s.target == Some(Target::Spot(i)) {
+                        ok = true;
+                        break 'o;
+                    }
+                    if let Some(Target::Spot(j)) = s.target {
+                        if !seen_other.contains(&s.furn.spots[j].kind) {
+                            seen_other.push(s.furn.spots[j].kind);
+                        }
+                    }
+                    tried += 1;
+                }
+            }
+            if !ok {
+                bad.push(format!("{:?} @ {:?} tried {} others {:?}", sp.kind, sp.pos, tried, seen_other));
+            }
+        }
+        assert!(bad.is_empty(), "untargetable: {bad:#?}");
+    }
+}

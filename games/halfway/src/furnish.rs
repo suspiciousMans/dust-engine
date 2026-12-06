@@ -195,7 +195,7 @@ pub fn furnish() -> Furnished {
         b.add_at(Model::Register, r, -1.95, 0.98, 0.95, 0.15, Tag::None);
         b.add_at(Model::Bell, r, -1.35, 0.98, 0.85, 0.0, Tag::None);
         b.spot(SpotKind::Register, r, -1.95, 1.0, 0.95, 1.4);
-        b.spot(SpotKind::Drawer, r, -2.55, 0.7, 1.35, 1.0);
+        b.spot(SpotKind::Drawer, r, -2.95, 0.8, 1.2, 1.6);
         b.add(Model::GrandfatherClock, r, 2.55, 0.5, 0.0);
         b.add_at(Model::Pendulum, r, 2.55, 1.15, 0.72, 0.0, Tag::Pendulum);
         b.spot(SpotKind::Clock, r, 2.55, 1.4, 0.9, 1.4);
@@ -273,9 +273,9 @@ pub fn furnish() -> Furnished {
         b.add(Model::Barrel, r, -4.2, -4.9, 0.0);
         b.add(Model::Barrel, r, -4.2, -3.9, 0.0);
         b.spot(SpotKind::OilBarrel, r, -4.3, 0.9, -4.4, 1.4);
-        b.add(Model::Sack, r, -8.6, -1.0, 0.0);
-        b.add(Model::Sack, r, -8.0, -0.9, 0.5);
-        b.spot(SpotKind::Hiding, r, -8.4, 0.6, -1.0, 1.0);
+        b.add(Model::Sack, r, -9.7, -1.2, 0.0);
+        b.add(Model::Sack, r, -9.1, -1.1, 0.5);
+        b.spot(SpotKind::Hiding, r, -9.4, 0.6, -1.2, 1.9);
         b.add_at(Model::Sausages, r, -7.5, 2.1, -5.8, 0.0, Tag::None);
         b.add(Model::Barrel, r, -3.9, -1.1, 0.0);
     }

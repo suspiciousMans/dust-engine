@@ -201,7 +201,7 @@ pub fn draw_register(c: &mut PixelCanvas, sim: &Sim, g: GuestId, cursor: usize, 
         let line = format!("{} {}  {:>3.0}C  {}  {}", mark, r.name(), t, bed, who);
         c.text(52, y, &line, if !free_r { EMBER3 } else if sel { AMBER } else { CREAM });
     }
-    c.text(52, H - 38, &format!("Choose with up/down, [{}] to sign. Warm rooms keep guests well.", pr.act()), DIM);
+    c.text(52, H - 38, &format!("Up/down to choose, [{}] to sign in.", pr.act()), DIM);
 }
 
 pub fn face(c: &mut PixelCanvas, x: i32, y: i32, g: GuestId) {
@@ -237,7 +237,7 @@ pub fn draw_notebook(c: &mut PixelCanvas, sim: &Sim, page: usize, pr: &Prompts) 
         let gs = sim.guest(g);
         face(c, 24, 28, g);
         c.text(52, 30, g.name(), INK);
-        c.text(52, 40, &format!("{}, {}", g.def().tagline, g.def().era.year()), DIM);
+        c.text(52, 40, g.def().tagline, DIM);
         let state = match gs.state {
             GState::Staying => format!("Room: {}", gs.room.map_or("?", |r| r.name())),
             GState::Gone => if gs.outcome == Some(true) { "Left at dawn, well.".into() } else { "Gone. Not well.".into() },
@@ -263,13 +263,13 @@ pub fn draw_notebook(c: &mut PixelCanvas, sim: &Sim, page: usize, pr: &Prompts) 
                 continue;
             }
             let col = if done { hex(0x8dffb0) } else { INK };
-            for (k, line) in wrap(a.text, 30).iter().enumerate().take(2) {
+            for (k, line) in wrap(a.text, 24).iter().enumerate().take(2) {
                 c.text(130 + if k == 0 { 0 } else { 14 }, y + k as i32 * 8, &format!("{}{}", if k == 0 { if done { "[x] " } else { "[ ] " } } else { "" }, line), col);
             }
         }
-        c.text_centered(W / 2, H - 22, &format!("{}/{}   left/right: page", page % known.len() + 1, known.len()), DIM);
+        c.text_centered(W / 2, H - 26, &format!("{}/{}   left/right: page", page % known.len() + 1, known.len()), DIM);
     }
-    c.text_centered(W / 2, H - 14, &format!("[{}] close", pr.back()), DIM);
+    c.text_centered(W / 2, H - 17, &format!("[{}] close", pr.back()), DIM);
 }
 
 pub fn draw_dayend(c: &mut PixelCanvas, sim: &Sim, pr: &Prompts) {
@@ -336,14 +336,14 @@ pub fn draw_title(c: &mut PixelCanvas, t: f32, items: &[String], cursor: usize, 
     // The lamp in the window.
     let flick = 0.8 + 0.2 * (t * 7.0).sin() * (t * 3.1).cos();
     let r = (14.0 * flick) as i32;
-    c.fill_circle(W / 2, 56, r + 8, EMBER1);
-    c.fill_circle(W / 2, 56, r + 4, EMBER2);
-    c.fill_circle(W / 2, 56, r, EMBER4);
-    c.fill_circle(W / 2, 56, r / 2, CREAM);
-    c.rect(W / 2 - 24, 36, 48, 40, EMBER3);
-    c.text_scaled(W / 2 - PixelCanvas::text_width_scaled("HALFWAY", 3) / 2, 88, "HALFWAY", AMBER, 3);
-    c.text_centered(W / 2, 114, "Keep the lamp lit.", DIM);
-    draw_menu(c, 128, items, cursor);
+    c.fill_circle(W / 2, 42, r + 8, EMBER1);
+    c.fill_circle(W / 2, 42, r + 4, EMBER2);
+    c.fill_circle(W / 2, 42, r, EMBER4);
+    c.fill_circle(W / 2, 42, r / 2, CREAM);
+    c.rect(W / 2 - 24, 22, 48, 40, EMBER3);
+    c.text_scaled(W / 2 - PixelCanvas::text_width_scaled("HALFWAY", 3) / 2, 72, "HALFWAY", AMBER, 3);
+    c.text_centered(W / 2, 98, "Keep the lamp lit.", DIM);
+    draw_menu(c, 114, items, cursor);
     if !note.is_empty() {
         c.text_centered(W / 2, H - 10, note, DIM);
     }

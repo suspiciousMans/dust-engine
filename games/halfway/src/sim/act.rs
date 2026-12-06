@@ -67,7 +67,7 @@ impl Sim {
             if !self.sees(eye, s.pos) {
                 continue;
             }
-            let score = dot * 2.0 - dist * 0.35;
+            let score = dot * 14.0 - dist * 0.35;
             if best.map_or(true, |(b, _)| score > b) {
                 best = Some((score, Target::Spot(i)));
             }
