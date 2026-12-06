@@ -148,33 +148,7 @@ pub fn build_script(tc: &Toolchain, src: &Path, out_dir: &Path, opts: &BuildOpti
         return Ok(BuiltScript { name, lib_path, rs_path, hooks: hook_names(), cached: true });
     }
 
-    let api_path = work.join("engine_api.ox");
-    write_if_changed(&api_path, &spec::api_ox_for(opts.profile)).map_err(|e| io("write engine_api.ox", e))?;
-    let entry = work.join("entry.ox");
-    let entry_src = format!("import {:?}\nimport {:?}\n", api_path.display().to_string(), src.display().to_string());
-    write_if_changed(&entry, &entry_src).map_err(|e| io("write entry.ox", e))?;
-
-    let out = Command::new(&tc.oxidized)
-        .arg("build")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&rs_path)
-        .current_dir(&work)
-        .output()
-        .map_err(|e| io("cannot run oxidized", e))?;
-    if !out.status.success() {
-        let text = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
-        // Errors in the entry stub itself can't happen; anything unlabelled is the script.
-        return Err(parse_oxidized_stderr(&text, &file_label));
-    }
-
-    // The transpiler emits private fns; the shim lives outside `mod ox`, so export the hooks.
-    let mut rs = std::fs::read_to_string(&rs_path).map_err(|e| io("read transpiled rust", e))?;
-    for h in &hooks {
-        rs = rs.replace(&format!("\nfn {}(", h.name), &format!("\npub fn {}(", h.name));
-    }
-    let pub_rs_path = work.join(format!("{name}.pub.rs"));
-    std::fs::write(&pub_rs_path, rs).map_err(|e| io("write transpiled rust", e))?;
+    let pub_rs_path = transpile(tc, &work, &src, &name, &rs_path, opts.profile, &hooks, &file_label)?;
     let shim_path = work.join(format!("{name}.shim.rs"));
     let hook_refs: Vec<&_> = hooks.iter().copied().collect();
     std::fs::write(&shim_path, gen_shim_for(opts.profile, &pub_rs_path.display().to_string(), &hook_refs)).map_err(|e| io("write shim", e))?;
@@ -196,6 +170,52 @@ pub fn build_script(tc: &Toolchain, src: &Path, out_dir: &Path, opts: &BuildOpti
     }
     std::fs::rename(&part_path, &lib_path).map_err(|e| io("install library", e))?;
     Ok(BuiltScript { name, lib_path, rs_path, hooks: hook_names(), cached: false })
+}
+
+
+/// Runs `oxidized` on `src` (plus the generated `engine_api.ox`) and writes
+/// `<name>.pub.rs`: the transpiled Rust with the hook functions made `pub`.
+/// Returns its path. Shared by the cdylib build and the static generator.
+#[allow(clippy::too_many_arguments)]
+pub fn transpile(
+    tc: &Toolchain,
+    work: &Path,
+    src: &Path,
+    name: &str,
+    rs_path: &Path,
+    profile: Profile,
+    hooks: &[&super::codegen::HookDef],
+    file_label: &str,
+) -> Result<PathBuf, ScriptDiagnostics> {
+    let io = |what: &str, e: std::io::Error| ScriptDiagnostics::single(file_label, 0, 0, format!("{what}: {e}"));
+    let api_path = work.join("engine_api.ox");
+    write_if_changed(&api_path, &spec::api_ox_for(profile)).map_err(|e| io("write engine_api.ox", e))?;
+    let entry = work.join("entry.ox");
+    let entry_src = format!("import {:?}\nimport {:?}\n", api_path.display().to_string(), src.display().to_string());
+    write_if_changed(&entry, &entry_src).map_err(|e| io("write entry.ox", e))?;
+
+    let out = Command::new(&tc.oxidized)
+        .arg("build")
+        .arg(&entry)
+        .arg("-o")
+        .arg(rs_path)
+        .current_dir(work)
+        .output()
+        .map_err(|e| io("cannot run oxidized", e))?;
+    if !out.status.success() {
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+        // Errors in the entry stub itself can't happen; anything unlabelled is the script.
+        return Err(parse_oxidized_stderr(&text, file_label));
+    }
+
+    // The transpiler emits private fns; the shim lives outside `mod ox`, so export the hooks.
+    let mut rs = std::fs::read_to_string(rs_path).map_err(|e| io("read transpiled rust", e))?;
+    for h in hooks {
+        rs = rs.replace(&format!("\nfn {}(", h.name), &format!("\npub fn {}(", h.name));
+    }
+    let pub_rs_path = work.join(format!("{name}.pub.rs"));
+    std::fs::write(&pub_rs_path, rs).map_err(|e| io("write transpiled rust", e))?;
+    Ok(pub_rs_path)
 }
 
 fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {

@@ -350,6 +350,54 @@ fn behavior_build_cache_skips_the_compilers() {
     assert!(!c.cached && c.lib_path != a.lib_path);
 }
 
+// ---- static (no cdylib) scripts -----------------------------------------
+// `static_demo_gen.rs` is generated: `oxc_scripts static engine/src/script/ox/fixtures
+//  --out engine/src/script/ox/static_demo_gen.rs --engine-path crate`.
+
+#[test]
+fn static_scripts_run_without_any_compiler() {
+    let mut scripts = OxScripts::from_static(static_demo_gen::SCRIPTS).expect("static scripts load");
+    // `behavior` finds the script by stem and never tries to build it.
+    let (mut b, errors) = scripts.behavior(Path::new("scripts/static_demo.ox"), hecs::World::new().spawn(()));
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut api = HeadlessApi::default();
+    b.on_ready(&mut api);
+    assert_eq!(api.logs, vec!["static ready"]);
+    assert_eq!(scripts.runtime().services().flag("static_ready"), 1);
+    b.on_update(&mut api, 0.5);
+    b.on_update(&mut api, 0.5);
+    assert!(near(api.position.0, 1.0), "{:?}", api.position);
+    b.on_trigger_enter(&mut api, "Player");
+    assert_eq!(api.logs.last().unwrap(), "hello Player");
+    b.on_interact(&mut api);
+    assert_eq!(api.logs.last().unwrap(), "interact");
+}
+
+#[test]
+fn a_static_runtime_refuses_to_build() {
+    let rt = OxRuntime::with_static(static_demo_gen::SCRIPTS).unwrap();
+    assert!(rt.is_loaded("static_demo"));
+    let err = rt.reload(Path::new("x.ox")).unwrap_err();
+    assert!(err.items[0].message.contains("statically linked"), "{err}");
+    assert!(rt.build_all().is_empty());
+}
+
+#[test]
+fn static_file_is_in_sync_with_the_fixture() {
+    let Some(tc) = toolchain() else { return };
+    let dir = scratch("static-sync");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/script/ox/fixtures/static_demo.ox");
+    let text = std::fs::read_to_string(&src).unwrap();
+    let hooks = build::codegen::find_hooks(&text, "static_demo.ox").unwrap();
+    let rs_path = dir.join("static_demo.rs");
+    let pub_rs = build::compile::transpile(&tc, &dir, &src, "static_demo", &rs_path, build::spec::Profile::Behavior, &hooks, "static_demo.ox")
+        .unwrap_or_else(|d| panic!("{d}"));
+    let rs = std::fs::read_to_string(pub_rs).unwrap();
+    let want = build::codegen::gen_static_file("crate", &[build::codegen::StaticEntry { name: "static_demo", rs_source: &rs, hooks: &hooks }]);
+    let have = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/script/ox/static_demo_gen.rs")).unwrap();
+    assert!(want == have, "static_demo_gen.rs is stale; regenerate it with `oxc_scripts static` (see the comment above these tests)");
+}
+
 #[test]
 fn flags_timers_text_and_flash_work_from_a_real_script() {
     let Some(tc) = toolchain() else { return };
