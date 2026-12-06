@@ -1,0 +1,25 @@
+[package]
+name = "longwave"
+version = "0.1.0"
+edition = "2021"
+description = "LONGWAVE: a first-person climb up a radio mast in a storm. Built on the Dust engine."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+anyhow = "1.0"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+ron = "0.8"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Own workspace: lives inside the dust-engine tree but builds on its own, so it
+# can be lifted into a standalone repo by swapping the engine path for a git rev.
+[workspace]

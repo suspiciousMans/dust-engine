@@ -1,0 +1,256 @@
+// LONGWAVE: scenes, tapes, logs and endings (engine dialogue format).
+// Triggers: start, land1..7, task0..6, h1..h5, fall0..4, strike1..3, struck,
+// tape0..8, log0..7 (re-readable), final, turnback.
+// Flags: trust_orla, doubt, bond_teague, fleet_warned, turn_back, end_* , tapes,
+// tuned_perfect, chorus_ready, lamp, falls, sparks, shocks.
+(
+scenes: [
+ // ---------------------------------------------------------------- the foot
+ (id: "start", when: "start", lines: [
+   ("CONTROL", "Skerrow Control to Wick. Do you read me? Wick, answer."),
+   ("WICK", "Reading you. Foot of the mast. The hut is dark."),
+   ("CONTROL", "Good. The carrier died at twenty to ten. Every boat off Hallow Reef is steering by a light that will not come on."),
+   ("CONTROL", "Thirty-one boats. The breaker is in the hut. After that it is the mast, one hold at a time."),
+   ("CONTROL", "I will be in your ear the whole way. My name is Orla."),
+ ], choices: [
+   (text: "Understood, Orla. Talk me up.", set: [("trust_orla", 1)], reply: [("ORLA", "That is all I need. Breaker first.")]),
+   (text: "Where is the keeper? Teague?", set: [("doubt", 1)], reply: [("ORLA", "He went up at nine. He is not answering. Breaker first, Wick.")]),
+ ]),
+
+ // ---------------------------------------------------------------- tapes
+ (id: "tape0", when: "tape0", lines: [
+   ("TAPE: PELL, 1947", "First night of the new set. If you can hear this, you climbed. Good."),
+   ("TAPE: PELL, 1947", "Count the rungs. It helps. Do not count the voices."),
+   ("TAPE: PELL, 1947", "There is someone on the radio who is not on the list. She is kind. I do not like it."),
+ ]),
+ (id: "tape1", when: "tape1", lines: [
+   ("TAPE: OKAFOR, 1958", "Okafor, keeper. Pell never came down, and the Board says I must not say so."),
+   ("TAPE: OKAFOR, 1958", "I was called up by Pell's voice on the set. I knew it was not him. I climbed anyway."),
+ ]),
+ (id: "tape2", when: "tape2", lines: [
+   ("TAPE: VANCE, 1974", "They pulled the repeater today. The line box is empty. I have the receipt in my hand."),
+   ("TAPE: VANCE, 1974", "Control still answers me. Clear as a bell. Loud as a bell. Nobody tell the Board."),
+ ]),
+ (id: "tape3", when: "tape3", lines: [
+   ("TAPE: DUNMORE, 1966", "Ellen is not weather. I have logged her every winter. She arrives when the carrier fails."),
+   ("TAPE: DUNMORE, 1966", "She is listening. When the mast is silent she comes closer to hear."),
+ ]),
+ (id: "tape4", when: "tape4", lines: [
+   ("TAPE: OKAFOR, 1958", "Pell's voice thanked me for coming. It said: someone has to be the voice."),
+   ("TAPE: OKAFOR, 1958", "I took the key. This tape is from the day before. I am sorry, whoever you are."),
+ ]),
+ (id: "tape5", when: "tape5", lines: [
+   ("TAPE: ORLA FENN, 1991", "Orla Fenn, relief engineer. Twelve minutes ago I turned the key at the Crown."),
+   ("TAPE: ORLA FENN, 1991", "The storm stopped. The boats came home. And I cannot leave the set. It is the best thing I have ever done and I am so tired."),
+   ("TAPE: ORLA FENN, 1991", "If you have found this, you are my next voice, or you are his."),
+ ]),
+ (id: "tape6", when: "tape6", lines: [
+   ("TAPE: TEAGUE, 2003", "Teague, keeper. I waited at the foot for her. Eleven years it is now, and her voice has not aged."),
+   ("TAPE: TEAGUE, 2003", "She asks after my knees and my tea. I tell her I am fine. We are both lying."),
+ ]),
+ (id: "tape7", when: "tape7", lines: [
+   ("TAPE: TEAGUE, TONIGHT", "Wick, if you are hearing this, I cut the carrier myself at twenty to ten."),
+   ("TAPE: TEAGUE, TONIGHT", "Someone must stand in her place or she stays forever. I am old. It should be me."),
+   ("TAPE: TEAGUE, TONIGHT", "She will tell you to stop me. She is afraid, and she is kind. Do as you think right."),
+ ]),
+ (id: "tape8", when: "tape8", lines: [
+   ("TAPE: ORLA TO TEAGUE", "Do not climb, Hal. I mean it. I will not have you in the wire."),
+   ("TAPE: ORLA TO TEAGUE", "Let the next one come. Let it be a stranger. Please, not you."),
+ ]),
+
+ // ---------------------------------------------------------------- logs
+ (id: "log0", when: "log0", lines: [
+   ("LOG: HUT", "Mast checks, last in Teague's hand: Breaker tripped 21:38. Lamp circuit open."),
+   ("LOG: HUT", "Margin: she says to hold the breaker down a count of ten. Why would the radio say that?"),
+ ]),
+ (id: "log1", when: "log1", lines: [
+   ("LOG: FIRST LANDING", "Aviation lamp: hold a steady hand in the ring. Wind will push. Wait out the push."),
+ ]),
+ (id: "log2", when: "log2", lines: [
+   ("LOG: THE STAYS", "Turnbuckle: left, right, left. It binds in a gust, so wait it out."),
+   ("LOG: THE STAYS", "Line box open. Empty. Repeater gone since 1974."),
+ ]),
+ (id: "log3", when: "log3", lines: [
+   ("LOG: THE ROT", "Fuse panel: the 3 A. NOT the 7. The 7 will cook the set. Someone scratched it twice."),
+ ]),
+ (id: "log4", when: "log4", lines: [
+   ("LOG: FEEDER GALLERY", "Coax splice: it plays four tones. Play them back in the same order."),
+   ("LOG: FEEDER GALLERY", "Written below, fresh: do not go higher if you have people waiting at home."),
+ ]),
+ (id: "log5", when: "log5", lines: [
+   ("LOG: THE WHITEOUT", "Tuning coil: find the note, hold it four seconds. Turn slowly. She likes slow."),
+ ]),
+ (id: "log6", when: "log6", lines: [
+   ("LOG: THE SPARK GAP", "Spark gap: strike it when the arc peaks. Three clean ones. Static builds; clip in and let go of the steel."),
+ ]),
+ (id: "log7", when: "log7", lines: [
+   ("LOG: THE CROWN", "The key is a plain brass key in a plain brass lock. Whoever turns it speaks."),
+   ("LOG: THE CROWN", "The names on the wall are the voices. There is room for one more."),
+ ]),
+
+ // ---------------------------------------------------------------- tasks
+ (id: "task0", when: "task0", lines: [
+   ("ORLA", "Breaker's in. Hear the hum? The mast is alive. The ladder is on the south face."),
+   ("ORLA", "Clip to a ring every time you pass one. I mean every time."),
+ ]),
+ (id: "task1", when: "task1", lines: [
+   ("ORLA", "The lamp! Red as a berry. The fleet can see where the land is, at least."),
+   ("ORLA", "Teague was here. His mug is still warm."),
+ ], choices: [
+   (text: "Warm? Then he is just above us.", set: [("bond_teague", 1)], reply: [("ORLA", "Yes. Maybe. Go gently, Wick.")]),
+   (text: "Orla, how do you know the mug is warm?", set: [("doubt", 1)], reply: [("ORLA", "He told me. When he left. Keep climbing.")]),
+ ]),
+ (id: "task2", when: "task2", lines: [
+   ("ORLA", "The stay is tight. The whole mast just stopped groaning. Well done."),
+   ("ORLA", "The line box is behind you. Do not open it. Please."),
+ ], choices: [
+   (text: "I'm opening it.", set: [("doubt", 1)], reply: [("WICK", "Empty. No repeater. Nothing. Orla, how is your voice reaching me?"), ("ORLA", "...Climb, Wick.")]),
+   (text: "I trust you. I will not.", set: [("trust_orla", 1)], reply: [("ORLA", "Thank you. Not because I deserve it.")]),
+ ]),
+ (id: "task3", when: "task3", lines: [
+   ("ORLA", "The 3 A. Good. You read the log."),
+   ("ORLA", "Teague wrote that, years ago. He keeps everyone safe by writing it down."),
+ ]),
+ (id: "task4", when: "task4", lines: [
+   ("ORLA", "The splice is clean. The carrier is hot. We are on the air. Every set in Hallow Bay can hear this."),
+ ], choices: [
+   (text: "Hail the fleet. Tell them to haul for the harbour.", set: [("fleet_warned", 1)], reply: [("WICK", "All boats, all boats, Skerrow Light. Come about. Keep the red lamp on your port bow. Hallow Reef is under you."), ("ORLA", "They are turning. Wick, they are turning.")]),
+   (text: "Save the air. Climb.", set: [], reply: [("ORLA", "As you say. The fleet is close, though.")]),
+ ]),
+ (id: "task5", when: "task5", lines: [
+   ("ORLA", "That note. The carrier sang it back at us. Did you hear her? Did you hear Ellen?"),
+   ("TEAGUE", "...Wick? Wick, is that you on the air?"),
+ ], choices: [
+   (text: "Teague! Stay where you are.", set: [("bond_teague", 1)], reply: [("TEAGUE", "I am where I need to be, lad. I will wait for you.")]),
+   (text: "Orla, who is he talking to?", set: [("doubt", 1)], reply: [("ORLA", "Everyone. Always. It is what the set does.")]),
+ ]),
+ (id: "task6", when: "task6", lines: [
+   ("ORLA", "That is the last of it. The spark gap is firing. The beam is finished. The beam is finished, Wick."),
+   ("ORLA", "All that is left is the key at the Crown. Teague is up there. Please take your time."),
+ ]),
+
+ // ---------------------------------------------------------------- landings
+ (id: "land1", when: "land1", lines: [
+   ("ORLA", "First landing. That is forty metres. Rest, then the lamp housing. You can rest on any deck, and you can talk to me with the radio key."),
+ ]),
+ (id: "land2", when: "land2", lines: [
+   ("ORLA", "The Stays. The mast sings in the wind, that is only the wire."),
+ ]),
+ (id: "land3", when: "land3", lines: [
+   ("ORLA", "The Rot. Salt has eaten the lattice. Test a hold before you trust it."),
+ ]),
+ (id: "land4", when: "land4", lines: [
+   ("ORLA", "Feeder Gallery. The coax runs out along the arm. It is all open air here, Wick. All of it."),
+   ("ORLA", "I will not think less of you if you go back down. The gallery is the last easy place to turn round."),
+ ], choices: [
+   (text: "Keep climbing.", set: [], reply: [("ORLA", "I thought so. Quietly, then.")]),
+   (text: "I'm going back down. I can't.", set: [("turn_back", 1)], reply: [("ORLA", "Then go. You were brave to get this far."), ("WICK", "I'm sorry.")]),
+ ]),
+ (id: "land5", when: "land5", lines: [
+   ("ORLA", "The Whiteout. You are inside the cloud. Trust your hands and ignore your eyes."),
+ ]),
+ (id: "land6", when: "land6", lines: [
+   ("ORLA", "The Spark Gap. The air tastes of pennies. Static comes up the steel. Clip in and let go when it sings."),
+ ]),
+ (id: "land7", when: "land7", lines: [
+   ("TEAGUE", "I left the door on the latch for you, lad. Come in and sit. The wind is not up here."),
+   ("ORLA", "The Crown. He is at the console. Wick, please."),
+ ]),
+
+ // ---------------------------------------------------------------- heights
+ (id: "h1", when: "h1", lines: [("ORLA", "Sixty metres. The hut is a matchbox. Do not look. Look at the next hold.")]),
+ (id: "h2", when: "h2", lines: [("ORLA", "A hundred. Higher than the lighthouse. The boats have turned their lamps on, little yellow dots.")]),
+ (id: "h3", when: "h3", lines: [("ORLA", "A hundred and fifty. If you fall from here you will not need the radio.")]),
+ (id: "h4", when: "h4", lines: [("ORLA", "Near two hundred. I am listening to every breath you take. Slow them.")]),
+ (id: "h5", when: "h5", lines: [("ORLA", "Two forty. The cloud will end soon, and what is above it is quiet, Wick. Do not be afraid of the quiet.")]),
+
+ // ---------------------------------------------------------------- falls
+ (id: "fall0", when: "fall0", lines: [("ORLA", "Wick? WICK. Talk to me. Say something.")]),
+ (id: "fall1", when: "fall1", lines: [("ORLA", "You fell. Breathe. The deck caught you. It will again, I promise.")]),
+ (id: "fall2", when: "fall2", lines: [("ORLA", "Twice now. Slower. Slower is not weak.")]),
+ (id: "fall3", when: "fall3", lines: [("ORLA", "Three. The mast does not forgive, but I do. Clip in.")]),
+ (id: "fall4", when: "fall4", lines: [("ORLA", "I stopped counting. I will keep catching you in my mind, and that will have to do.")]),
+
+ // ---------------------------------------------------------------- strikes
+ (id: "strike1", when: "strike1", lines: [("ORLA", "Static! You felt it. Now you know what the singing means. Clip in and let go.")]),
+ (id: "strike2", when: "strike2", lines: [("ORLA", "It found you again. It is drawn to the hands on the steel.")]),
+ (id: "strike3", when: "strike3", lines: [("TEAGUE", "I felt that from here, Wick. You are tougher than you look.")]),
+ (id: "struck", when: "struck", lines: [("ORLA", "Alive? Say alive.")]),
+
+ // ---------------------------------------------------------------- the Crown
+ (id: "final_chorus", when: "final", requires: [("chorus_ready", 1)], lines: [
+   ("TEAGUE", "You have the tapes. All nine. Pell, Okafor, Vance, Dunmore, the rest. And Orla, and me."),
+   ("ORLA", "You tuned it perfectly, Wick. The set is a church bell now. There is one thing it has never been asked."),
+   ("WICK", "What?"),
+   ("ORLA", "To let everybody go. All the voices at once. Together. It would take every one of us on the air, and the key, turned the other way."),
+ ], choices: [
+   (text: "Play every tape into the carrier. Turn the key back.", set: [("end_chorus", 1)], reply: [("TEAGUE", "Aye."), ("ORLA", "Thank you.")]),
+   (text: "I will take the key and stay.", set: [("end_stay", 1)], reply: [("ORLA", "Oh, Wick.")]),
+   (text: "Cut the carrier. Let the sea be quiet.", set: [("end_silence", 1)], reply: [("TEAGUE", "You know what that means for the fleet.")]),
+   (text: "Let go of the key and everything.", set: [("end_again", 1)], reply: [("ORLA", "Wick, no..")]),
+ ]),
+ (id: "final_bond", when: "final", requires: [("bond_teague", 1)], lines: [
+   ("TEAGUE", "I will sit the watch, lad. I cut the carrier so someone would have to climb, and she sent you to stop me."),
+   ("TEAGUE", "It is the oldest trade there is. One keeper for one voice. Let me do it."),
+   ("ORLA", "Wick. Whatever he says, you may choose."),
+ ], choices: [
+   (text: "Teague, it is your watch. Go on.", set: [("end_teague", 1)], reply: [("TEAGUE", "Thank you, lad. Tell my sister I said hello. She will not answer, of course.")]),
+   (text: "I will take the key. Orla goes home.", set: [("end_stay", 1)], reply: [("ORLA", "No. No, you cannot.")]),
+   (text: "Cut the carrier. All of it.", set: [("end_silence", 1)], reply: [("TEAGUE", "Then God help the boats.")]),
+   (text: "Let go of the key.", set: [("end_again", 1)], reply: [("ORLA", "Wick!")]),
+ ]),
+ (id: "final_plain", when: "final", lines: [
+   ("TEAGUE", "You came up. I did not think anyone would. Orla knows the rest, I cannot say it."),
+   ("ORLA", "It is a key, Wick. One brass key. Whoever turns it becomes the voice, and the voice keeps the light. I was the last."),
+ ], choices: [
+   (text: "I'll turn the key. Someone has to.", set: [("end_stay", 1)], reply: [("ORLA", "Then I will tell you everything I know. It will take a long time. We have it.")]),
+   (text: "Cut the carrier. End the voice.", set: [("end_silence", 1)], reply: [("TEAGUE", "God help the boats, then.")]),
+   (text: "Let go of the key.", set: [("end_again", 1)], reply: [("ORLA", "Wick!")]),
+ ]),
+],
+
+endings: [
+ (id: "chorus", title: "CHORUS", requires: [("end_chorus", 1)], lines: [
+   "Nine tapes go out over the carrier. Pell, Okafor, Vance, Dunmore, Fenn, Teague, one after another.",
+   "Every voice on the set answers. Then one by one they stop answering, because they have nothing left to say.",
+   "The storm called Ellen goes out like a lamp. The fleet comes home with a clear sky behind it.",
+   "You climb down in the dawn. The radio hut is dark. Orla Fenn is standing in the door, thirty years older than her voice.",
+ ]),
+ (id: "turned", title: "TURNED BACK", requires: [("turn_back", 1)], lines: [
+   "You climb down from the gallery and you walk home across the moor.",
+   "The lamp burns, and the carrier is half finished. It is not enough.",
+   "Thirty-one boats go onto Hallow Reef before morning. Some of them are heard on the radio, calling for a light.",
+   "You are alive. You will be alive for a long time. Somebody else will answer the set tomorrow.",
+ ]),
+ (id: "silence_saved", title: "SILENCE", requires: [("end_silence", 1), ("fleet_warned", 1), ("lamp", 1)], lines: [
+   "You pull the carrier and the mast goes quiet for the first time since 1947.",
+   "The sea comes in anyway, at the foot, listening to nothing. Then it goes away.",
+   "The fleet was warned and the lamp was lit. They find the harbour by eye in the dawn, thirty-one of thirty-one.",
+   "Orla does not speak again. The Board thinks you are a fool. You think you are right.",
+ ]),
+ (id: "silence_lost", title: "SILENCE", requires: [("end_silence", 1)], lines: [
+   "You pull the carrier and the mast goes quiet for the first time since 1947.",
+   "The sea comes in at the foot, listening. The fleet was never warned. Nobody told them where the reef was.",
+   "By morning the wreckage is on the shingle. You are the only keeper left on the Head.",
+   "There will be a long inquiry. Quiet is not the same as safe.",
+ ]),
+ (id: "stay", title: "THE NEXT VOICE", requires: [("end_stay", 1)], lines: [
+   "You turn the key and the whole mast hums. The storm goes still above you.",
+   "Far away, in a kitchen on the mainland, Orla Fenn wakes for the first time in thirty years and hears birds.",
+   "You say the words she said: Skerrow Control to anyone. Do you read me?",
+   "Then a voice says: Wick, I read you. I am climbing. It is a good night to climb.",
+ ]),
+ (id: "teague", title: "THE KEEPER'S WATCH", requires: [("end_teague", 1)], lines: [
+   "Teague turns the key himself and sits down in the chair beside the console.",
+   "Orla's voice stops in the middle of a word. You hear her cry out as she goes, like a bird out of a net.",
+   "You climb down. At the foot of the mast a woman is sitting in the grass, laughing and shaking.",
+   "On the radio a gruff old voice says: Skerrow Control. Quiet night. All boats safe.",
+ ]),
+ (id: "again", title: "AGAIN", requires: [], lines: [
+   "You let go of the key. Everything goes white and then very quiet.",
+   "You wake at the foot of the mast with the hut dark and the radio hissing.",
+   "A voice says: Skerrow Control to Wick. Do you read me?",
+   "The voice is yours.",
+ ]),
+],
+)
