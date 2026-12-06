@@ -2697,6 +2697,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "undelivered"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "image",
+ "log",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"

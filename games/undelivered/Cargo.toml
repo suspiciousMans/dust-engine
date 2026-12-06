@@ -1,0 +1,13 @@
+[package]
+name = "undelivered"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
+image.workspace = true
