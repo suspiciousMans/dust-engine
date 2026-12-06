@@ -10,10 +10,11 @@ out vec4 FragColor;
 
 uniform sampler2D uTex;
 uniform vec3 uFogColor;
+uniform float uFadeOut; // 0 = opaque (default), 1 = invisible; driven by effects::Fade
 
 void main() {
     vec4 texColor = texture(uTex, vUV);
     vec3 lit = texColor.rgb * vLight;
     vec3 withFog = mix(lit, uFogColor, vFogFactor);
-    FragColor = vec4(withFog, texColor.a);
+    FragColor = vec4(withFog, texColor.a * (1.0 - uFadeOut));
 }

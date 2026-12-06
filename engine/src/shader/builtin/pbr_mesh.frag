@@ -23,6 +23,7 @@ uniform sampler2D uMetalRoughMap;
 uniform int uHasNormalMap;
 uniform int uHasMetalRoughMap;
 uniform float uNormalScale;        // 1 = as authored
+uniform float uFadeOut;           // 0 = opaque (default), 1 = invisible; see renderer::fade
 uniform vec4 uBaseColorFactor;     // multiplies the texture (linear rgb, alpha)
 uniform float uRoughness;
 uniform float uMetallic;
@@ -95,7 +96,7 @@ vec3 brdf(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metal, float
 void main() {
     vec4 base = texture(uTex, vUV);
     vec3 albedo = srgbToLinear(base.rgb) * uBaseColorFactor.rgb;
-    float alpha = base.a * uBaseColorFactor.a;
+    float alpha = base.a * uBaseColorFactor.a * (1.0 - uFadeOut);
     if (uUnlit == 1) {
         FragColor = vec4(mix(albedo + uEmissive, uFogColor, vFogFactor), alpha);
         return;

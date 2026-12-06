@@ -1,4 +1,5 @@
 mod bloom;
+pub mod fade;
 mod framebuffer;
 mod grid;
 mod particles;
@@ -287,6 +288,14 @@ impl Renderer {
                 unsafe { b.destroy(gl) };
             }
             self.composite.bloom = None;
+        }
+    }
+
+    /// Applies the bloom look stored in a shader profile's `RenderParams`
+    /// (`None` turns bloom off). Cheap when nothing changed.
+    pub fn apply_profile_bloom(&mut self, gl: &glow::Context, params: &crate::profile::RenderParams) {
+        if self.bloom_settings != params.bloom {
+            self.set_bloom(gl, params.bloom);
         }
     }
 

@@ -20,6 +20,7 @@ in float vFogFactor;
 out vec4 FragColor;
 
 uniform sampler2D uTex;
+uniform float uFadeOut; // 0 = opaque (default), 1 = invisible; driven by effects::Fade
 uniform sampler2D uNormalMap;
 uniform int uHasNormalMap;
 uniform float uRoughness;
@@ -69,7 +70,7 @@ void main() {
 
     if (uLightingMode != 1) {
         // Unlit profile: mirror mesh.vert's `vLight = vec3(1.0)`.
-        FragColor = vec4(mix(texColor.rgb, uFogColor, vFogFactor), texColor.a);
+        FragColor = vec4(mix(texColor.rgb, uFogColor, vFogFactor), texColor.a * (1.0 - uFadeOut));
         return;
     }
 
@@ -111,5 +112,5 @@ void main() {
         color += radiance * shade(N, V, toLight / max(dist, 0.0001), albedo, specColor, shininess);
     }
 
-    FragColor = vec4(mix(color, uFogColor, vFogFactor), texColor.a);
+    FragColor = vec4(mix(color, uFogColor, vFogFactor), texColor.a * (1.0 - uFadeOut));
 }

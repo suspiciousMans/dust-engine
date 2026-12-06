@@ -6776,7 +6776,7 @@ impl Sandbox {
             // except LitNormals meshes (unless that pass is unavailable).
             gl.use_program(Some(program));
             uniforms.upload_frame(gl, &params, view, proj, camera_pos, &point_lights);
-            for (_entity, (transform, mesh_renderer, material)) in
+            for (entity, (transform, mesh_renderer, material)) in
                 self.world.query::<(&Transform, &MeshRenderer, Option<&Material>)>().iter()
             {
                 if normals_pass.is_some() && uses_normals_program(material) {
@@ -6791,7 +6791,13 @@ impl Sandbox {
                     texture.bind(gl, 0);
                     gl.uniform_1_i32(uniforms.tex.as_ref(), 0);
                 }
+                let blended = dust_engine::renderer::fade::begin(
+                    gl,
+                    program,
+                    dust_engine::renderer::fade::entity_alpha(&self.world, entity),
+                );
                 mesh_renderer.mesh.draw(gl);
+                dust_engine::renderer::fade::end(gl, blended);
                 draw_calls += 1;
             }
 
@@ -6803,7 +6809,7 @@ impl Sandbox {
                 gl.uniform_1_i32(normals_uniforms.tex.as_ref(), 0);
                 gl.uniform_1_i32(normals_uniforms.normal_map.as_ref(), 1);
 
-                for (_entity, (transform, mesh_renderer, material)) in
+                for (entity, (transform, mesh_renderer, material)) in
                     self.world.query::<(&Transform, &MeshRenderer, Option<&Material>)>().iter()
                 {
                     let Some(material) = material.filter(|m| uses_normals_program(Some(m))) else {
@@ -6847,7 +6853,13 @@ impl Sandbox {
                     gl.uniform_1_f32(normals_uniforms.roughness.as_ref(), material.roughness);
                     gl.uniform_1_f32(normals_uniforms.metallic.as_ref(), material.metallic);
 
+                    let blended = dust_engine::renderer::fade::begin(
+                        gl,
+                        *normals_program,
+                        dust_engine::renderer::fade::entity_alpha(&self.world, entity),
+                    );
                     mesh_renderer.mesh.draw(gl);
+                    dust_engine::renderer::fade::end(gl, blended);
                     draw_calls += 1;
                 }
 
