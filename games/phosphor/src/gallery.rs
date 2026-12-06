@@ -10,7 +10,7 @@ use crate::game::Game;
 use crate::input::{Input, Key};
 use crate::report::Report;
 use crate::save::Save;
-use crate::shift::{Shift, View};
+use crate::shift::{Guide, Shift, View};
 use crate::story::Story;
 
 struct Audit {
@@ -341,4 +341,50 @@ fn desk_preview() {
         crate::desk::draw(&mut c, &v, 0.0);
         a.check(n, &c);
     }
+}
+
+/// Every lesson panel: `PHOSPHOR_GALLERY=/tmp/coach cargo test -p phosphor coach_gallery`.
+#[test]
+fn coach_gallery() {
+    let story = Story::builtin();
+    let mut a = Audit::new("coach_");
+    // Night 1 guide stages.
+    let mut s = Shift::new(0, 3, &Save::default(), &story);
+    s.record_text();
+    s.tab = Tab::Nav;
+    for (name, g) in [
+        ("plot", Guide::Plot),
+        ("home", Guide::Home),
+        ("rocks", Guide::Second),
+        ("pulse", Guide::Pulse),
+    ] {
+        s.guide = g;
+        s.log.tick(30.0);
+        let mut out = rec();
+        s.render(&mut out, &story);
+        a.check(name, s.console_canvas());
+    }
+    // The three tab lessons.
+    let mut s = Shift::new(3, 3, &Save::default(), &story);
+    s.record_text();
+    s.guide = Guide::Off;
+    let key = story.targets.keys().next().unwrap().clone();
+    s.survey.add(&key, &story);
+    for (n, t) in [("dish_nav", Tab::Nav), ("dish_survey", Tab::Survey)] {
+        s.tab = t;
+        s.log.tick(30.0);
+        let mut out = rec();
+        s.render(&mut out, &story);
+        a.check(n, s.console_canvas());
+    }
+    s.survey.entries.iter_mut().for_each(|e| e.done = true);
+    s.station.tripped[0] = true;
+    for t in [Tab::Nav, Tab::Station] {
+        s.tab = t;
+        s.log.tick(30.0);
+        let mut out = rec();
+        s.render(&mut out, &story);
+        a.check(&format!("breaker_{}", t.label().to_lowercase()), s.console_canvas());
+    }
+    assert!(a.problems.is_empty(), "{}", a.problems.join("\n"));
 }

@@ -9,6 +9,7 @@ use glam::Vec2;
 
 use crate::audio::Sfx;
 use crate::chrome::{self, Badge, Log, Tab};
+use crate::coach::Panel;
 use crate::comms::{CommsEvent, Inbox};
 use crate::desk;
 use crate::input::{Input, Key};
@@ -357,6 +358,7 @@ impl Shift {
         }
 
         self.run_guide(dt, input, story, &mut sfx);
+        self.track_coach();
         self.nudge(dt, story);
         let spawning = self.frac() < self.plan.spawn_until
             && !self.done
@@ -1072,6 +1074,131 @@ impl Shift {
         ]
     }
 
+    /// Anselm's margin note for whatever mechanic is in front of the player.
+    /// Lessons are one-shot: each sets `coach_<id>` when its last step is done.
+    fn coach_panel(&self) -> Option<Panel> {
+        use crate::coach::Step;
+        if self.autopilot || self.bot.is_some() || self.flags.contains("tut_skip") {
+            return None;
+        }
+        let tabs = chrome::tab_rects();
+        let step = |text, done, at| Step { text, done, at };
+        let id = |n: &str| self.flags.contains(&format!("coach_{n}"));
+        // The guided first night, one skill at a time.
+        match self.guide {
+            Guide::Plot => {
+                let drawn = self.nav.ships.iter().any(|s| !s.waypoints.is_empty());
+                return Some(Panel {
+                    title: "ANSELM: PLOT A LINE",
+                    steps: vec![
+                        step("CLICK THE RADAR: DROP POINTS FOR THE SHIP", drawn, None),
+                        step("END ON THE STATION. R-CLICK UNDOES A POINT", false, None),
+                        step("THEN WATCH IT FLY YOUR LINE", false, None),
+                    ],
+                });
+            }
+            Guide::Home => {
+                return Some(Panel {
+                    title: "ANSELM: DOCKING",
+                    steps: vec![
+                        step("CLICK THE RADAR: DROP POINTS FOR THE SHIP", true, None),
+                        step("THE SHIP FOLLOWS YOUR LINE ON ITS OWN", true, None),
+                        step("A SHIP DOCKED IS A SHIP HOME. THAT IS THE JOB", false, None),
+                    ],
+                });
+            }
+            Guide::Second => {
+                return Some(Panel {
+                    title: "ANSELM: ROCKS",
+                    steps: vec![
+                        step("SHIPS HOME", true, None),
+                        step("NEW CONTACT: BEND ITS LINE AROUND ROCKS", false, None),
+                        step("TAB PICKS THE NEXT SHIP", false, None),
+                    ],
+                });
+            }
+            Guide::Pulse => {
+                return Some(Panel {
+                    title: "ANSELM: THE BEACON",
+                    steps: vec![
+                        step("A DRIFTING PILOT CAN BE CALLED BACK", false, None),
+                        step("SPACE FIRES THE BEACON PULSE", self.pulse_flash > 0.0, None),
+                        step("IT COSTS A LITTLE. DO NOT LEAN ON IT", false, None),
+                    ],
+                });
+            }
+            Guide::Lean | Guide::Done | Guide::Off => {}
+        }
+        if self.night == 0 && self.guide != Guide::Done {
+            return None;
+        }
+        // The dish: a first signal to tune.
+        if !id("dish")
+            && self.survey.open() > 0
+            && !self.survey.entries.iter().any(|e| e.done)
+        {
+            let on = self.tab == Tab::Survey;
+            return Some(Panel {
+                title: "ANSELM: THE DISH",
+                steps: vec![
+                    step("F2 OPENS SURVEY", on, Some(tabs[1])),
+                    step("ARROWS TUNE THE DISH. SHIFT: FINE. TAB: SOURCE", self.survey.lock > 0.5, Some(crate::survey::SCOPE)),
+                    step("HOLD ON THE HOT SPOT UNTIL THE LOCK FILLS", false, None),
+                ],
+            });
+        }
+        // Replies have a clock.
+        let pending = self
+            .inbox
+            .items
+            .iter()
+            .any(|i| i.left.is_some() && i.answered.is_none() && !i.lapsed);
+        if !id("reply") && pending {
+            let on = self.tab == Tab::Comms;
+            let read = self.inbox.items.iter().any(|i| i.left.is_some() && i.read);
+            return Some(Panel {
+                title: "ANSELM: A CALL WAITS",
+                steps: vec![
+                    step("F4 OPENS COMMS", on, Some(tabs[3])),
+                    step("UP/DN PICKS A MESSAGE. IT WAITS WHILE YOU READ", on && read, None),
+                    step("1-3 PICKS A REPLY. ENTER SENDS. CLOCK RUNS", false, None),
+                ],
+            });
+        }
+        // Breakers trip.
+        if !id("breaker") && self.station.any_tripped() {
+            let on = self.tab == Tab::Station;
+            return Some(Panel {
+                title: "ANSELM: A BREAKER TRIPPED",
+                steps: vec![
+                    step("F3 OPENS STATION", on, Some(tabs[2])),
+                    step("UP/DN PICKS THE TRIPPED BREAKER", on && self.station.sel_tripped(), None),
+                    step("HOLD ENTER UNTIL IT CLOSES", false, None),
+                ],
+            });
+        }
+        None
+    }
+
+    /// Sets the `coach_` flags as lessons are completed.
+    fn track_coach(&mut self) {
+        let set = |s: &mut Self, n: &str| {
+            s.flags.insert(format!("coach_{n}"));
+        };
+        if self.survey.entries.iter().any(|e| e.done) {
+            set(self, "dish");
+        }
+        if self.inbox.items.iter().any(|i| i.left.is_some() && i.answered.is_some()) {
+            set(self, "reply");
+        }
+        if self.flags.contains("coach_breaker_seen") && !self.station.any_tripped() {
+            set(self, "breaker");
+        }
+        if self.station.any_tripped() && self.tab == Tab::Station {
+            self.flags.insert("coach_breaker_seen".into());
+        }
+    }
+
     /// Draws the console screen into its own canvas.
     fn draw_console(&mut self, story: &Story) {
         let mut c = std::mem::replace(&mut self.console, PixelCanvas::new(1, 1));
@@ -1116,7 +1243,12 @@ impl Shift {
                 kit::hint(&mut c, 252, 14, "1-3", "CAM");
             }
         }
-        chrome::log_box(&mut c, &self.log, self.time);
+        match self.coach_panel() {
+            Some(p) if !self.log.busy() => {
+                crate::coach::draw(&mut c, &p, self.time)
+            }
+            _ => chrome::log_box(&mut c, &self.log, self.time),
+        }
         self.console = c;
     }
 

@@ -148,6 +148,12 @@ impl Log {
     pub fn tick(&mut self, dt: f32) {
         self.typed += dt * 60.0;
     }
+    /// True while the newest message is still typing, and for a moment after.
+    pub fn busy(&self) -> bool {
+        let g = self.group.min(self.lines.len());
+        let all: usize = self.lines[g..].iter().map(|l| l.chars().count()).sum();
+        !self.lines.is_empty() && (self.typed as usize) < all + 200
+    }
     #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.lines.len()
