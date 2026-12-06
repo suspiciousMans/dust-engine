@@ -1,5 +1,6 @@
 //! SMALL HOURS: an all-night diner where the regulars tell you things.
 
+mod audio;
 mod cast;
 mod chars;
 mod dynamic;
@@ -85,6 +86,8 @@ struct Hours {
     shot_pitch: Option<f32>,
     shot_setup: bool,
     mute: bool,
+    audio: Option<audio::Audio>,
+    ev_n: usize,
 }
 
 fn data_dir() -> std::path::PathBuf {
@@ -119,6 +122,8 @@ impl Hours {
             shot_pitch: None,
             shot_setup: false,
             mute: false,
+            audio: None,
+            ev_n: 0,
         };
         let mut i = 1;
         while i < args.len() {
@@ -254,6 +259,10 @@ impl Hours {
 
     fn handle_events(&mut self) {
         for e in self.sim.take_events() {
+            self.ev_n += 1;
+            if let Some(a) = self.audio.as_mut() {
+                a.event(&e, self.ev_n);
+            }
             if let Ev::Banner(s) = e {
                 self.banner = Some((s, 5.0));
             }
@@ -359,6 +368,7 @@ impl Game for Hours {
         r.set_bloom(gl, Some(BloomSettings { threshold: 0.72, knee: 0.2, intensity: 0.6, iterations: 2 }));
         self.renderer = Some(r);
         self.egui = Some(EguiState::new(ctx.gl_arc())?);
+        self.audio = Some(audio::Audio::new(self.mute || self.shot.is_some()));
         if self.shot.is_some() {
             self.slot = 1;
         }
@@ -378,6 +388,9 @@ impl Game for Hours {
         self.pad = ctx.input.last_device() == dust_engine::input::Device::Controller;
         if self.shot.is_some() && !self.shot_setup {
             self.setup_shot();
+        }
+        if let Some(a) = self.audio.as_mut() {
+            a.update(dt, self.screen, &self.sim);
         }
         let nav = self.nav(ctx);
         let nav = if self.screen_t < 0.15 { Nav::default() } else { nav };
