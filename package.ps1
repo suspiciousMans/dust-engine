@@ -4,9 +4,11 @@
 
 .EXAMPLE
     .\package.ps1 -Game sandbox
+    .\package.ps1 -Game phosphor -Zip   # also writes dist\phosphor.zip
 #>
 param(
-    [Parameter(Mandatory = $true)][string]$Game
+    [Parameter(Mandatory = $true)][string]$Game,
+    [switch]$Zip
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,4 +59,12 @@ Get-ChildItem $distDir -Recurse -Directory -Filter ".ox-build" -Force | Remove-I
 Write-Host "Packaged to $distDir" -ForegroundColor Green
 Get-ChildItem $distDir -Recurse | Select-Object -ExpandProperty FullName | ForEach-Object {
     Write-Host "  $($_.Substring($distDir.Length + 1))"
+}
+
+if ($Zip) {
+    $zipPath = Join-Path $root "dist\$Game.zip"
+    if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+    # Folder is included so the archive unpacks to <game>\.
+    Compress-Archive -Path $distDir -DestinationPath $zipPath
+    Write-Host "Zipped to $zipPath" -ForegroundColor Green
 }
