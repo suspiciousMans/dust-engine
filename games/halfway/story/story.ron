@@ -1,0 +1,590 @@
+// HALFWAY: STORY FILE
+// ---------------------------------------------------------------------------
+// Everything the house says lives here. Edit freely: the game reads this file
+// when it starts (a build bakes in the copy next to the exe if present).
+//
+// THE SHAPE OF THE STORY (spoilers):
+//   You keep the Halfway House on Cairn Pass for a week of storms. Every night
+//   a guest arrives from a different decade: the lamp in the window is the
+//   only light the pass keeps, and it is lit in every year at once.
+//   - Hetty Calloway (1968) IS Hettie, the keeper who wrote you the letters.
+//     At dawn on day 4 she chooses whether to stay and become the keeper.
+//   - Ray's song, kept on a cassette, is the lullaby Odo's mother hummed in
+//     2064. The future exists because you kept the tape.
+//   - Tobias's route book is the baseline Priya's 2031 ice data needs.
+//   - Priya's ice cores show the lamp in every layer, and the same keeper.
+//     The letters were never from Hettie to you. They were from you, to you.
+//   - On the eighth night the whole house stands at the door. You decide
+//     whether the lamp is kept, put out, or the door is opened to everyone.
+//
+// FLAGS the game sets: signed_<guest>, saved_<guest>, lost_<guest>, lost_count,
+// all_saved, cold_night, ask:<guest>:<n>. Scenes set: <guest>_t1, <guest>_t2,
+// <guest>_asked, hetty_stays, final_keep / final_leave / final_open.
+//
+// TRIGGERS: intro, arrive_<key>, talk_<key>, event_*, dawn, letter_<day>, finale_full, finale
+(
+    scenes: [
+        // ------------------------------------------------------------ opening
+        (
+            id: "intro",
+            when: "intro",
+            lines: [
+                ("Letter", "The road is closed. The pass will not open for a week."),
+                ("Letter", "The house is yours now. There is only one rule: keep the lamp in the window lit. Whatever comes to the door, keep the lamp lit."),
+                ("Letter", "Wood in the shed. Oil in the barrel. Linen on the shelf. I am sorry I could not stay to show you. Hettie."),
+            ],
+        ),
+        // ------------------------------------------------------------- arrivals
+        (
+            id: "arrive_tobias",
+            when: "arrive_tobias",
+            lines: [
+                ("Tobias", "Mercy. A light. I thought the pass was all dark from the saddle down."),
+                ("Tobias", "Tobias Penhale, mail runner. The Royal Mail does not stop for weather, but I will, if you will have me."),
+                ("You", "There is a room, and a fire. Sign the book."),
+            ],
+        ),
+        (
+            id: "arrive_lise",
+            when: "arrive_lise",
+            lines: [
+                ("Lise", "Do not turn the light up. Please. I am Doctor Aumont, and I would like not to be found."),
+                ("Lise", "I have a case. It must not be seen. If anyone knocks after dark, you have never met me."),
+            ],
+        ),
+        (
+            id: "arrive_ray",
+            when: "arrive_ray",
+            lines: [
+                ("Ray", "Peace, man. Ray Calloway. The van died two bends down, so we walked up toward the only light for miles."),
+                ("Hetty", "I am Hetty. I am his sister. I am also freezing, if anybody is asking."),
+                ("You", "I am the keeper. Two rooms, one fire. We will manage."),
+            ],
+        ),
+        (
+            id: "arrive_hetty",
+            when: "arrive_hetty",
+            lines: [("Hetty", "Is it always this quiet? Ray never stops talking, so I have forgotten what quiet sounds like.")],
+        ),
+        (
+            id: "arrive_marta",
+            when: "arrive_marta",
+            lines: [
+                ("Marta", "Ranger Voss. My ankle is not what it used to be. Neither, apparently, is your house."),
+                ("Marta", "On my map this place is a ruin. No roof since sixty-nine. I was walking to the ruin, and you are sitting in it."),
+            ],
+        ),
+        (
+            id: "arrive_jun",
+            when: "arrive_jun",
+            lines: [
+                ("Jun", "Okay. Do you have a phone? A landline? A working one? Mine says no service, which is fair, honestly."),
+                ("Jun", "Jun Okafor. Systems. I was supposed to be at a desk in Seattle by midnight. The date matters. You will see why."),
+            ],
+        ),
+        (
+            id: "arrive_priya",
+            when: "arrive_priya",
+            lines: [
+                ("Priya", "Dr. Nair, glaciology. The ice on this pass is nine hundred years old and it is shrinking in front of my eyes."),
+                ("Priya", "I had thought the satellite photos were wrong. They were not. Your lamp is in them. In every image, going back a century. Why is that?"),
+            ],
+        ),
+        (
+            id: "arrive_odo",
+            when: "arrive_odo",
+            lines: [
+                ("Odo", "Hello. I knocked very politely. Is this the house with the lamp?"),
+                ("Odo", "My name is Odo. I am nine. I walked up from a place where the pass is a road, and there is no storm, and nobody lives here."),
+                ("You", "Come in. Sit by the fire."),
+            ],
+        ),
+        // ------------------------------------------------------------- Tobias
+        (
+            id: "talk_tobias_1",
+            when: "talk_tobias",
+            lines: [
+                ("Tobias", "I carry the post over the pass every Friday. Forty miles, and not a letter lost in eleven years."),
+                ("Tobias", "This is my book. Every stage, every hut, every hour. If I am ever late, someone will read it and know where I was."),
+            ],
+            choices: [
+                (text: "That sounds lonely.", set: [("tobias_t1", 1)], reply: [("Tobias", "It is a good loneliness. It has a purpose.")]),
+                (text: "Keep it safe. Someone may need it.", set: [("tobias_t1", 1)], reply: [("Tobias", "Funny thing to say. I will, of course. I always do.")]),
+            ],
+        ),
+        (
+            id: "talk_tobias_2",
+            when: "talk_tobias",
+            requires: [("tobias_t1", 1)],
+            lines: [
+                ("Tobias", "The storm is getting worse. I could still make the next hut by morning."),
+                ("Tobias", "Nobody has ever been lost on my route. I would hate to be the first."),
+            ],
+            choices: [
+                (text: "Stay. The road will keep.", set: [("tobias_asked", 1), ("tobias_stays", 1)], reply: [("Tobias", "Then I will. One night. The post can wait a night.")]),
+                (text: "Go if you must.", set: [("tobias_asked", 1)], reply: [("Tobias", "Ha. You do not mean that. Nobody means that.")]),
+            ],
+        ),
+        // --------------------------------------------------------------- Lise
+        (
+            id: "talk_lise_1",
+            when: "talk_lise",
+            lines: [
+                ("Lise", "I was a surgeon. There are people who want what is in my case, and other people who want me to stop."),
+                ("Lise", "You have no idea what year it is, do you. Nor do I, in here. Everything is so slow."),
+            ],
+            choices: [
+                (text: "What is in the case?", set: [("lise_t1", 1)], reply: [("Lise", "Sulfa. Penicillin. Sixty ampoules. Enough to be shot for.")]),
+                (text: "You are safe here.", set: [("lise_t1", 1), ("trust", 1)], reply: [("Lise", "Do not say that. It is the sort of thing that tempts the world.")]),
+            ],
+        ),
+        (
+            id: "talk_lise_2",
+            when: "talk_lise",
+            requires: [("lise_t1", 1)],
+            lines: [
+                ("Lise", "They search the passes after dark. If they see a lit window, they will come in."),
+                ("Lise", "Draw the curtains downstairs, keep the lights low, and put my case behind the flour sacks in the larder."),
+            ],
+            choices: [
+                (text: "I will do it.", set: [("lise_asked", 1)], reply: [("Lise", "Thank you. Hettie said you would.")]),
+            ],
+        ),
+        // ---------------------------------------------------------------- Ray
+        (
+            id: "talk_ray_1",
+            when: "talk_ray",
+            lines: [
+                ("Ray", "I write songs. Mostly bad ones. I wrote one on the way up the mountain tonight, and it is the only good one I have ever written."),
+                ("Ray", "It is called Halfway. I would not play it for anyone. Hetty says I am scared."),
+            ],
+            choices: [
+                (text: "Play it for the house.", set: [("ray_t1", 1), ("ray_asked", 1)], reply: [("Ray", "Ha. Not yet. After supper. When the fire is right.")]),
+                (text: "Hetty is usually right.", set: [("ray_t1", 1)], reply: [("Ray", "She is always right. It is her worst quality.")]),
+            ],
+        ),
+        (
+            id: "talk_ray_2",
+            when: "talk_ray",
+            requires: [("ray_t1", 1)],
+            lines: [
+                ("Ray", "I broke a string on the climb. Silk. Real silk, my grandmother's trick. You would not have any, would you?"),
+                ("Ray", "And put a record on. Not mine. Something that makes the room warmer."),
+            ],
+            choices: [(text: "Check the desk drawer.", set: [("ray_asked", 1)], reply: [("Ray", "Far out.")])],
+        ),
+        (
+            id: "event_ray_song",
+            when: "event_ray_song",
+            lines: [
+                ("Ray", "Okay. Okay. Here it is."),
+                ("Ray", "I would not stay and I could not go, so I kept a lamp for those who do not know. Halfway home, halfway gone. The light stays on."),
+                ("Hetty", "That is the best thing you have ever written."),
+                ("Ray", "I know. It scares me. I put it on a tape, in case I forget it."),
+            ],
+            choices: [(text: "Ask for the tape.", set: [("ray_song", 1), ("ray_gave_tape", 1)], reply: [("Ray", "Keep it. Somebody should have it. A song like that needs a house.")])],
+        ),
+        // -------------------------------------------------------------- Hetty
+        (
+            id: "talk_hetty_1",
+            when: "talk_hetty",
+            lines: [
+                ("Hetty", "I have been Ray's little sister my whole life. I have a name, you know. Henrietta. Nobody uses it."),
+                ("Hetty", "Back home I keep the books at a hardware store. Seven years. I can add anything in my head. It is the only thing I am good at."),
+            ],
+            choices: [
+                (text: "That is a real thing to be good at.", set: [("hetty_t1", 1), ("hetty_talked", 1)], reply: [("Hetty", "You are the first person to say so. Thank you.")]),
+                (text: "What do you want to be good at?", set: [("hetty_t1", 1), ("hetty_talked", 1)], reply: [("Hetty", "...Staying somewhere. Isn't that a ridiculous thing to want?")]),
+            ],
+        ),
+        (
+            id: "talk_hetty_2",
+            when: "talk_hetty",
+            requires: [("hetty_t1", 1)],
+            lines: [
+                ("Hetty", "I have been looking at this house all evening. Every stair, every hook. I know where the spare key is. I do not know how I know."),
+                ("Hetty", "Ray wants to go back down at dawn. I do not know that I do."),
+            ],
+            choices: [(text: "It is your choice, Henrietta.", set: [("hetty_asked", 1)], reply: [("Hetty", "Henrietta. Hettie. Yes. That is how it sounds when I am brave.")])],
+        ),
+        (
+            id: "event_hetty_dawn",
+            when: "event_hetty_dawn",
+            lines: [
+                ("Hetty", "Ray is packing. The van will not start, but he does not mind. He would walk to the coast if I asked him to."),
+                ("Hetty", "I read the letter on your desk this morning. The one that says keep the lamp lit. It is in my handwriting."),
+                ("Hetty", "Or it will be."),
+            ],
+            choices: [
+                (text: "Stay, if you want to.", set: [("hetty_decided", 1), ("hetty_stays", 1)], reply: [("Hetty", "Then I will write that letter. I have wanted to stay somewhere my whole life.")]),
+                (text: "Go home with Ray.", set: [("hetty_decided", 1)], reply: [("Hetty", "Then the letters come from somewhere else. Someone, or something. I hope it is kind.")]),
+            ],
+        ),
+        // -------------------------------------------------------------- Marta
+        (
+            id: "talk_marta_1",
+            when: "talk_marta",
+            lines: [
+                ("Marta", "Nineteen eighty-three, fourteen years a ranger. I have never once sat in a house on this pass."),
+                ("Marta", "The old map says the keeper vanished in the winter of sixty-nine. Was she fat? Thin? Did she have a cat?"),
+            ],
+            choices: [
+                (text: "She wrote me letters.", set: [("marta_t1", 1)], reply: [("Marta", "Nobody wrote letters to a ruin. This is the strangest thing I have ever done.")]),
+                (text: "I am the keeper now.", set: [("marta_t1", 1)], reply: [("Marta", "Right. Of course you are.")]),
+            ],
+        ),
+        (
+            id: "talk_marta_2",
+            when: "talk_marta",
+            requires: [("marta_t1", 1)],
+            lines: [
+                ("Marta", "My radio is dead. Batteries. I have been telling the valley I am fine for two days and they have not heard a word."),
+                ("Marta", "If I can reach the station, they will not send up the helicopter. It will not fly in this. It will crash."),
+            ],
+            choices: [(text: "Let me look.", set: [("marta_asked", 1)], reply: [("Marta", "Thank you.")])],
+        ),
+        (
+            id: "event_marta_radio",
+            when: "event_marta_radio",
+            lines: [
+                ("Marta", "Station, this is Voss. Station, this is Voss. Come in."),
+                ("Radio", "...Voss. We have you. We have been trying for three days. We thought the house was gone."),
+                ("Marta", "No. It is here. It has always been here. Tell them not to fly."),
+            ],
+        ),
+        // ---------------------------------------------------------------- Jun
+        (
+            id: "talk_jun_1",
+            when: "talk_jun",
+            lines: [
+                ("Jun", "In four hours every machine on Earth stops. That is what they told us. A two-digit year. I am the guy who is supposed to be there when it happens."),
+                ("Jun", "Look at your clocks. They are all slightly slow, and the great clock upstairs has no maker's mark. What is this place?"),
+            ],
+            choices: [
+                (text: "The Halfway House.", set: [("jun_t1", 1)], reply: [("Jun", "Halfway between what? Seriously. Between what?")]),
+                (text: "It is just an inn.", set: [("jun_t1", 1)], reply: [("Jun", "Right. And my phone is just broken.")]),
+            ],
+        ),
+        (
+            id: "talk_jun_2",
+            when: "talk_jun",
+            requires: [("jun_t1", 1)],
+            lines: [
+                ("Jun", "I need a landline. There is a junction box by the kitchen stairs. If the phone line could be reseated, I could call the office."),
+                ("Jun", "And I want to be sensible at midnight. In a room with a fire and people. I do not want to be alone for it."),
+            ],
+            choices: [(text: "Stay with us at midnight.", set: [("jun_asked", 1)], reply: [("Jun", "Okay. Okay. That helps more than you know.")])],
+        ),
+        (
+            id: "event_midnight",
+            when: "event_midnight",
+            lines: [
+                ("Jun", "Ten. Nine. Eight."),
+                ("Jun", "Three. Two. One."),
+                ("Jun", "...Nothing. The lights are still on. The fridge still hums. It is all fine."),
+                ("Jun", "But your clocks. Look. Every one of them has stopped on the same minute. Not mine. Yours."),
+            ],
+            choices: [(text: "That is the house. It keeps every year's midnight.", set: [("jun_midnight", 1)], reply: [("Jun", "Then I was never in danger. I was just early.")])],
+        ),
+        (
+            id: "event_call",
+            when: "event_call",
+            lines: [
+                ("Jun", "Dial tone. A real one. From a phone that was never wired to anything."),
+                ("Jun", "Hello? Hello, this is Okafor. I am fine. Tell them I am fine. ...They are not answering, but the line is open."),
+            ],
+            choices: [(text: "Let him have the phone.", set: [("jun_called", 1)], reply: [("Jun", "Somebody out there heard me. I could feel it.")])],
+        ),
+        // -------------------------------------------------------------- Priya
+        (
+            id: "talk_priya_1",
+            when: "talk_priya",
+            lines: [
+                ("Priya", "Every ice layer has a bright band in it, a hundred and twenty years deep. I thought it was volcanic ash. It is not. It is a lamp."),
+                ("Priya", "A single point of light recorded in the snow, year after year. And a person standing next to it. Always the same person."),
+            ],
+            choices: [
+                (text: "Show me.", set: [("priya_t1", 1)], reply: [("Priya", "I have a drawing. You will not like how it looks. It looks like you.")]),
+                (text: "Ice remembers.", set: [("priya_t1", 1)], reply: [("Priya", "Yes. Doesn't it. But it should not remember you.")]),
+            ],
+        ),
+        (
+            id: "talk_priya_2",
+            when: "talk_priya",
+            requires: [("priya_t1", 1)],
+            lines: [
+                ("Priya", "My instruments are dead. I need a charge, and I need a baseline: an old route book, one that logs a century of weather on this pass."),
+                ("Priya", "A man left one here. In 1926. I read his name in an archive and thought nobody could have kept it."),
+            ],
+            choices: [(text: "I kept it.", set: [("priya_asked", 1)], reply: [("Priya", "Then the loop is closed. Oh, this is going to be a very strange paper.")])],
+        ),
+        (
+            id: "event_priya_data",
+            when: "event_priya_data",
+            lines: [
+                ("Priya", "Route book, ice cores, lamp. It all lines up. The band is in every layer, 1926 onward."),
+                ("Priya", "And in the oldest photograph we have, there is a figure in the window. I always thought it was a smudge."),
+                ("Priya", "It is you. It has always been you. The letters were never from Hettie. They were from you, to you."),
+            ],
+            choices: [(text: "Then I wrote them for the one who needed them.", set: [("priya_data", 1)], reply: [("Priya", "That is a horrible, wonderful thing. I will get these readings home. I swear it.")])],
+        ),
+        // ---------------------------------------------------------------- Odo
+        (
+            id: "talk_odo_1",
+            when: "talk_odo",
+            lines: [
+                ("Odo", "I am not supposed to be here. My mother said the mountain was closed. But the lamp was on, and nobody else's was."),
+                ("Odo", "Is it true you keep it lit for everyone? Even for people who have not been born yet?"),
+            ],
+            choices: [
+                (text: "Especially for them.", set: [("odo_t1", 1)], reply: [("Odo", "Good. I thought so.")]),
+                (text: "It is just a lamp.", set: [("odo_t1", 1)], reply: [("Odo", "You can pretend, if you like. I know it is not.")]),
+            ],
+        ),
+        (
+            id: "talk_odo_2",
+            when: "talk_odo",
+            requires: [("odo_t1", 1)],
+            lines: [
+                ("Odo", "My mother hummed a tune every night. She said it came from a man called Ray who left a tape in a drawer. I have never heard the real thing."),
+                ("Odo", "Is the tape in the drawer? Can it be played in the common room, please? I have never been in a room with warm air in it."),
+            ],
+            choices: [(text: "I will find it.", set: [("odo_asked", 1)], reply: [("Odo", "Thank you. Thank you, keeper.")])],
+        ),
+        (
+            id: "event_odo",
+            when: "event_odo",
+            lines: [
+                ("Odo", "Halfway home, halfway gone. The light stays on."),
+                ("Odo", "That is it. That is exactly it. She always stopped before the last line, because she did not know how it ended."),
+                ("Odo", "Is the mountain still there in the morning?"),
+            ],
+            choices: [(text: "It is there. It always is.", set: [("odo_comforted", 1)], reply: [("Odo", "Then I can go to sleep.")])],
+        ),
+        // ------------------------------------------------------------- dawns
+        (
+            id: "d2_dawn_a",
+            when: "dawn",
+            requires: [("saved_tobias", 1)],
+            lines: [("", "Tobias is gone before light. On the desk, a book, tied with string. The last page says: Halfway House, 1926, warm.")],
+        ),
+        (
+            id: "d2_dawn_b",
+            when: "dawn",
+            requires: [("lost_tobias", 1)],
+            lines: [("", "Tobias is gone before light. He left his book, and the door open. The post did not go through.")],
+        ),
+        (
+            id: "d4_dawn_a",
+            when: "dawn",
+            requires: [("saved_lise", 1)],
+            lines: [("", "Lise leaves a note: She was never here. Thank you for that. The case went with her. A spool of silk thread stays.")],
+        ),
+        (
+            id: "d4_dawn_b",
+            when: "dawn",
+            requires: [("lost_lise", 1)],
+            lines: [("", "Lise is gone. A drawn curtain, a cold cup. Nobody came for her. She went anyway.")],
+        ),
+        (
+            id: "d5_dawn_a",
+            when: "dawn",
+            requires: [("saved_ray", 1), ("hetty_stays", 1)],
+            lines: [("", "Ray goes down alone, singing. Hetty stands in the door, and does not follow. On the desk, a cassette tape, labelled in her handwriting.")],
+        ),
+        (
+            id: "d5_dawn_b",
+            when: "dawn",
+            requires: [("saved_ray", 1)],
+            lines: [("", "They go down together, arguing about the van. On the desk, a cassette tape, and a note: for whoever needs it.")],
+        ),
+        (
+            id: "d5_dawn_c",
+            when: "dawn",
+            requires: [("lost_ray", 1)],
+            lines: [("", "Ray and Hetty are gone. The van is still two bends down. There is no tape.")],
+        ),
+        (
+            id: "d6_dawn_a",
+            when: "dawn",
+            requires: [("saved_marta", 1)],
+            lines: [("", "Marta limps out under a clear sky. A signal flare is left on the desk. Far off, a helicopter that was never going to need to fly.")],
+        ),
+        (
+            id: "d6_dawn_b",
+            when: "dawn",
+            requires: [("lost_marta", 1)],
+            lines: [("", "Marta's bed is stripped. The radio has stopped crackling. Somewhere a valley is still waiting to hear.")],
+        ),
+        (
+            id: "d7_dawn_a",
+            when: "dawn",
+            requires: [("saved_jun", 1)],
+            lines: [("", "Jun leaves a cable coiled on the desk and a sticky note: Everything still works. Thank you for the midnight.")],
+        ),
+        (
+            id: "d7_dawn_b",
+            when: "dawn",
+            requires: [("lost_jun", 1)],
+            lines: [("", "Jun's chair is empty. His phone is on the table, face down, battery gone.")],
+        ),
+        (
+            id: "d8_dawn_a",
+            when: "dawn",
+            requires: [("saved_priya", 1)],
+            lines: [("", "Priya leaves with her instruments humming. A packet of seeds is left on the desk: for when the ice has gone.")],
+        ),
+        (
+            id: "d8_dawn_b",
+            when: "dawn",
+            requires: [("lost_priya", 1)],
+            lines: [("", "Priya's instruments are all that is left. They are still logging. The graph goes flat.")],
+        ),
+        // ------------------------------------------------------------ letters
+        (
+            id: "letter_1",
+            when: "letter_1",
+            lines: [
+                ("Hettie", "If you are reading this, you lit the lamp. Good. Do not let anyone talk you out of it."),
+                ("Hettie", "They will say they are from a long time ago. Some of them will be from a long time from now. Treat them all alike. They are cold."),
+            ],
+        ),
+        (
+            id: "letter_2",
+            when: "letter_2",
+            lines: [
+                ("Hettie", "A doctor may come. She will ask you for darkness. Give it to her. Darkness is sometimes the kinder lamp."),
+                ("Hettie", "The house keeps every year's midnight. Do not be alarmed by clocks."),
+            ],
+        ),
+        (
+            id: "letter_3",
+            when: "letter_3",
+            lines: [
+                ("Hettie", "Two young people. A brother and a sister. Be kind to the sister. She is braver than she knows."),
+                ("Hettie", "I should not tell you what she decides. It would not be fair on her. Or on you."),
+            ],
+        ),
+        (
+            id: "letter_4",
+            when: "letter_4",
+            lines: [
+                ("Hettie", "A ranger will find us on the map and think we are a ruin. We are only early. Or late. It is hard to say from inside."),
+                ("Hettie", "The great clock stops sometimes. Go up and wind it. It is the one thing in the house that needs hands."),
+            ],
+        ),
+        (
+            id: "letter_5a",
+            when: "letter_5",
+            requires: [("hetty_stays", 1)],
+            lines: [
+                ("Hettie", "I stayed. I am writing this at the desk where you are sitting. I know it is odd."),
+                ("Hettie", "A man will come tonight who is afraid of midnight. Sit with him. It is all any of us wanted."),
+            ],
+        ),
+        (
+            id: "letter_5b",
+            when: "letter_5",
+            lines: [
+                ("Hettie", "I did not stay. Someone kept the lamp anyway. I do not know who. You do, now."),
+                ("Hettie", "A man will come tonight who is afraid of midnight. Sit with him. It is all any of us wanted."),
+            ],
+        ),
+        (
+            id: "letter_6",
+            when: "letter_6",
+            lines: [
+                ("Hettie", "The scientist will show you a drawing. Do not be afraid of it."),
+                ("Hettie", "The letters were never from me. They were never from anyone else. You knew that already."),
+            ],
+        ),
+        (
+            id: "letter_7",
+            when: "letter_7",
+            lines: [
+                ("You", "A child is coming. He will want a lullaby. Give it to him. It is the last of the loops and the first of the next."),
+                ("You", "Tomorrow is the longest night. Whatever you decide, decide it with the lamp lit."),
+            ],
+        ),
+        // ------------------------------------------------------------- finale
+        (
+            id: "finale_full",
+            when: "finale_full",
+            requires: [("all_saved", 1)],
+            lines: [
+                ("", "Before dawn, there are knocks at every door. Not one at a time: all of them at once."),
+                ("", "Tobias with his book. Lise with her case. Ray, and Hetty with her ledger. Marta, Jun, Priya, and Odo, nine years old, holding the tape."),
+                ("Hettie", "You kept the lamp. Every one of us is here because you did. Now: what do you do with it?"),
+            ],
+            choices: [
+                (text: "Open every door. Let the house be a house.", set: [("final_open", 1)], reply: [("Hettie", "Yes. Oh, yes.")]),
+                (text: "Keep the lamp. Stay.", set: [("final_keep", 1)], reply: [("Hettie", "Then the loop holds.")]),
+                (text: "Put out the lamp. Walk down with them.", set: [("final_leave", 1)], reply: [("Hettie", "Then the loop breaks, and everything we are goes on without us.")]),
+            ],
+        ),
+        (
+            id: "finale",
+            when: "finale",
+            lines: [
+                ("", "The longest night turns. The storm is thinning. At the door there is a knock, and then a long, kind silence."),
+                ("Hettie", "You have kept the lamp lit for a week. The pass will open at dawn. That is all the house ever asks."),
+                ("Hettie", "Stay, or go. Either way, it was kept."),
+            ],
+            choices: [
+                (text: "Keep the lamp. Stay.", set: [("final_keep", 1)], reply: [("Hettie", "Then you are the keeper.")]),
+                (text: "Put out the lamp. Walk down.", set: [("final_leave", 1)], reply: [("Hettie", "Then the house sleeps, and someone else will light it.")]),
+            ],
+        ),
+    ],
+    endings: [
+        (
+            id: "cold_night",
+            title: "THE COLD NIGHT",
+            requires: [("cold_night", 1)],
+            lines: [
+                "The lamp went out. For a long moment, the house was just a house.",
+                "Then the dark came in, and the rooms forgot every year but this one.",
+                "In the spring, a ranger finds a ruin on a map and decides not to climb.",
+            ],
+        ),
+        (
+            id: "full_house",
+            title: "THE FULL HOUSE",
+            requires: [("final_open", 1)],
+            lines: [
+                "Every door opens, and every year walks in.",
+                "Tobias hands Hettie the post. Lise sets down her case. Ray plays, and Odo hums the last line he never knew.",
+                "At dawn, the pass opens, and nobody leaves. The Halfway House is halfway between everything, and it is warm.",
+                "You keep the lamp, but you are not alone with it. You have never been alone with it.",
+            ],
+        ),
+        (
+            id: "lamp_kept",
+            title: "THE LAMP KEPT",
+            requires: [("final_keep", 1)],
+            lines: [
+                "You stay. The pass opens at dawn and closes again in a month.",
+                "Years go by in the window, one after another. Guests come, from a time you cannot name.",
+                "You write letters, now. Short ones. You know exactly who they are for.",
+            ],
+        ),
+        (
+            id: "dawn_road",
+            title: "THE DAWN ROAD",
+            requires: [("final_leave", 1)],
+            lines: [
+                "You put out the lamp and walk down in the first grey light.",
+                "Behind you, the house gets smaller, and then it is only snow.",
+                "Somewhere on the road, someone else is walking up toward it. You hold the door as you pass.",
+            ],
+        ),
+        (
+            id: "unkept",
+            title: "UNKEPT",
+            lines: [
+                "Nobody remembers who kept the lamp.",
+                "The pass is only a pass, and the house a place where the wind lives.",
+            ],
+        ),
+    ],
+)

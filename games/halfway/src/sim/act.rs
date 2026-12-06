@@ -264,7 +264,7 @@ impl Sim {
         self.player.hand = None;
     }
 
-    fn press_spot(&mut self, i: usize) {
+    pub(super) fn press_spot(&mut self, i: usize) {
         let s = self.furn.spots[i];
         let held = self.player.hand;
         match s.kind {
@@ -488,7 +488,7 @@ impl Sim {
         }
     }
 
-    fn press_guest(&mut self, g: GuestId) {
+    pub(super) fn press_guest(&mut self, g: GuestId) {
         let held = self.player.hand;
         if let Some(h) = held {
             if h.item.is_dish() || h.item.is_keepsake() {

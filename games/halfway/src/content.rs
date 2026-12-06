@@ -196,7 +196,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 17.6,
         last_night: 3,
         look: Look { coat: [0.36, 0.38, 0.3], trim: [0.25, 0.27, 0.2], pants: [0.28, 0.3, 0.25], hat: Hat::Beret, hat_col: [0.18, 0.2, 0.3], acc: Acc::MedBag, acc_col: [0.3, 0.32, 0.24], long: true, hair: [0.12, 0.09, 0.08], long_hair: true, skin: [0.88, 0.72, 0.6], ..L },
-        comfy: 15.0,
+        comfy: 12.0,
         fav: Item::Bread,
         asks: &[
             ask("Bread, if it can be spared. She will not take more than her share.", AskKind::Eat(Item::Bread)),
@@ -216,7 +216,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 17.0,
         last_night: 4,
         look: Look { coat: [0.78, 0.5, 0.15], trim: [0.5, 0.2, 0.2], pants: [0.2, 0.3, 0.55], hat: Hat::Headband, hat_col: [0.8, 0.2, 0.3], acc: Acc::Guitar, hair: [0.28, 0.17, 0.1], long_hair: true, skin: [0.86, 0.66, 0.54], ..L },
-        comfy: 14.0,
+        comfy: 12.0,
         fav: Item::Tea,
         asks: &[
             ask("Hot tea, plenty of it.", AskKind::Eat(Item::Tea)),
@@ -236,7 +236,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 17.0,
         last_night: 4,
         look: Look { coat: [0.85, 0.45, 0.2], trim: [0.6, 0.3, 0.15], pants: [0.25, 0.25, 0.32], hat: Hat::Bow, hat_col: [0.9, 0.85, 0.3], hair: [0.55, 0.25, 0.12], long_hair: true, scale: 0.94, skin: [0.9, 0.72, 0.62], ..L },
-        comfy: 15.0,
+        comfy: 13.0,
         fav: Item::Soup,
         asks: &[
             ask("A seat by the fire.", AskKind::Warm),
@@ -256,7 +256,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 18.0,
         last_night: 5,
         look: Look { coat: [0.2, 0.34, 0.24], trim: [0.5, 0.45, 0.2], pants: [0.3, 0.28, 0.2], hat: Hat::RangerHat, hat_col: [0.25, 0.3, 0.2], acc: Acc::Lanyard, hair: [0.55, 0.4, 0.2], skin: [0.88, 0.7, 0.58], ..L },
-        comfy: 16.0,
+        comfy: 14.0,
         fav: Item::Soup,
         asks: &[
             ask("Soup, a lot of it.", AskKind::Eat(Item::Soup)),
@@ -276,7 +276,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 17.5,
         last_night: 6,
         look: Look { coat: [0.42, 0.44, 0.48], trim: [0.2, 0.2, 0.25], pants: [0.2, 0.22, 0.3], hat: Hat::None, acc: Acc::Glasses, hair: [0.08, 0.07, 0.07], skin: [0.62, 0.45, 0.34], ..L },
-        comfy: 17.0,
+        comfy: 14.0,
         fav: Item::Tea,
         asks: &[
             ask("Something hot and strong to drink.", AskKind::Eat(Item::Tea)),
@@ -296,7 +296,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 17.0,
         last_night: 7,
         look: Look { coat: [0.78, 0.82, 0.86], trim: [0.2, 0.7, 0.75], pants: [0.2, 0.25, 0.32], hat: Hat::Beanie, hat_col: [0.15, 0.55, 0.6], acc: Acc::Backpack, acc_col: [0.8, 0.4, 0.15], hair: [0.1, 0.08, 0.08], skin: [0.72, 0.52, 0.4], ..L },
-        comfy: 18.0,
+        comfy: 15.0,
         fav: Item::Tea,
         asks: &[
             ask("Warmth. Real warmth. She can no longer feel her hands.", AskKind::Warm),
@@ -316,7 +316,7 @@ pub static GUESTS: [GuestDef; 8] = [
         arrive_hour: 19.0,
         last_night: 7,
         look: Look { coat: [0.9, 0.75, 0.15], trim: [0.5, 0.4, 0.1], pants: [0.25, 0.3, 0.4], hat: Hat::Hood, hat_col: [0.9, 0.75, 0.15], scale: 0.66, hair: [0.15, 0.1, 0.08], skin: [0.8, 0.6, 0.48], ..L },
-        comfy: 16.0,
+        comfy: 14.0,
         fav: Item::Soup,
         asks: &[
             ask("Soup. He has never had soup that was not from a packet.", AskKind::Eat(Item::Soup)),

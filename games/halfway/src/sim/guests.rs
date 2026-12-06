@@ -152,7 +152,7 @@ impl Sim {
     }
 
     /// The player speaks to a new arrival: their scene, then the register.
-    pub(super) fn start_arrival(&mut self, g: GuestId) {
+    pub fn start_arrival(&mut self, g: GuestId) {
         self.guest_mut(g).greeted = true;
         self.guest_mut(g).state = GState::Waiting;
         let when = format!("arrive_{}", g.key());

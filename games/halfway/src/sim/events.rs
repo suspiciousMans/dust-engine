@@ -49,13 +49,13 @@ impl Sim {
         if day == 2 && crossing(prev, now, 22.5) && self.once("patrol") {
             self.patrol_t = 60.0;
             self.emit(Event::Knock);
-            self.say("Lanterns on the slope. Boots, and voices. Keep the house dark.");
+            self.say("Lanterns on the slope. Boots, and voices. Switch off the lights downstairs.");
         }
         if self.patrol_t > 0.0 {
             self.patrol_t -= dt;
             if self.patrol_t <= 0.0 {
                 self.patrol_t = 0.0;
-                let lit = [RoomId::Foyer, RoomId::Common, RoomId::Kitchen, RoomId::Parlor].iter().filter(|r| self.room(**r).lamp_on && !self.room(**r).curtains).count();
+                let lit = [RoomId::Foyer, RoomId::Common, RoomId::Kitchen, RoomId::Parlor].iter().filter(|r| self.room(**r).lamp_on).count();
                 if lit == 0 && self.flag("case_hidden") {
                     self.set_flag("lise_hidden");
                     self.say("The lanterns pass the house by. Lise lets out a breath.");

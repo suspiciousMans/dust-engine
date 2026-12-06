@@ -2,6 +2,8 @@
 //! and the story hooks. Everything the tests drive lives here.
 
 mod act;
+#[cfg(test)]
+mod bot;
 mod events;
 mod guests;
 mod heat;
@@ -18,9 +20,8 @@ use crate::furnish::{self, Furnished, Spot};
 use crate::world::*;
 
 pub use act::Target;
-pub use guests::{Guest, Place, Posture};
+pub use guests::{GState, Guest, Place, Posture};
 pub use heat::RoomState;
-pub use guests::GState;
 pub use save::SaveData;
 
 pub const LOG_BURN: f32 = 150.0;

@@ -30,7 +30,25 @@ pub fn has_stove(r: RoomId) -> bool {
     STOVES.contains(&r)
 }
 
+/// Tuned so a fed stove holds its room near 20 C on a mild night.
+const STOVE_K: f32 = 1.0;
+
 fn stove_power(r: RoomId) -> f32 {
+    loss(r) * 36.0 * 1.1 * 0.85 * stove_share(r)
+}
+
+fn stove_share(r: RoomId) -> f32 {
+    match r {
+        RoomId::Common => 2.1,
+        RoomId::Kitchen => 1.8,
+        RoomId::Foyer => 1.8,
+        RoomId::Parlor => 1.3,
+        _ => 1.3,
+    }
+}
+
+#[allow(dead_code)]
+fn old_power(r: RoomId) -> f32 {
     match r {
         RoomId::Common => 0.16,
         RoomId::Kitchen => 0.14,
@@ -45,13 +63,13 @@ fn stove_power(r: RoomId) -> f32 {
 fn loss(r: RoomId) -> f32 {
     let i = r.info();
     let area = (i.x1 - i.x0) * (i.z1 - i.z0);
-    let base = if i.snug { 0.0042 } else { 0.012 };
+    let base = if i.snug { 0.0035 } else { 0.008 };
     base * (area / 24.0).sqrt() * if r.info().level == 1 { 1.1 } else { 1.0 }
 }
 
 impl Sim {
     pub fn outside_temp(&self) -> f32 {
-        -8.0 - 16.0 * self.storm
+        -8.0 - 11.0 * self.storm
     }
 
     pub(super) fn tick_heat(&mut self, dt: f32) {
@@ -68,11 +86,11 @@ impl Sim {
             // Fire.
             if has_stove(id) && self.rooms[i].fuel > 0.0 {
                 self.rooms[i].fuel = (self.rooms[i].fuel - dt).max(0.0);
-                delta[i] += stove_power(id);
+                delta[i] += stove_power(id) * STOVE_K;
                 self.stats.logs_burned = self.stats.logs_burned; // counted when added
             }
             // Loss to the weather, worse in a storm; curtains help a little.
-            let k = loss(id) * (1.0 + storm * 0.7) * if self.rooms[i].curtains { 0.85 } else { 1.0 };
+            let k = loss(id) * (1.0 + storm * 0.3) * if self.rooms[i].curtains { 0.85 } else { 1.0 };
             delta[i] -= k * (self.rooms[i].temp - tout);
         }
         // Doorways trade heat.
