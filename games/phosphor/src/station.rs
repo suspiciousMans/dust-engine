@@ -179,6 +179,11 @@ impl Station {
         cold + fig
     }
 
+    /// True if the highlighted breaker is the one that has tripped.
+    pub fn sel_tripped(&self) -> bool {
+        self.tripped.get(self.sel).copied().unwrap_or(false)
+    }
+
     pub fn any_tripped(&self) -> bool {
         self.tripped.iter().any(|t| *t)
     }

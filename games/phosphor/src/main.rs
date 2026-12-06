@@ -3,6 +3,7 @@
 mod art;
 mod audio;
 mod chrome;
+mod coach;
 mod comms;
 mod critters;
 mod desk;
