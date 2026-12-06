@@ -1867,6 +1867,7 @@ dependencies = [
  "ron",
  "sdl2",
  "serde",
+ "winres",
 ]
 
 [[package]]
