@@ -85,8 +85,73 @@ impl OxScripts {
         apply_basic_commands(world, self.rt.services().drain_commands())
     }
 
+    /// Like [`apply_commands`](Self::apply_commands), but also performs
+    /// `spawn`/`despawn` through `spawner`. Returns only what is still
+    /// unhandled (spawns of names with no registered template).
+    pub fn apply_commands_with(&self, world: &mut World, spawner: &mut ScriptSpawner) -> Vec<OxCommand> {
+        let rest = apply_basic_commands(world, self.rt.services().drain_commands());
+        spawner.apply(world, rest)
+    }
+
     pub fn runtime(&self) -> &OxRuntime {
         &self.rt
+    }
+}
+
+/// Spawns and despawns entities for scripts.
+///
+/// A game registers a template per spawnable name (`"pickup_spark"`) as a
+/// closure that builds the entity at a position. A script's `spawn(name,x,y,z)`
+/// returns an id immediately; once the app applies commands, that id maps to
+/// the real entity so a later `despawn(id)` removes it. Despawning an unknown
+/// or already-removed id is a no-op, and ids never get reused.
+#[derive(Default)]
+pub struct ScriptSpawner {
+    templates: std::collections::HashMap<String, Box<dyn Fn(&mut World, glam::Vec3) -> Entity>>,
+    live: std::collections::HashMap<i64, Entity>,
+}
+
+impl ScriptSpawner {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers (or replaces) the template for `name`.
+    pub fn register(&mut self, name: &str, build: impl Fn(&mut World, glam::Vec3) -> Entity + 'static) -> &mut Self {
+        self.templates.insert(name.to_string(), Box::new(build));
+        self
+    }
+
+    /// Entity a script id currently refers to.
+    pub fn entity(&self, id: i64) -> Option<Entity> {
+        self.live.get(&id).copied()
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.live.len()
+    }
+
+    /// Handles `Spawn`/`Despawn`; returns commands it could not handle.
+    pub fn apply(&mut self, world: &mut World, commands: Vec<OxCommand>) -> Vec<OxCommand> {
+        let mut rest = Vec::new();
+        for c in commands {
+            match c {
+                OxCommand::Spawn { id, name, position, requested_by } => match self.templates.get(&name) {
+                    Some(build) => {
+                        let e = build(world, glam::Vec3::from(position));
+                        self.live.insert(id, e);
+                    }
+                    None => rest.push(OxCommand::Spawn { id, name, position, requested_by }),
+                },
+                OxCommand::Despawn { id } => {
+                    if let Some(e) = self.live.remove(&id) {
+                        let _ = world.despawn(e);
+                    }
+                }
+                other => rest.push(other),
+            }
+        }
+        rest
     }
 }
 
@@ -128,4 +193,60 @@ pub fn snapshot(input: &Input) -> InputSnapshot {
     s.axes.insert("move_x".into(), (held(K::D) - held(K::A) + sx).clamp(-1.0, 1.0));
     s.axes.insert("move_y".into(), (held(K::W) - held(K::S) - sy).clamp(-1.0, 1.0));
     s
+}
+
+#[cfg(test)]
+mod spawner_tests {
+    use super::*;
+
+    fn spark(w: &mut World, p: glam::Vec3) -> Entity {
+        w.spawn((Transform::from_position(p),))
+    }
+
+    fn spawn_cmd(id: i64, name: &str, p: [f32; 3]) -> OxCommand {
+        OxCommand::Spawn { id, name: name.into(), position: p, requested_by: 1 }
+    }
+
+    #[test]
+    fn spawn_places_the_entity_and_despawn_removes_it() {
+        let mut w = World::new();
+        let mut sp = ScriptSpawner::new();
+        sp.register("spark", spark);
+        let rest = sp.apply(&mut w, vec![spawn_cmd(5, "spark", [1.0, 2.0, 3.0])]);
+        assert!(rest.is_empty());
+        let e = sp.entity(5).expect("mapped");
+        assert_eq!(w.get::<&Transform>(e).unwrap().position, glam::Vec3::new(1.0, 2.0, 3.0));
+        sp.apply(&mut w, vec![OxCommand::Despawn { id: 5 }]);
+        assert!(!w.contains(e));
+        assert_eq!(sp.live_count(), 0);
+    }
+
+    #[test]
+    fn unknown_names_and_ids_are_handled_gracefully() {
+        let mut w = World::new();
+        let mut sp = ScriptSpawner::new();
+        let rest = sp.apply(&mut w, vec![spawn_cmd(1, "nope", [0.0; 3]), OxCommand::Despawn { id: 99 }]);
+        assert_eq!(rest, vec![spawn_cmd(1, "nope", [0.0; 3])], "unknown template is returned, stray despawn ignored");
+        assert_eq!(w.len(), 0);
+    }
+
+    #[test]
+    fn spawn_then_despawn_in_one_batch_and_double_despawn() {
+        let mut w = World::new();
+        let mut sp = ScriptSpawner::new();
+        sp.register("spark", spark);
+        sp.apply(
+            &mut w,
+            vec![spawn_cmd(1, "spark", [0.0; 3]), OxCommand::Despawn { id: 1 }, OxCommand::Despawn { id: 1 }],
+        );
+        assert_eq!(w.len(), 0);
+    }
+
+    #[test]
+    fn other_commands_pass_through() {
+        let mut w = World::new();
+        let mut sp = ScriptSpawner::new();
+        let c = OxCommand::SetScale { entity: 3, scale: [1.0; 3] };
+        assert_eq!(sp.apply(&mut w, vec![c.clone()]), vec![c]);
+    }
 }

@@ -13,7 +13,7 @@ pub mod smoke;
 pub use api::{BehaviorCtx, EntityState, HeadlessApi, InputSnapshot, OxApi, OxCommand, OxServices};
 pub use build::{ScriptDiagnostic, ScriptDiagnostics};
 #[cfg(not(target_os = "emscripten"))]
-pub use host::OxScripts;
+pub use host::{OxScripts, ScriptSpawner};
 #[cfg(not(target_os = "emscripten"))]
 pub use smoke::SmokeDriver;
 #[cfg(not(target_os = "emscripten"))]
