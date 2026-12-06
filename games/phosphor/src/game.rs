@@ -77,7 +77,7 @@ impl Game {
         if let (Some(s), Some(p)) = (&slots, save_path.as_deref()) {
             if !s.exists(1) {
                 if let Some(old) = Save::read(p) {
-                    if s.save(1, &Self::label(&old), &old).is_ok() {
+                    if s.save(1, &Self::label(&old, 7), &old).is_ok() {
                         let _ = std::fs::rename(p, p.with_extension("ron.old"));
                     }
                 }
@@ -110,8 +110,12 @@ impl Game {
         }
     }
 
-    fn label(s: &Save) -> String {
-        format!("NIGHT {:02}  CR {}", s.night + 1, s.credits)
+    fn label(s: &Save, nights: usize) -> String {
+        if s.night >= nights {
+            format!("COMPLETE  CR {}", s.credits)
+        } else {
+            format!("NIGHT {:02}  CR {}", s.night + 1, s.credits)
+        }
     }
 
     fn read_slot(slots: &SaveSlots, slot: u32) -> Option<Save> {
@@ -133,7 +137,7 @@ impl Game {
     /// Writes `save` to the slot in play.
     fn persist(&self, save: &Save) {
         if let Some(s) = &self.slots {
-            if let Err(e) = s.save(self.slot, &Self::label(save), save) {
+            if let Err(e) = s.save(self.slot, &Self::label(save, self.story.night_count()), save) {
                 log::error!("could not write save slot {}: {e}", self.slot);
             }
         }
@@ -480,7 +484,8 @@ fn boot_screen(c: &mut PixelCanvas, lines: &[String], t: f32) {
 fn title_status(story: &Story, save: &Save, has_continue: bool, slot: u32) -> Vec<String> {
     let mut v = Vec::new();
     if !has_continue {
-        v.push(format!("SLOT {slot}  EMPTY"));
+        let done = save.night >= story.night_count();
+        v.push(format!("SLOT {slot}  {}", if done { "COMPLETE" } else { "EMPTY" }));
     }
     if has_continue {
         let n = save.night.min(story.night_count() - 1);

@@ -539,6 +539,8 @@ pub struct UiInput {
     pub right: bool,
     pub confirm: bool,
     pub back: bool,
+    /// Secondary button (Delete / X): delete a save.
+    pub alt: bool,
     /// True when the mouse moved this frame (hover should steal selection).
     pub mouse_pos_changed: bool,
 }
@@ -550,6 +552,8 @@ pub enum Action {
     NewGame,
     /// Open the couch co-op lobby.
     Party,
+    /// Open the save slots (from the title or the pause menu).
+    OpenSlots,
     Resume,
     OpenSettings,
     OpenMap,
@@ -640,22 +644,23 @@ pub fn draw_title(p: &Painter, m: &Metrics, st: &mut MenuState, story_title: &st
     p.add(egui::Shape::mesh(mesh));
     letterbox(p, m, 1.0);
 
-    let y = m.h * 0.30;
+    let y = m.h * 0.24;
     tracked(p, Pos2::new(mg, y - 38.0 * u), Align2::LEFT_CENTER, "A  DREAM  OF  A  WAR", FontId::new(10.5 * u, medium()), a(EMBER, anim), 5.0 * u);
     let title = tracked(p, Pos2::new(mg - 3.0 * u, y + 24.0 * u), Align2::LEFT_CENTER, story_title, FontId::new(76.0 * u, display()), a(Color32::from_rgb(232, 238, 252), anim), 14.0 * u);
     p.line_segment([Pos2::new(mg, y + 84.0 * u), Pos2::new(mg + title.width().min(520.0 * u), y + 84.0 * u)], Stroke::new(1.0f32, a(FAINT, anim)));
     tracked(p, Pos2::new(mg, y + 106.0 * u), Align2::LEFT_CENTER, &tagline.to_uppercase(), FontId::new(10.5 * u, medium()), a(DIM, anim), 2.6 * u);
 
-    let items = [("Continue", can_continue), ("Begin", true), ("Party play", true), ("Settings", true), ("Quit", true)];
-    let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.60), &items, inp);
+    let items = [("Continue", can_continue), ("Begin", true), ("Party play", true), ("Saves", true), ("Settings", true), ("Quit", true)];
+    let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.49), &items, inp);
     tracked(p, Pos2::new(mg, m.h - 26.0 * u - m.h * 0.09), Align2::LEFT_BOTTOM, "THE RIVERBLADE  ·  DEMO", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     tracked(p, Pos2::new(m.w - mg, m.h - 26.0 * u - m.h * 0.09), Align2::RIGHT_BOTTOM, hint("↑ ↓  SELECT      ENTER  CONFIRM", "D-PAD  SELECT      A  CONFIRM"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     match pick {
         Some(0) => Action::Continue,
         Some(1) => Action::NewGame,
         Some(2) => Action::Party,
-        Some(3) => Action::OpenSettings,
-        Some(4) => Action::Quit,
+        Some(3) => Action::OpenSlots,
+        Some(4) => Action::OpenSettings,
+        Some(5) => Action::Quit,
         _ => Action::None,
     }
 }
@@ -667,13 +672,14 @@ pub fn draw_pause(p: &Painter, m: &Metrics, st: &mut MenuState, night: u32, foun
     tracked(p, Pos2::new(mg, m.h * 0.24), Align2::LEFT_CENTER, "PAUSED", FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 44.0 * u), Align2::LEFT_CENTER, &format!("Night {}", roman(night + 1)), FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
     tracked(p, Pos2::new(mg, m.h * 0.24 + 80.0 * u), Align2::LEFT_CENTER, &format!("{} OF {} ECHOES HEARD", found, crate::regions::REGION_COUNT * 3), FontId::new(10.5 * u, medium()), DIM, 2.6 * u);
-    let items = [("Resume", true), ("Wren's map", true), ("Settings", true), ("Save", true), ("Quit to title", true)];
+    let items = [("Resume", true), ("Wren's map", true), ("Settings", true), ("Save", true), ("Save to slot", true), ("Quit to title", true)];
     match menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.52), &items, inp) {
         Some(0) => Action::Resume,
         Some(1) => Action::OpenMap,
         Some(2) => Action::OpenSettings,
         Some(3) => Action::Save,
-        Some(4) => Action::ToTitle,
+        Some(4) => Action::OpenSlots,
+        Some(5) => Action::ToTitle,
         _ => {
             if inp.back {
                 Action::Resume
@@ -967,4 +973,121 @@ pub fn draw_journal(p: &Painter, m: &Metrics, region_name: &str, page: usize, pa
         }
     }
     tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, hint("A  D  CHANGE PAGE      J  OR  ESC  CLOSE", "LB  RB  CHANGE PAGE      B  OR  Y  CLOSE"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+}
+
+
+// ----- save slots -----------------------------------------------------------
+
+pub struct SlotRow {
+    pub slot: u32,
+    /// `None` for an empty slot.
+    pub label: Option<String>,
+    pub ago: String,
+    /// The slot the running game saves to.
+    pub current: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SlotsOut {
+    None,
+    Back,
+    /// Load this slot.
+    Load(u32),
+    /// Begin a new game in this (empty) slot.
+    New(u32),
+    /// Save the running game here.
+    Save(u32),
+    Delete(u32),
+}
+
+/// The slot picker. `saving` = opened from the pause menu (confirm writes the game here).
+/// `armed` is the slot waiting for a second press to overwrite (or delete, if the bool is true).
+pub fn draw_slots(p: &Painter, m: &Metrics, st: &mut MenuState, rows: &[SlotRow], saving: bool, armed: &mut Option<(u32, bool)>, inp: &UiInput) -> SlotsOut {
+    let u = m.u;
+    let mg = m.margin();
+    p.rect_filled(Rect::from_min_size(Pos2::ZERO, egui::vec2(m.w, m.h)), 0.0, a(INK, 0.86));
+    tracked(p, Pos2::new(mg, m.h * 0.17), Align2::LEFT_CENTER, if saving { "SAVE TO" } else { "SAVES" }, FontId::new(10.5 * u, medium()), EMBER, 5.0 * u);
+    tracked(p, Pos2::new(mg, m.h * 0.17 + 44.0 * u), Align2::LEFT_CENTER, if saving { "Choose a slot" } else { "Your journeys" }, FontId::new(34.0 * u, display()), SILVER, 2.0 * u);
+    let n = rows.len();
+    if n == 0 {
+        return if inp.back { SlotsOut::Back } else { SlotsOut::None };
+    }
+    if inp.down {
+        st.sel = (st.sel + 1) % n;
+        *armed = None;
+    }
+    if inp.up {
+        st.sel = (st.sel + n - 1) % n;
+        *armed = None;
+    }
+    st.sel = st.sel.min(n - 1);
+    let top = m.h * 0.38;
+    let step = 78.0 * u;
+    let w = (m.w * 0.5).clamp(420.0 * u, 640.0 * u);
+    let mut out = SlotsOut::None;
+    for (i, r) in rows.iter().enumerate() {
+        let y = top + i as f32 * step;
+        let card = Rect::from_min_size(Pos2::new(mg, y - 28.0 * u), egui::vec2(w, 62.0 * u));
+        let hover = card.contains(Pos2::new(inp.mouse.x, inp.mouse.y));
+        if hover && inp.mouse_moved() && st.sel != i {
+            st.sel = i;
+            *armed = None;
+        }
+        let sel = st.sel == i;
+        p.rect_filled(card, 3.0 * u, a(if sel { EMBER } else { Color32::WHITE }, if sel { 0.06 } else { 0.02 }));
+        if sel {
+            p.line_segment([card.left_top(), card.left_bottom()], Stroke::new(1.5f32, EMBER));
+        }
+        tracked(p, Pos2::new(card.left() + 18.0 * u, card.top() + 14.0 * u), Align2::LEFT_CENTER, &format!("SLOT {}{}", r.slot, if r.current { "   ·   CURRENT" } else { "" }), FontId::new(9.5 * u, medium()), if sel { EMBER } else { DIM }, 2.8 * u);
+        match &r.label {
+            Some(l) => {
+                shadowed(p, Pos2::new(card.left() + 18.0 * u, card.top() + 34.0 * u), Align2::LEFT_CENTER, l, FontId::new(16.0 * u, FontFamily::Proportional), if sel { SILVER } else { DIM }, 0.2 * u, 1.0);
+                tracked(p, Pos2::new(card.right() - 16.0 * u, card.top() + 14.0 * u), Align2::RIGHT_CENTER, &r.ago.to_uppercase(), FontId::new(9.5 * u, medium()), DIM, 2.2 * u);
+            }
+            None => {
+                shadowed(p, Pos2::new(card.left() + 18.0 * u, card.top() + 34.0 * u), Align2::LEFT_CENTER, if saving { "Empty" } else { "Empty. Begin a new journey here." }, FontId::new(16.0 * u, FontFamily::Proportional), FAINT.gamma_multiply(1.8), 0.2 * u, 1.0);
+            }
+        }
+        if sel {
+            let hint_text = match (armed.as_ref().filter(|a| a.0 == r.slot), &r.label, saving) {
+                (Some((_, true)), _, _) => "PRESS DELETE AGAIN TO ERASE THIS SAVE".to_string(),
+                (Some((_, false)), _, _) => "PRESS AGAIN TO OVERWRITE".to_string(),
+                (None, Some(_), false) => hint("ENTER  ·  LOAD        DEL  ·  ERASE        ESC  ·  BACK", "A  ·  LOAD        X  ·  ERASE        B  ·  BACK").to_string(),
+                (None, None, false) => hint("ENTER  ·  BEGIN HERE        ESC  ·  BACK", "A  ·  BEGIN HERE        B  ·  BACK").to_string(),
+                (None, Some(_), true) => hint("ENTER  ·  OVERWRITE        ESC  ·  BACK", "A  ·  OVERWRITE        B  ·  BACK").to_string(),
+                (None, None, true) => hint("ENTER  ·  SAVE HERE        ESC  ·  BACK", "A  ·  SAVE HERE        B  ·  BACK").to_string(),
+            };
+            tracked(p, Pos2::new(mg, m.h - 36.0 * u), Align2::LEFT_BOTTOM, &hint_text, FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
+        }
+        let activated = (sel && inp.confirm) || (hover && inp.click);
+        if activated {
+            st.sel = i;
+            let filled = r.label.is_some();
+            if saving {
+                if filled && armed.map_or(true, |a| a.0 != r.slot || a.1) {
+                    *armed = Some((r.slot, false));
+                } else {
+                    *armed = None;
+                    out = SlotsOut::Save(r.slot);
+                }
+            } else if filled {
+                out = SlotsOut::Load(r.slot);
+            } else {
+                out = SlotsOut::New(r.slot);
+            }
+        }
+        if sel && inp.alt && r.label.is_some() {
+            if armed.map_or(false, |a| a.0 == r.slot && a.1) {
+                *armed = None;
+                out = SlotsOut::Delete(r.slot);
+            } else {
+                *armed = Some((r.slot, true));
+            }
+        }
+    }
+    if inp.back {
+        *armed = None;
+        out = SlotsOut::Back;
+    }
+    out
 }

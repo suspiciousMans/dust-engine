@@ -397,3 +397,53 @@ fn static_file_is_in_sync_with_the_fixture() {
     let have = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/script/ox/static_demo_gen.rs")).unwrap();
     assert!(want == have, "static_demo_gen.rs is stale; regenerate it with `oxc_scripts static` (see the comment above these tests)");
 }
+
+#[test]
+fn flags_timers_text_and_flash_work_from_a_real_script() {
+    let Some(tc) = toolchain() else { return };
+    let dir = scratch("natives17");
+    let file = dir.join("n17.ox");
+    std::fs::write(
+        &file,
+        r#"fn on_ready() {
+    set_flag("keys", 1)
+    let n = add_flag("keys", 2)
+    log("keys={n}")
+    start_timer("t", 1.0)
+    ui_text("title", "Hello")
+    screen_flash(1.0, 0.5, 0.0, 0.25)
+}
+
+fn on_update(dt: Float) {
+    if timer_done("t") == 1 {
+        log("timer done")
+    }
+    log("left={timer_left("t")}")
+}
+"#,
+    )
+    .unwrap();
+    let rt = OxRuntime::with_toolchain(tc, &dir, dir.join("out"));
+    rt.reload(&file).unwrap_or_else(|d| panic!("build failed:\n{d}"));
+    let mut b = rt.behavior("n17");
+    let mut api = HeadlessApi { elapsed: 10.0, ..Default::default() };
+    b.on_ready(&mut api);
+    assert!(b.take_errors().is_empty());
+    assert_eq!(api.logs, vec!["keys=3"]);
+    assert_eq!(rt.services().flag("keys"), 3);
+    let cmds = rt.services().drain_commands();
+    assert_eq!(
+        cmds,
+        vec![
+            OxCommand::UiText { name: "title".into(), text: "Hello".into() },
+            OxCommand::ScreenFlash { color: [1.0, 0.5, 0.0], secs: 0.25 },
+        ]
+    );
+    api.elapsed = 10.4;
+    b.on_update(&mut api, 0.4);
+    assert!(api.logs.last().unwrap().starts_with("left=0.6"), "{:?}", api.logs);
+    assert!(!api.logs.iter().any(|l| l == "timer done"));
+    api.elapsed = 11.5;
+    b.on_update(&mut api, 1.1);
+    assert!(api.logs.iter().any(|l| l == "timer done"), "{:?}", api.logs);
+}
