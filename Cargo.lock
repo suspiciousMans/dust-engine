@@ -2340,6 +2340,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "small_hours"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "image",
+ "log",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "smallvec"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

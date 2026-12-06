@@ -1,0 +1,14 @@
+[package]
+name = "small_hours"
+version = "0.1.0"
+edition = "2021"
+description = "SMALL HOURS: an all-night diner at the edge of Harrow Falls."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
+image.workspace = true
