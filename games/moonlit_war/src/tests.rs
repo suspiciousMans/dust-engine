@@ -254,8 +254,8 @@ fn finishing_the_last_region_ends_the_game() {
     // The last echo leads to the Crown choice, not straight to the credits.
     run(&mut s, SimInput::default(), 4.0);
     let d = s.dialogue.as_ref().expect("the final scene begins");
-    assert_eq!(s.story.scenes[d.scene].when, "final");
-    let n = s.story.scenes[d.scene].lines.len();
+    assert_eq!(s.story.scenes[d.scene()].when, "final");
+    let n = s.story.scenes[d.scene()].lines.len();
     for _ in 0..n {
         advance(&mut s);
     }
@@ -676,24 +676,24 @@ fn the_first_night_plays_a_scene_and_choices_set_flags() {
     assert_eq!(s.night, 1);
     run(&mut s, SimInput::default(), 1.0);
     let d = s.dialogue.as_ref().expect("a camp scene should begin after waking");
-    assert_eq!(s.story.scenes[d.scene].id, "wren_map");
+    assert_eq!(s.story.scenes[d.scene()].id, "wren_map");
     assert!(s.scene_seen("wren_map"));
     // The world holds still during the scene.
     let p = s.player.pos;
     run(&mut s, SimInput { mv: Vec2::Y, ..Default::default() }, 0.5);
     assert!(s.player.pos.distance(p) < 0.01, "moved during a scene");
     // Read every line.
-    let n = s.story.scenes[s.dialogue.as_ref().unwrap().scene].lines.len();
+    let n = s.story.scenes[s.dialogue.as_ref().unwrap().scene()].lines.len();
     for _ in 0..n {
         advance(&mut s);
     }
-    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Choose);
+    assert_eq!(s.dialogue.as_ref().unwrap().stage(), crate::dialogue::Stage::Choose);
     // Pick the second option: "doubt" and "loops".
     s.step(&SimInput { nav: 1, ..Default::default() }, DT);
     s.step(&confirm(), DT);
     assert_eq!(s.flag("doubt"), 1);
     assert_eq!(s.flag("loops"), 1);
-    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Reply);
+    assert_eq!(s.dialogue.as_ref().unwrap().stage(), crate::dialogue::Stage::Reply);
     advance(&mut s);
     advance(&mut s);
     assert!(s.dialogue.is_none(), "scene should end after the reply");
@@ -701,14 +701,14 @@ fn the_first_night_plays_a_scene_and_choices_set_flags() {
     rest_at_fire(&mut s);
     run(&mut s, SimInput::default(), 1.0);
     let d = s.dialogue.as_ref().expect("second scene");
-    assert_eq!(s.story.scenes[d.scene].id, "wizard_lantern");
+    assert_eq!(s.story.scenes[d.scene()].id, "wizard_lantern");
 }
 
 #[test]
 fn flags_and_seen_scenes_survive_a_save() {
     let mut s = play_sim();
-    s.flags.insert("trust".into(), 3);
-    s.flags.insert("mercy".into(), 2);
+    s.flags.set("trust", 3);
+    s.flags.set("mercy", 2);
     s.scenes_seen.push("wren_map".into());
     let save = s.to_save();
     let mut t = play_sim();
@@ -726,8 +726,8 @@ fn the_final_choice_picks_an_ending_from_the_flags() {
         // Pretend this is the last region so the final scene can play.
         let last = s.story.scenes.iter().position(|c| c.when == "final").expect("a final scene");
         s.story.scenes[last].region = s.region as i32;
-        s.flags.insert("trust".into(), trust);
-        s.flags.insert("mercy".into(), mercy);
+        s.flags.set("trust", trust);
+        s.flags.set("mercy", mercy);
         s.start_scene(last);
         let n = s.story.scenes[last].lines.len();
         for _ in 0..n {
@@ -751,7 +751,7 @@ fn arriving_in_a_region_plays_its_arrival_scene() {
     s.enter_region(1);
     run(&mut s, SimInput::default(), 3.0);
     let d = s.dialogue.as_ref().expect("arrival scene");
-    assert_eq!(s.story.scenes[d.scene].id, "spear_arrive");
+    assert_eq!(s.story.scenes[d.scene()].id, "spear_arrive");
 }
 
 #[test]
@@ -1281,13 +1281,13 @@ fn to_choose(s: &mut Sim) {
     let idx = s.story.scenes.iter().position(|sc| sc.choices.len() >= 2).expect("a scene with choices");
     s.start_scene(idx);
     for _ in 0..40 {
-        if s.dialogue.as_ref().map_or(true, |d| d.stage == crate::dialogue::Stage::Choose) {
+        if s.dialogue.as_ref().map_or(true, |d| d.stage() == crate::dialogue::Stage::Choose) {
             break;
         }
         s.step(&confirm(), DT);
         s.events.clear();
     }
-    assert_eq!(s.dialogue.as_ref().unwrap().stage, crate::dialogue::Stage::Choose);
+    assert_eq!(s.dialogue.as_ref().unwrap().stage(), crate::dialogue::Stage::Choose);
 }
 
 fn vote(s: &mut Sim, slot: usize, down: i32, lock: bool) {
@@ -1311,12 +1311,13 @@ fn the_party_votes_and_the_majority_wins() {
     vote(&mut s, 0, 0, true);
     vote(&mut s, 1, 1, false);
     vote(&mut s, 1, 0, true);
-    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose, "decided before everyone voted");
+    assert!(s.dialogue.as_ref().unwrap().stage() == crate::dialogue::Stage::Choose, "decided before everyone voted");
     vote(&mut s, 2, 1, false);
     vote(&mut s, 2, 0, true);
     let d = s.dialogue.as_ref().unwrap();
-    assert!(d.stage != crate::dialogue::Stage::Choose, "all locked: it should be decided");
-    assert_eq!(d.cursor, 1, "two votes beat one");
+    assert!(d.stage() != crate::dialogue::Stage::Choose, "all locked: it should be decided");
+    assert_eq!(s.dialogue_view().unwrap().cursor, 1, "two votes beat one");
+    let _ = d;
 }
 
 #[test]
@@ -1326,14 +1327,14 @@ fn a_tied_vote_goes_to_the_leader_and_nobody_decides_alone() {
     vote(&mut s, 1, 1, false);
     vote(&mut s, 1, 0, true);
     // P2 alone confirming does nothing.
-    assert!(s.dialogue.as_ref().unwrap().stage == crate::dialogue::Stage::Choose);
+    assert!(s.dialogue.as_ref().unwrap().stage() == crate::dialogue::Stage::Choose);
     // Changing their mind unlocks the vote.
     vote(&mut s, 1, 1, false);
-    assert!(!s.dialogue.as_ref().unwrap().locked[1]);
+    assert!(!s.dialogue_view().unwrap().votes[1].2);
     vote(&mut s, 1, 0, true);
     vote(&mut s, 0, 0, true);
     let d = s.dialogue.as_ref().unwrap();
-    assert!(d.stage != crate::dialogue::Stage::Choose);
+    assert!(d.stage() != crate::dialogue::Stage::Choose);
 }
 
 #[test]
@@ -1342,7 +1343,7 @@ fn alone_a_single_press_still_chooses() {
     to_choose(&mut s);
     s.step(&SimInput { nav: 1, ..Default::default() }, DT);
     s.step(&confirm(), DT);
-    assert!(s.dialogue.as_ref().map_or(true, |d| d.stage != crate::dialogue::Stage::Choose));
+    assert!(s.dialogue.as_ref().map_or(true, |d| d.stage() != crate::dialogue::Stage::Choose));
 }
 
 // ---- the stone song ----
@@ -1423,4 +1424,32 @@ fn a_sung_song_is_saved() {
     let mut t = play_sim();
     t.apply_save(&save);
     assert_eq!(t.songs_done, 0b10101);
+}
+
+// ---- engine upgrade ----
+
+#[test]
+fn the_ground_fog_comes_from_the_engines_height_fog() {
+    for r in 0..5 {
+        let f = crate::regions::height_fog(r);
+        assert!(f.density > 0.0 && f.density <= 1.0 && (f.falloff - 0.19).abs() < 1e-6);
+        // Thicker with distance, thinner with height.
+        assert!(crate::regions::fog_at(r, f.base_y, 80.0) > crate::regions::fog_at(r, f.base_y, 10.0));
+        assert!(crate::regions::fog_at(r, f.base_y, 80.0) > crate::regions::fog_at(r, f.base_y + 30.0, 80.0));
+    }
+}
+
+#[test]
+fn conversations_run_on_the_engine_runner_and_flags_reach_the_ending() {
+    let mut s = play_sim();
+    // The engine's copy of the story has the same scenes in the same order.
+    assert_eq!(s.story.dlg.scenes.len(), s.story.scenes.len());
+    for (a, b) in s.story.dlg.scenes.iter().zip(&s.story.scenes) {
+        assert_eq!(a.id, b.id);
+        assert_eq!(a.choices.len(), b.choices.len());
+    }
+    assert_eq!(s.story.dlg.endings.len(), s.story.endings.len());
+    s.flags.set("trust", 9);
+    s.flags.set("mercy", 9);
+    assert_eq!(s.pick_ending(), s.story.endings.iter().position(|e| e.requires.iter().all(|(k, v)| s.flag(k) >= *v)));
 }

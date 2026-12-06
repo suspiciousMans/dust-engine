@@ -134,7 +134,7 @@ impl Sim {
                             self.events.push(Event::SongSung);
                             let line = crate::notes::SONGS[self.region.min(4)];
                             self.say("Brannoc", line, 9.0);
-                            *self.flags.entry("songs_sung".to_string()).or_insert(0) += 1;
+                            self.flags.add("songs_sung", 1);
                             return;
                         }
                         s.stage = SongStage::Repeat(n + 1);

@@ -14,6 +14,7 @@
 - moonlit_war: a sealed vault in every region. Two rune plates, one in each far corner, have to be held at once (they stay lit for 12s once left); it takes two players, or one who runs fast. Ten new notes inside, 64 tests.
 - moonlit_war: "The Long Night". From the second night, resting at the fire starts a siege: shades walk in from every side, the party holds the fire with their specials, anyone touched goes down until a friend stands beside them. Optional in Settings. 72 tests.
 - moonlit_war: party votes (in co-op every player picks and locks a choice; most votes wins, ties go to the leader) and the Stone Song, a camp memory game: four plates around the fire sing a phrase, the party walks it back, Brannoc tells something new. 78 tests.
+- moonlit_war now uses the engine upgrade: conversations run on `dust_engine::dialogue` (Runner, Flags, party votes), three save slots on `dust_engine::save::SaveSlots` (Saves screen, save-to-slot from pause, old single save imported), ground fog defined as `dust_engine::fog::HeightFog` per region (also dulls the wind in mist), and bloom that swells with flares, singing stones and lit seal plates. 81 tests.
 
 ## v0.1.0-dust
 - Renamed Jame Engine → Dust Engine. Crate `engine` is now `dust_engine` (`use dust_engine::...`; Cargo: `dust_engine = { path = ".../engine" }`).

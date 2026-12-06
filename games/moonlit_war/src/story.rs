@@ -118,6 +118,9 @@ pub struct Story {
     pub ending_lines: Vec<String>,
     pub scenes: Vec<Scene>,
     pub endings: Vec<Ending>,
+    /// The scenes and endings again in the engine's dialogue format (built on load).
+    #[serde(skip)]
+    pub dlg: dust_engine::dialogue::Story,
 }
 
 impl Default for Story {
@@ -142,6 +145,7 @@ impl Default for Story {
             ending_lines: vec!["[STORY HOOK] closing line".into()],
             scenes: Vec::new(),
             endings: Vec::new(),
+            dlg: Default::default(),
         }
     }
 }
@@ -151,7 +155,10 @@ impl Story {
         let path = root.join("story/story.ron");
         match std::fs::read_to_string(&path) {
             Ok(text) => match ron::from_str::<Story>(&text) {
-                Ok(s) => s,
+                Ok(mut s) => {
+                    s.dlg = s.engine_story();
+                    s
+                }
                 Err(e) => {
                     log::error!("{}: {e}", path.display());
                     Story::default()
@@ -161,6 +168,26 @@ impl Story {
                 log::warn!("no {}; using built-in placeholders", path.display());
                 Story::default()
             }
+        }
+    }
+
+    /// The same scenes and endings in the engine's dialogue format (same indices), so
+    /// the engine's `Runner` can play them.
+    fn engine_story(&self) -> dust_engine::dialogue::Story {
+        use dust_engine::dialogue as d;
+        d::Story {
+            scenes: self
+                .scenes
+                .iter()
+                .map(|sc| d::Scene {
+                    id: sc.id.clone(),
+                    when: sc.when.clone(),
+                    requires: sc.requires.clone(),
+                    lines: sc.lines.clone(),
+                    choices: sc.choices.iter().map(|c| d::Choice { text: c.text.clone(), set: c.set.clone(), reply: c.reply.clone() }).collect(),
+                })
+                .collect(),
+            endings: self.endings.iter().map(|e| d::Ending { id: e.id.clone(), title: e.title.clone(), requires: e.requires.clone(), lines: e.lines.clone() }).collect(),
         }
     }
 

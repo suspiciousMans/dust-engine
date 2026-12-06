@@ -184,7 +184,7 @@ impl Sim {
             self.downed = [None; 4];
             let night = self.night.min(31);
             self.sieges_won |= 1 << night;
-            *self.flags.entry("sieges_held".to_string()).or_insert(0) += 1;
+            self.flags.add("sieges_held", 1);
             self.events.push(Event::SiegeWon);
             let line = crate::notes::SIEGE_WON[(self.night as usize).min(crate::notes::SIEGE_WON.len() - 1)];
             self.say("", line, 7.0);

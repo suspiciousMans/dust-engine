@@ -209,7 +209,7 @@ pub struct Sim {
     /// Map fog-of-war, `MAP_N` x `MAP_N` cells over the whole valley.
     pub explored: Vec<bool>,
     /// Story flags raised by choices (see `dialogue.rs`).
-    pub flags: std::collections::BTreeMap<String, i32>,
+    pub flags: dust_engine::dialogue::Flags,
     pub scenes_seen: Vec<String>,
     pub dialogue: Option<crate::dialogue::Dialogue>,
     /// A scene waiting for free play: (scene index, seconds to wait).
@@ -334,7 +334,7 @@ impl Sim {
         self.line = None;
         self.events.clear();
         self.walked = 0.0;
-        self.flags.clear();
+        self.flags = Default::default();
         self.scenes_seen.clear();
         self.dialogue = None;
         self.queued = None;
@@ -967,7 +967,7 @@ impl Sim {
                 extra.insert(format!("note:{i}"), 1.0);
             }
         }
-        for (k, v) in &self.flags {
+        for (k, v) in &self.flags.0 {
             extra.insert(format!("flag:{k}"), *v as f32);
         }
         for id in &self.scenes_seen {
@@ -1002,12 +1002,10 @@ impl Sim {
                 self.notes_seen |= 1u64 << i;
             }
         }
-        self.flags.clear();
+        self.flags = crate::dialogue::flags_of(&s.extra);
         self.scenes_seen.clear();
-        for (k, v) in &s.extra {
-            if let Some(n) = k.strip_prefix("flag:") {
-                self.flags.insert(n.to_string(), *v as i32);
-            } else if let Some(n) = k.strip_prefix("seen:") {
+        for (k, _) in &s.extra {
+            if let Some(n) = k.strip_prefix("seen:") {
                 self.scenes_seen.push(n.to_string());
             }
         }

@@ -189,8 +189,8 @@ impl Scene {
             snap: [internal.0, internal.1],
             moon_phase: (sim.night as f32 * 0.1).min(0.5),
             moon_tint: (sim.night as f32 * 0.14).min(0.7),
-            fog_floor: [0.5, 0.5, 0.0, -2.5, 0.0][sim.world.region.min(4)],
-            ground_fog: [0.8, 0.7, 0.85, 1.0, 0.9][sim.world.region.min(4)],
+            fog_floor: crate::regions::height_fog(sim.world.region).base_y,
+            ground_fog: crate::regions::height_fog(sim.world.region).density,
             lights: self.lights(sim),
         }
     }
