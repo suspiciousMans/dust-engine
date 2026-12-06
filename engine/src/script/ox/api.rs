@@ -42,6 +42,19 @@ pub trait OxApi {
     fn hud_bar(&mut self, name: &str, fraction: f32);
     fn toast(&mut self, msg: &str, secs: f32);
     fn camera_shake(&mut self, intensity: f32, secs: f32);
+    /// Game-wide integer flag (0 if never set). Shared by every script.
+    fn flag(&self, name: &str) -> i64;
+    fn set_flag(&mut self, name: &str, value: i64);
+    /// Starts (or restarts) a named game-wide timer that ends `secs` from `time()`.
+    fn start_timer(&mut self, name: &str, secs: f64);
+    /// True once a started timer has run out. Never-started timers are not done.
+    fn timer_done(&self, name: &str) -> bool;
+    /// Seconds left on a timer (0 when done or never started).
+    fn timer_left(&self, name: &str) -> f64;
+    /// Sets a named on-screen text slot (the game decides where to draw it).
+    fn ui_text(&mut self, name: &str, text: &str);
+    /// Full-screen colour flash fading over `secs`.
+    fn screen_flash(&mut self, r: f32, g: f32, b: f32, secs: f32);
 }
 
 /// Input as the app snapshots it once per frame.
@@ -60,6 +73,9 @@ pub enum OxCommand {
     Despawn { id: i64 },
     SetRotation { entity: u64, rotation: [f32; 3] },
     SetScale { entity: u64, scale: [f32; 3] },
+    /// `ui_text(name, text)`: the game draws the named text slot.
+    UiText { name: String, text: String },
+    ScreenFlash { color: [f32; 3], secs: f32 },
 }
 
 /// Shared between the app and every `OxBehavior`.
@@ -68,6 +84,8 @@ pub struct OxServices {
     input: Mutex<std::sync::Arc<InputSnapshot>>,
     commands: Mutex<Vec<OxCommand>>,
     next_id: AtomicI64,
+    flags: Mutex<HashMap<String, i64>>,
+    timers: Mutex<HashMap<String, f64>>,
 }
 
 impl OxServices {
@@ -79,6 +97,26 @@ impl OxServices {
     }
     pub(crate) fn push(&self, c: OxCommand) {
         self.commands.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+    }
+    /// Current value of a script flag (for the game's own logic, saves, UI).
+    pub fn flag(&self, name: &str) -> i64 {
+        self.flags.lock().unwrap_or_else(|e| e.into_inner()).get(name).copied().unwrap_or(0)
+    }
+    /// Sets a script flag from game code.
+    pub fn set_flag(&self, name: &str, value: i64) {
+        self.flags.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), value);
+    }
+    /// Snapshot of all flags, sorted, for saving.
+    pub fn flags(&self) -> Vec<(String, i64)> {
+        let mut v: Vec<_> = self.flags.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, v)| (k.clone(), *v)).collect();
+        v.sort();
+        v
+    }
+    pub(crate) fn start_timer(&self, name: &str, deadline: f64) {
+        self.timers.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), deadline);
+    }
+    pub(crate) fn timer_deadline(&self, name: &str) -> Option<f64> {
+        self.timers.lock().unwrap_or_else(|e| e.into_inner()).get(name).copied()
     }
     pub(crate) fn new_id(&self) -> i64 {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
@@ -180,6 +218,28 @@ impl OxApi for BehaviorCtx<'_> {
     }
     fn camera_shake(&mut self, intensity: f32, secs: f32) {
         self.api.camera_shake(intensity, secs);
+    }
+    fn flag(&self, name: &str) -> i64 {
+        self.services.flag(name)
+    }
+    fn set_flag(&mut self, name: &str, value: i64) {
+        self.services.set_flag(name, value);
+    }
+    fn start_timer(&mut self, name: &str, secs: f64) {
+        let now = self.time();
+        self.services.start_timer(name, now + secs.max(0.0));
+    }
+    fn timer_done(&self, name: &str) -> bool {
+        self.services.timer_deadline(name).is_some_and(|d| self.time() >= d)
+    }
+    fn timer_left(&self, name: &str) -> f64 {
+        self.services.timer_deadline(name).map_or(0.0, |d| (d - self.time()).max(0.0))
+    }
+    fn ui_text(&mut self, name: &str, text: &str) {
+        self.services.push(OxCommand::UiText { name: name.to_string(), text: text.to_string() });
+    }
+    fn screen_flash(&mut self, r: f32, g: f32, b: f32, secs: f32) {
+        self.services.push(OxCommand::ScreenFlash { color: [r, g, b], secs });
     }
 }
 

@@ -109,11 +109,13 @@ Hooks (declare with exactly these signatures; unannotated params are rejected wi
 | world | `spawn(name,x,y,z) -> Int`, `despawn(id)` |
 | log/time/audio | `log(msg)`, `time()`, `play_sound(path)`, `play_tone(hz,secs)` |
 | data | `tunable(name,default)`, `get_var(name,default)`, `set_var(name,value)` |
-| HUD/camera | `hud_bar(name,f)`, `toast(msg,secs)`, `camera_shake(i,secs)` |
+| HUD/camera | `hud_bar(name,f)`, `toast(msg,secs)`, `camera_shake(i,secs)`, `ui_text(name,text)`, `screen_flash(r,g,b,secs)` |
+| flags | `get_flag(name) -> Int`, `set_flag(name,v)`, `add_flag(name,n) -> Int` (game-wide, shared by all scripts; game code reads them via `OxServices::flag`/`flags()` for saves) |
+| timers | `start_timer(name,secs)`, `timer_done(name) -> Int` (1 once elapsed; never-started = 0), `timer_left(name) -> Float` (on the script `time()` clock) |
 | math (inline) | `sin cos tan atan2 clamp lerp pi tau` |
 
 Rust side: trait `OxApi` (the full surface), `BehaviorCtx` (adapter over the existing `behavior::ScriptApi`),
-`OxServices` (input snapshot in; `OxCommand` queue out: `Spawn`, `Despawn`, `SetRotation`, `SetScale`).
+`OxServices` (input snapshot in; `OxCommand` queue out: `Spawn`, `Despawn`, `SetRotation`, `SetScale`, `UiText`, `ScreenFlash`).
 `behavior::ScriptApi` has no rotation/scale/spawn/input, and `behavior.rs` is owned by another change, so those go
 through `OxServices`; the app calls `services.set_input(..)` before hooks and `services.drain_commands()` after.
 
@@ -190,7 +192,7 @@ Verified against `target/release/oxidized` (built 2026-10-16):
   a player machine can run from a pre-filled `.ox-build` cache only if the `oxidized` binary is still discoverable (the cache key
   hashes the compiler binaries). A build-time/`build.rs` path or a keyed-by-source cache that does not need the compiler is open.
 * `spawn`/`despawn`: the engine now has `ScriptSpawner` (register a template closure per name, then call `OxScripts::apply_commands_with(world, &mut spawner)`). The bundled games still use `apply_commands` and log `spawn`/`despawn` as unsupported until they register templates.
-* Natives for `screen_flash` are missing; `.ox` cannot trigger it.
+* `ui_text` and `screen_flash` reach the game as `OxCommand::UiText` / `OxCommand::ScreenFlash`; the bundled games do not draw them yet (they log unhandled commands).
 * `oxidized` discovery uses the CLI; if/when oxidized is vendored the same code could call `oxidized::pipeline::compile_file` in-process.
 * Windows/macOS lib naming is handled in `lib_file_name` but untested.
 * `[profile.release] panic = "abort"` applies to the engine only; script libraries are built by `rustc` with `panic=unwind`

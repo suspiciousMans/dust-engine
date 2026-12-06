@@ -36,6 +36,14 @@ host set_var(name: String, value: Float)
 host hud_bar(name: String, fraction: Float)
 host toast(msg: String, secs: Float)
 host camera_shake(intensity: Float, secs: Float)
+host get_flag(name: String) -> Int
+host set_flag(name: String, value: Int)
+host add_flag(name: String, amount: Int) -> Int
+host start_timer(name: String, secs: Float)
+host timer_done(name: String) -> Int
+host timer_left(name: String) -> Float
+host ui_text(name: String, text: String)
+host screen_flash(r: Float, g: Float, b: Float, secs: Float)
 inline sin(x: Float) -> Float = x.sin()
 inline cos(x: Float) -> Float = x.cos()
 inline tan(x: Float) -> Float = x.tan()

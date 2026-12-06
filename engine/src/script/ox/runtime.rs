@@ -139,6 +139,18 @@ fn dispatch(api: &mut dyn OxApi, name: &str, a: &[OxVal]) -> OxVal {
         "hud_bar" => api.hud_bar(s(0), f(1) as f32),
         "toast" => api.toast(s(0), f(1) as f32),
         "camera_shake" => api.camera_shake(f(0) as f32, f(1) as f32),
+        "get_flag" => return OxVal::int(api.flag(s(0))),
+        "set_flag" => api.set_flag(s(0), f(1) as i64),
+        "add_flag" => {
+            let v = api.flag(s(0)).saturating_add(f(1) as i64);
+            api.set_flag(s(0), v);
+            return OxVal::int(v);
+        }
+        "start_timer" => api.start_timer(s(0), f(1)),
+        "timer_done" => return OxVal::int(api.timer_done(s(0)) as i64),
+        "timer_left" => return OxVal::float(api.timer_left(s(0))),
+        "ui_text" => api.ui_text(s(0), s(1)),
+        "screen_flash" => api.screen_flash(f(0) as f32, f(1) as f32, f(2) as f32, f(3) as f32),
         other => log::error!("script called unknown host op '{other}'"),
     }
     OxVal::NIL
@@ -492,5 +504,60 @@ impl OxRuntime {
         }
         let rx = w.results_rx.lock().unwrap_or_else(|e| e.into_inner());
         rx.try_iter().collect()
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use crate::script::ox::api::{BehaviorCtx, EntityState, HeadlessApi, InputSnapshot, OxCommand, OxServices};
+
+    fn st(text: &str) -> OxVal {
+        OxVal { tag: 4, s: text.as_ptr(), n: text.len(), ..OxVal::NIL }
+    }
+
+    fn call(services: &OxServices, elapsed: f32, name: &str, args: &[OxVal]) -> OxVal {
+        let mut host = HeadlessApi { elapsed, ..Default::default() };
+        let mut state = EntityState::default();
+        let input = InputSnapshot::default();
+        let mut ctx = BehaviorCtx { api: &mut host, state: &mut state, services, input: &input, entity: 1 };
+        dispatch(&mut ctx, name, args)
+    }
+
+    #[test]
+    fn flags_are_game_wide_and_add_returns_the_new_value() {
+        let sv = OxServices::default();
+        assert_eq!(call(&sv, 0.0, "get_flag", &[st("door")]).i, 0);
+        call(&sv, 0.0, "set_flag", &[st("door"), OxVal::int(2)]);
+        assert_eq!(call(&sv, 0.0, "add_flag", &[st("door"), OxVal::int(3)]).i, 5);
+        assert_eq!(sv.flag("door"), 5, "visible to the game, for saving");
+        assert_eq!(sv.flags(), vec![("door".to_string(), 5)]);
+    }
+
+    #[test]
+    fn timers_count_down_on_the_script_clock() {
+        let sv = OxServices::default();
+        assert_eq!(call(&sv, 1.0, "timer_done", &[st("t")]).i, 0, "never started is not done");
+        call(&sv, 1.0, "start_timer", &[st("t"), OxVal::float(2.0)]);
+        assert_eq!(call(&sv, 2.0, "timer_done", &[st("t")]).i, 0);
+        assert!((call(&sv, 2.0, "timer_left", &[st("t")]).f - 1.0).abs() < 1e-6);
+        assert_eq!(call(&sv, 3.0, "timer_done", &[st("t")]).i, 1);
+        assert_eq!(call(&sv, 9.0, "timer_left", &[st("t")]).f, 0.0);
+        call(&sv, 9.0, "start_timer", &[st("t"), OxVal::float(1.0)]);
+        assert_eq!(call(&sv, 9.5, "timer_done", &[st("t")]).i, 0, "restart works");
+    }
+
+    #[test]
+    fn ui_text_and_flash_become_commands() {
+        let sv = OxServices::default();
+        call(&sv, 0.0, "ui_text", &[st("objective"), st("Find the key")]);
+        call(&sv, 0.0, "screen_flash", &[OxVal::float(1.0), OxVal::float(0.5), OxVal::float(0.0), OxVal::float(0.3)]);
+        assert_eq!(
+            sv.drain_commands(),
+            vec![
+                OxCommand::UiText { name: "objective".into(), text: "Find the key".into() },
+                OxCommand::ScreenFlash { color: [1.0, 0.5, 0.0], secs: 0.3 },
+            ]
+        );
     }
 }
