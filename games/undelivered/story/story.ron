@@ -1,0 +1,332 @@
+// UNDELIVERED: scenes and endings.
+// Triggers (`when`): prologue, leg_N, deliver_N (letter N), hearth_N (night at the village hearth),
+// walker_first, shadow_first, cap_nine, cairn_nine, collapse_first, counter, office_tobiah, office_anselm,
+// final. Flags the game raises itself: delivered, burned, opened, has_c1, has_c2, ok_forward, frozen, open_bag.
+(
+  scenes: [
+    (id: "prologue", when: "prologue",
+      lines: [
+        ("Odile", "Carrier Hale. You came. I did not think anyone would, this year."),
+        ("Odile", "Eleven have walked into the Kettle Wood since the Drift. Your brother was the ninth. Anselm was the last."),
+        ("Odile", "This is the Longest Night bag: the mail the Drift stopped. Eight letters, thirty winters late, and one more underneath that is not yours to open."),
+        ("Odile", "The black wax goes to the Warden at the Dead Letter Office. Hand to hand. Do not open it. Promise me."),
+        ("Ines", "Anselm's lantern is still on the hook."),
+        ("Odile", "Take it. He would have wanted the oil used. Keep to the posts. He wrote his rules on them on the way in."),
+      ],
+      choices: [
+        (text: "\"I'll bring them home.\"", set: [("hope", 1)], reply: [("Odile", "Do not promise the Wood anything, child. Promise me you'll come back.")]),
+        (text: "\"I'm here for the pay.\"", set: [("cold", 1)], reply: [("Odile", "Good. That is easier to survive on. Go.")]),
+        (text: "\"Tobiah would have laughed at this.\"", set: [("hope", 1), ("kind", 1)], reply: [("Odile", "He did. At this exact counter. Go on, Ines.")]),
+      ]),
+
+    (id: "leg_0", when: "leg_0",
+      lines: [
+        ("Ines", "Snow to the knee past the last lamp. The road is a rumour with ribbons on it."),
+        ("Ines", "Walk. Look. Do not stand in the dark. That is all the Post taught me."),
+      ]),
+
+    (id: "walker_first", when: "walker_first",
+      lines: [
+        ("Ines", "Someone is standing among the birches. Very still. Very tall."),
+        ("Ines", "It stops whenever I look at it. Anselm's rule: look at what follows you."),
+        ("Ines", "Keep your eyes on it, Ines. Or keep a light between you."),
+      ]),
+
+    (id: "deliver_1", when: "deliver_1",
+      lines: [
+        ("Teodor", "Post? In this? Come in, come in. No, stay out, the bees are sleeping."),
+        ("Teodor", "Hear them? A hum in the walls, all winter. I've not had a hive in years. It hums anyway."),
+        ("Ines", "A letter from the Beekeepers' Guild. Your queens have wintered. They are holding them for you."),
+        ("Teodor", "Wintered! Well. Well, well. Then I'd better have a hive for them by spring."),
+      ],
+      choices: [
+        (text: "Read it to him, slowly.", set: [("kind", 1)], reply: [("Teodor", "...Do not feed them sugar before Candlemas. Ha! My Anna said the same. Thank you, girl.")]),
+        (text: "Leave it in his hand and go.", set: [], reply: [("Teodor", "Mind the dark between the posts. It listens.")]),
+        (text: "\"Teodor, that letter is very old.\"", set: [("truth", 1)], reply: [("Teodor", "Old things keep best in the cold. Run along.")]),
+      ]),
+
+    (id: "deliver_0", when: "deliver_0",
+      lines: [
+        ("Berta", "The kettle's on. It has been on all evening, it will be a moment, sit, sit."),
+        ("Ines", "Berta Quill? A letter from your daughter Wilma, in Hollin."),
+        ("Berta", "Wilma! Oh, my girl. She says she'll come at thaw. Of course she will."),
+        ("Berta", "Midwinter Eve. We'll keep the lamp lit and the table laid. The Post is late, but it always comes."),
+        ("Ines", "The calendar by the door says Midwinter Eve. The clock on the shelf has stopped."),
+      ],
+      choices: [
+        (text: "\"What year is it, Berta?\"", set: [("truth", 1)], reply: [("Berta", "Why, it's the Eve, dear. It's always the Eve. Sit. Have some bread. It's still warm.")]),
+        (text: "Say nothing. Eat the bread.", set: [("kind", 1)], reply: [("Berta", "There. You look like her when she was small. Eat up.")]),
+        (text: "\"Wilma is fifty-three now, Berta.\"", set: [("truth", 1), ("cold", 1)], reply: [("Berta", "Hush, dear. The lamp. You'll frighten the lamp.")]),
+      ]),
+
+    (id: "hearth_0", when: "hearth_0",
+      lines: [
+        ("Berta", "Carrier Roke sat where you are. He ate two helpings and looked at the stopped clock. 'It's the same hour,' he said."),
+        ("Berta", "He left at first light. A long time ago, I think. It feels like last night."),
+        ("Ines", "He's alive?"),
+        ("Berta", "Alive is a big word for a small night, dear. Sleep. The mill keeps its own hours."),
+      ]),
+
+    (id: "leg_1", when: "leg_1",
+      lines: [
+        ("Ines", "I woke with snow on my face. There is no roof. The kettle on the hearth is rust, and the calendar is a black rag."),
+        ("Ines", "The bread in my pocket is still warm."),
+        ("Ines", "Berta's table was real enough to eat at. I will not think about what that makes me."),
+      ]),
+
+    (id: "cap_nine", when: "cap_nine",
+      lines: [
+        ("Ines", "A brass number on the cap. Nine. And a red scarf. I know that scarf. I knitted that scarf."),
+        ("Ines", "Tobiah."),
+        ("Ines", "He did not turn his head. Whatever is walking in his coat has forgotten what a name is for."),
+      ],
+      choices: [
+        (text: "Hold the lantern up to him.", set: [("hope", 1)], reply: [("Ines", "The light touched his face and he went still. I think he flinched. I think. I think.")]),
+        (text: "Back away. Keep him in sight.", set: [], reply: [("Ines", "Rule four: look at what follows you. I do not look away until he is gone.")]),
+      ]),
+
+    (id: "deliver_3", when: "deliver_3",
+      lines: [
+        ("Pim", "Mister Post? You're on the ice! Da said ice isn't thick till Candlemas."),
+        ("Ines", "A letter from your father, Pim."),
+        ("Pim", "He says to come home. He says if I'm reading it on the ice, to look down and wave. He'll be at the shore."),
+        ("Pim", "Is he at the shore? I can't see through the snow."),
+      ],
+      choices: [
+        (text: "\"Wave. He's watching.\"", set: [("kind", 1)], reply: [("Pim", "*waves* ...There. He waved back. I think. Thank you, Mister Post.")]),
+        (text: "\"Walk back along the posts, Pim.\"", set: [("kind", 1)], reply: [("Pim", "I will. I'll be careful. I'll be so careful.")]),
+        (text: "Say nothing. It is not yours to say.", set: [("cold", 1)], reply: [("Pim", "...Oh. All right.")]),
+      ]),
+
+    (id: "deliver_2", when: "deliver_2",
+      lines: [
+        ("Sister Ness", "You are the first to say my name aloud in thirty winters. Come into the lamp."),
+        ("Ines", "A letter from Father Calloway in Hollin. The bishop says yes. The bell may be recast in spring."),
+        ("Sister Ness", "In spring. In spring. Yes. I ring what I can. A spoon on a pot. They hear it."),
+        ("Sister Ness", "They come to the door at night, you know. The eleven. Each wears a number on the cap. I leave the lamp for them."),
+        ("Sister Ness", "They only want what they were carrying. Is that so much to ask of the Post?"),
+      ],
+      choices: [
+        (text: "\"I will carry what they dropped.\"", set: [("hope", 1), ("kind", 1)], reply: [("Sister Ness", "Then you are the twelfth, and the Wood will be watching your hands.")]),
+        (text: "\"What happens when they get it?\"", set: [("truth", 1)], reply: [("Sister Ness", "I think they stop walking. I think the Wood has nothing left to keep.")]),
+      ]),
+
+    (id: "hearth_1", when: "hearth_1",
+      lines: [
+        ("Sister Ness", "Nine had a red scarf. He stood in my doorway a whole night and would not come in."),
+        ("Ines", "Tobiah never could take a hint that it was warm inside."),
+        ("Sister Ness", "He is not angry. They are not angry. They are late."),
+      ]),
+
+    (id: "leg_2", when: "leg_2",
+      lines: [
+        ("Ines", "The chapel is gone when I turn back. A hole in the snow where a lamp was."),
+        ("Ines", "Ahead the trees are black. Burned. The Char. Anselm's last post is somewhere in it."),
+      ]),
+
+    (id: "shadow_first", when: "shadow_first",
+      lines: [
+        ("Ines", "There is one that keeps the edge of my light. Eleven paces. Never closer. It stood between me and the others all night."),
+        ("Ines", "It wears a carrier's coat. It has no number I can read."),
+      ],
+      choices: [
+        (text: "Raise the lantern to it.", set: [("shadow_greeted", 1), ("hope", 1)], reply: [("Ines", "It did not step back. It did not step closer. It bowed its head like a man at a door, waiting to be asked in.")]),
+        (text: "Keep walking.", set: [], reply: [("Ines", "It follows. Politely. I have been followed worse.")]),
+      ]),
+
+    (id: "cairn_nine", when: "cairn_nine",
+      lines: [
+        ("Ines", "A cairn with a red thread tied round the top stone. Under it, a carrier's satchel, frozen stiff."),
+        ("Ines", "The letter inside is addressed to me. 'Nessie.' Only one person alive ever called me that."),
+        ("Ines", "I put it in my satchel with the others. It weighs more than all of them."),
+      ]),
+
+    (id: "deliver_5", when: "deliver_5",
+      lines: [
+        ("Jem", "Post! Orrin, it's the Post."),
+        ("Orrin", "It's addressed to both of us. Of course it is."),
+        ("Ines", "From your mother. 'Your father's tools are sold. Whichever of you comes first gets his plane, the other the chisels, and you will share the bench.'"),
+        ("Jem", "I came first."),
+        ("Orrin", "You did not."),
+      ],
+      choices: [
+        (text: "\"She wants you to share the bench.\"", set: [("kind", 1)], reply: [("Jem", "...Share it. Fine.")]),
+        (text: "\"Does it matter now?\"", set: [("truth", 1), ("cold", 1)], reply: [("Orrin", "It always matters. It mattered then. That's what we are.")]),
+      ]),
+
+    (id: "deliver_4", when: "deliver_4",
+      lines: [
+        ("Hettie", "A letter, for me? Over the sea? Ah, my brother. He bought the passage."),
+        ("Hettie", "'Come in spring with the boys.' We were going to go. The roof was half off already."),
+        ("Hettie", "The boys are in the cooperage fighting. They'll go. They'll want to see a ship."),
+      ],
+      choices: [
+        (text: "\"Tell them it's time.\"", set: [("kind", 1)], reply: [("Hettie", "I will. They'll want to be told twice. Thank you for the road you walked.")]),
+        (text: "\"Hettie, there is no ship.\"", set: [("truth", 1), ("cold", 1)], reply: [("Hettie", "There was. There is. Hush, the night is for believing.")]),
+      ]),
+
+    (id: "hearth_2", when: "hearth_2",
+      lines: [
+        ("Journal", "Anselm's journal, pinned under a stone beside the hearth: 'The Wood does not hunt us. It keeps what is undelivered.'"),
+        ("Journal", "'I was the eleventh. I walked in with the bag, and every night I have walked beside the next one in. I cannot leave. I cannot speak. I can only keep the others off.'"),
+        ("Journal", "'Odile's black bag is not mail. It is a bargain. Do not carry it to the counter until you know what it says.'"),
+        ("Ines", "He was beside me every night. The one at the edge of the light."),
+      ]),
+
+    (id: "leg_3", when: "leg_3",
+      lines: [
+        ("Ines", "The trees are glass here. Every branch holds a breath of someone's cold."),
+        ("Ines", "The snow comes sideways. Follow the ribbons. Hunker if the white shuts the world."),
+      ]),
+
+    (id: "deliver_6", when: "deliver_6",
+      lines: [
+        ("Mara", "We heard the post-horn on the wind. We said it was the wind."),
+        ("Lis", "Is it help?"),
+        ("Ines", "An official notice from the Post. 'The Wood is closed. Remain where you are. Do not walk out. Help will reach you by the Longest Night.'"),
+        ("Mara", "We did as we were told."),
+        ("Lis", "We are still doing as we were told."),
+      ],
+      choices: [
+        (text: "\"You can stop waiting. I'm here.\"", set: [("kind", 1)], reply: [("Lis", "Then it has reached us. By the Longest Night. As promised.")]),
+        (text: "\"The Post was wrong to tell you to stay.\"", set: [("truth", 1)], reply: [("Mara", "We know. It was kind of you to say it aloud.")]),
+      ]),
+
+    (id: "deliver_7", when: "deliver_7",
+      lines: [
+        ("Warden Osk", "Halt. State your name and your business. I have held this gate open thirty winters."),
+        ("Ines", "Carrier Hale of the Hollin Post. A letter for the Warden of Brack Gate."),
+        ("Warden Osk", "'Open the gate at dawn on Midwinter. The Post will arrive with relief.' Dawn. Yes. Is it dawn?"),
+        ("Ines", "Not yet."),
+        ("Warden Osk", "Then I will hold it open another hour. Go through, Carrier. The Office is at the top."),
+      ],
+      choices: [
+        (text: "\"You can close the gate now.\"", set: [("kind", 1)], reply: [("Warden Osk", "Close it? ...Aye. After you. After you.")]),
+        (text: "\"Thank you, Warden.\"", set: [], reply: [("Warden Osk", "Mind the Hush. They are punctual at the top.")]),
+      ]),
+
+    (id: "hearth_3", when: "hearth_3",
+      lines: [
+        ("Ines", "Bag Zero, black wax, sits at the bottom of my satchel. It has been warm all day."),
+        ("Ines", "Anselm wrote: do not carry it to the counter until you know what it says."),
+        ("Ines", "Odile asked me to promise. I did not."),
+      ],
+      choices: [
+        (text: "Break the black wax.", set: [("open_bag", 1)], reply: [("Ines", "'To the Wood of Kettle. I am Odile Venn, Postmaster of Hollin. You hold eleven of mine. Take me in their place. Let them walk home. The Post cannot leave its counter, so I send this by hand. — O.V.'"), ("Ines", "She sent me to be the courier of her own death.")]),
+        (text: "Leave it sealed.", set: [], reply: [("Ines", "I will carry it as asked, and not know. That is also a choice.")]),
+      ]),
+
+    (id: "leg_4", when: "leg_4",
+      lines: [
+        ("Ines", "Night. The aurora is a green hand over the Office. Eleven figures, all still, all looking at me."),
+        ("Ines", "Odile said hand to hand. The Warden's counter is at the top of the steps."),
+      ]),
+
+    (id: "collapse_first", when: "collapse_first",
+      lines: [
+        ("Ines", "I woke at the last hearth, snow in my mouth, someone's footprints round me in a ring, eleven paces out."),
+        ("Ines", "Something carried me. It could not carry me far. Every time it does, the Wood keeps a little more."),
+      ]),
+
+    (id: "counter", when: "counter",
+      lines: [
+        ("Clerk", "Dead Letter Office. Counter's open. It has always been open."),
+        ("Ines", "You are Marguerite Venn. Odile's mother. The Postmaster of the Drift."),
+        ("Marguerite", "I sent the bag that winter and never shut the counter. Each undelivered letter is a debt, dear. The Wood collects debts."),
+        ("Marguerite", "Put what you carry on the counter, one at a time. Mind the black one last."),
+      ]),
+
+    (id: "office_tobiah", when: "office_tobiah", requires: [("has_c1", 1)],
+      lines: [
+        ("Ines", "'Nessie, if you are reading this, you came after me. Stupid, brave, and I knew you would. The Wood is not cold. It is patient. Do not burn the letters. Whatever it offers you, do not burn the letters.'"),
+        ("Tobiah", "...Nessie? You grew your hair."),
+        ("Ines", "You walked into the Wood with my scarf on."),
+        ("Tobiah", "It was a good scarf. Is it morning? I have been waiting a long time to be somewhere else."),
+      ],
+      choices: [
+        (text: "\"Almost. Stay close.\"", set: [("kind", 1)], reply: [("Tobiah", "Always have. Always will. Go on, deliver the rest.")]),
+        (text: "Put your hand on his sleeve.", set: [("kind", 1), ("hope", 1)], reply: [("Tobiah", "Cold. Sorry. It does not come off.")]),
+      ]),
+
+    (id: "office_anselm", when: "office_anselm", requires: [("has_c2", 1)],
+      lines: [
+        ("Anselm", "Odile's name on that one, Ines. I wrote it the night I understood the Wood. I was never going to be able to send it."),
+        ("Ines", "'Odile. Do not send the bargain. It does not want you. It wants the mail delivered. Forward every letter and there is nothing to keep.'"),
+        ("Anselm", "I only had the words for the shape of it. You carry the rest. You were the best of us. You looked at things."),
+      ],
+      choices: [
+        (text: "\"You walked beside me every night.\"", set: [("kind", 1)], reply: [("Anselm", "It was the only thing I was still good at.")]),
+        (text: "\"What do I do with Bag Zero?\"", set: [("truth", 1)], reply: [("Anselm", "That is yours to choose, Carrier. It always was.")]),
+      ]),
+
+    (id: "final_open", when: "final", requires: [("ok_forward", 1)],
+      lines: [
+        ("Marguerite", "Every letter is on the counter. Every name has been said. All that remains is the black bag."),
+        ("Marguerite", "I am a clerk, not a judge. What do you want the Post to do?"),
+      ],
+      choices: [
+        (text: "Forward every letter. Send nothing in exchange.", set: [("ch_forward", 1)], reply: [("Marguerite", "Then there is nothing left to keep. Stand back from the counter, dear.")]),
+        (text: "Hand over Odile's bargain unopened.", set: [("ch_bargain", 1)], reply: [("Marguerite", "As written. Hand to hand.")]),
+        (text: "Take the bag and walk out alone.", set: [("ch_return", 1)], reply: [("Marguerite", "The road home will be short, and quiet.")]),
+        (text: "Burn it all. Be warm.", set: [("ch_ash", 1)], reply: [("Marguerite", "Warm. Yes. I remember that.")]),
+      ]),
+
+    (id: "final_shut", when: "final",
+      lines: [
+        ("Marguerite", "There are letters still not on this counter. The Wood has not been paid."),
+        ("Marguerite", "I am a clerk, not a judge. What do you want the Post to do?"),
+      ],
+      choices: [
+        (text: "Forward what I can. Hope that is enough.", set: [("ch_forward", 1)], reply: [("Marguerite", "Hope is not postage, dear. We will see.")]),
+        (text: "Hand over Odile's bargain.", set: [("ch_bargain", 1)], reply: [("Marguerite", "As written. Hand to hand.")]),
+        (text: "Take the bag and walk out.", set: [("ch_return", 1)], reply: [("Marguerite", "The road home will be short, and quiet.")]),
+        (text: "Burn it all. Be warm.", set: [("ch_ash", 1)], reply: [("Marguerite", "Warm. Yes. I remember that.")]),
+      ]),
+  ],
+  endings: [
+    (id: "frozen", title: "FROZEN", requires: [("frozen", 1)],
+      lines: [
+        "The Wood returned you to the hearth three times, and kept a little each time.",
+        "On the fourth night there was nothing left to return.",
+        "In Hollin, Odile hangs the lantern on its hook and does not light it.",
+        "A twelfth coat walks the Kettle Wood now, with a number on its cap.",
+        "It looks at everything. It stops when you look back.",
+      ]),
+    (id: "forwarded", title: "FORWARDED", requires: [("ch_forward", 1), ("ok_forward", 1)],
+      lines: [
+        "Every letter is stamped and sent. For the first time in thirty winters, nothing in the Wood is undelivered.",
+        "The eleven stand up out of the snow, one by one, and put their caps in their hands.",
+        "The sun comes up over Brack. It is unbelievably warm.",
+        "You walk home with your brother's scarf round your neck, and a long line of carriers behind you, and Odile is at the Hollin door.",
+        "She does not say anything. She hangs her own lantern on the hook, unlit, and puts the kettle on.",
+      ]),
+    (id: "bargain", title: "THE BARGAIN", requires: [("ch_bargain", 1)],
+      lines: [
+        "You put the black bag in the clerk's hand, as written.",
+        "The Wood takes the bargain. The eleven walk past you, down the hill, into a morning you cannot see.",
+        "You find Hollin at noon. The Post is quiet. Odile's window is dark and her lamp is out, and the kettle is cold.",
+        "You keep the counter open, after that. Somebody has to.",
+      ]),
+    (id: "ash", title: "ASH", requires: [("ch_ash", 1)],
+      lines: [
+        "The bag burns blue. So do the letters, one at a time, and you are warmer than you have been in days.",
+        "The Wood does not stop you. It does not follow.",
+        "You stand in the aurora, warm, in a ring of figures that will never come any closer.",
+        "You are very good at being alone. It is a skill, like any other.",
+      ]),
+    (id: "return", title: "RETURN TO SENDER", requires: [("ch_return", 1)],
+      lines: [
+        "You take the bag and walk out, down through the Glass Wood in the first grey light.",
+        "You do not look back. They do not follow. That is the cruel part. They simply watch.",
+        "At Hollin you lay the black bag on Odile's counter, unopened, and she nods once, like a woman who has been refused before.",
+        "The valley stays cold.",
+      ]),
+    (id: "unfinished", title: "UNFINISHED", requires: [("ch_forward", 1)],
+      lines: [
+        "You forward what you can, and it is not enough. Some of them stand up. Some of them do not.",
+        "The Wood keeps what remains undelivered. It keeps it patiently, the way it always has.",
+        "You walk home alone, lighter, with a promise that is half a promise. Next winter, perhaps.",
+        "The Post will send somebody. The Post always does.",
+      ]),
+  ],
+)
