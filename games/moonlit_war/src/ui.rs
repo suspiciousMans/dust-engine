@@ -644,14 +644,14 @@ pub fn draw_title(p: &Painter, m: &Metrics, st: &mut MenuState, story_title: &st
     p.add(egui::Shape::mesh(mesh));
     letterbox(p, m, 1.0);
 
-    let y = m.h * 0.30;
+    let y = m.h * 0.24;
     tracked(p, Pos2::new(mg, y - 38.0 * u), Align2::LEFT_CENTER, "A  DREAM  OF  A  WAR", FontId::new(10.5 * u, medium()), a(EMBER, anim), 5.0 * u);
     let title = tracked(p, Pos2::new(mg - 3.0 * u, y + 24.0 * u), Align2::LEFT_CENTER, story_title, FontId::new(76.0 * u, display()), a(Color32::from_rgb(232, 238, 252), anim), 14.0 * u);
     p.line_segment([Pos2::new(mg, y + 84.0 * u), Pos2::new(mg + title.width().min(520.0 * u), y + 84.0 * u)], Stroke::new(1.0f32, a(FAINT, anim)));
     tracked(p, Pos2::new(mg, y + 106.0 * u), Align2::LEFT_CENTER, &tagline.to_uppercase(), FontId::new(10.5 * u, medium()), a(DIM, anim), 2.6 * u);
 
     let items = [("Continue", can_continue), ("Begin", true), ("Party play", true), ("Saves", true), ("Settings", true), ("Quit", true)];
-    let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.60), &items, inp);
+    let pick = menu(p, m, st, Pos2::new(mg + 4.0 * u, m.h * 0.49), &items, inp);
     tracked(p, Pos2::new(mg, m.h - 26.0 * u - m.h * 0.09), Align2::LEFT_BOTTOM, "THE RIVERBLADE  ·  DEMO", FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     tracked(p, Pos2::new(m.w - mg, m.h - 26.0 * u - m.h * 0.09), Align2::RIGHT_BOTTOM, hint("↑ ↓  SELECT      ENTER  CONFIRM", "D-PAD  SELECT      A  CONFIRM"), FontId::new(10.0 * u, medium()), FAINT.gamma_multiply(1.5), 2.8 * u);
     match pick {
