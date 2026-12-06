@@ -3,7 +3,8 @@
 //! text recording on. Fails on labels that overlap or leave the canvas.
 //! `PHOSPHOR_GALLERY=dir cargo test -p phosphor gallery` also writes 4x PNGs.
 
-use dust_engine::pixel::{PixelCanvas, TextBox};
+use dust_engine::pixel::audit::LayoutAudit;
+use dust_engine::pixel::PixelCanvas;
 
 use crate::chrome::{self, Tab};
 use crate::game::Game;
@@ -13,53 +14,15 @@ use crate::save::Save;
 use crate::shift::{Guide, Shift, View};
 use crate::story::Story;
 
-struct Audit {
-    dir: Option<std::path::PathBuf>,
-    problems: Vec<String>,
-    shots: usize,
-    prefix: &'static str,
-}
+struct Audit(LayoutAudit);
 
 impl Audit {
     fn new(prefix: &'static str) -> Self {
-        let dir = std::env::var_os("PHOSPHOR_GALLERY")
-            .filter(|d| !d.is_empty())
-            .map(std::path::PathBuf::from);
-        if let Some(d) = &dir {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        Self {
-            dir,
-            problems: Vec::new(),
-            shots: 0,
-            prefix,
-        }
+        Self(LayoutAudit::new("PHOSPHOR_GALLERY", prefix))
     }
 
     fn check(&mut self, name: &str, c: &PixelCanvas) {
-        self.shots += 1;
-        let boxes: &[TextBox] = c.text_log.as_deref().unwrap_or(&[]);
-        for (i, a) in boxes.iter().enumerate() {
-            if a.x < 0 || a.y < 0 || a.x + a.w > chrome::W || a.y + a.h > chrome::H {
-                self.problems.push(format!("{name}: off canvas {a:?}"));
-            }
-            for b in &boxes[i + 1..] {
-                if a.overlaps(b) {
-                    self.problems.push(format!(
-                        "{name}: {:?} @({},{}) overlaps {:?} @({},{})",
-                        a.text, a.x, a.y, b.text, b.x, b.y
-                    ));
-                }
-            }
-        }
-        if let Some(d) = &self.dir {
-            let (w, h) = (c.width() as u32, c.height() as u32);
-            let img = image::RgbaImage::from_raw(w, h, c.pixels().to_vec()).unwrap();
-            let big =
-                image::imageops::resize(&img, w * 4, h * 4, image::imageops::FilterType::Nearest);
-            big.save(d.join(format!("{}{name}.png", self.prefix)))
-                .unwrap();
-        }
+        self.0.check(name, c);
     }
 }
 
@@ -229,14 +192,7 @@ fn run(pad: bool) {
             a.check(&format!("end_{}_{p}", e.id), &c);
         }
     }
-    assert!(a.shots > 50);
-    a.problems.dedup();
-    assert!(
-        a.problems.is_empty(),
-        "{} layout problems:\n{}",
-        a.problems.len(),
-        a.problems.join("\n")
-    );
+    a.0.assert_clean(51);
 }
 
 /// Fast preview of the art alone: `PHOSPHOR_GALLERY=/tmp/art cargo test -p phosphor art_preview`.
@@ -386,7 +342,7 @@ fn coach_gallery() {
         s.render(&mut out, &story);
         a.check(&format!("breaker_{}", t.label().to_lowercase()), s.console_canvas());
     }
-    assert!(a.problems.is_empty(), "{}", a.problems.join("\n"));
+    a.0.assert_clean(1);
 }
 
 #[test]

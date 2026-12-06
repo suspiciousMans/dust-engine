@@ -12,6 +12,7 @@
 //! crt.present(ctx.gl(), win_w, win_h, &params);
 //! ```
 
+pub mod audit;
 mod canvas;
 mod crt;
 pub mod font;
