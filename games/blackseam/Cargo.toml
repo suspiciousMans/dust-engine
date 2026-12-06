@@ -1,0 +1,15 @@
+[package]
+name = "blackseam"
+version = "0.1.0"
+edition = "2021"
+description = "BLACKSEAM: rebuild a mining town in the dark, one lantern at a time."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+sdl2.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true

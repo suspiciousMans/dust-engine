@@ -383,6 +383,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "blackseam"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "glam",
+ "log",
+ "ron",
+ "sdl2",
+ "serde",
+]
+
+[[package]]
 name = "block2"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
