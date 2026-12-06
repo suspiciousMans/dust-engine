@@ -136,5 +136,6 @@ void main() {
     if (uEmissive > 5.0) col = vColor * uColor.rgb * (uEmissive - 5.0);   // pure glow (glass, flames)
     float fog = clamp((vDist - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
     col = mix(col, uFogColor, fog * fog);
+    col = pow(max(col, 0.0), vec3(0.85)) * 1.12;
     FragColor = vec4(col, uColor.a);
 }

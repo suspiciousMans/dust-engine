@@ -1,16 +1,23 @@
 #![allow(dead_code)]
+mod content;
 mod era;
+mod eraprops;
+mod figures;
+mod furnish;
+mod models;
+mod sim;
 mod geom;
 mod gfx;
 mod inn;
+mod palette;
 mod scene;
+mod target;
 mod world;
 
 use anyhow::Result;
 use dust_engine::app::{App, Context, Game};
 use dust_engine::glam::Vec3;
-use dust_engine::glow::{self, HasContext};
-use dust_engine::renderer::{BloomSettings, PostParams, Renderer};
+use dust_engine::pixel::{save_screenshot, CrtParams, CrtPass, PixelCanvas};
 use dust_engine::sdl2::keyboard::Keycode;
 
 use scene::{RoomDress, Scene, View};
@@ -18,7 +25,10 @@ use world::*;
 
 struct Viewer {
     scene: Option<Scene>,
-    renderer: Option<Renderer>,
+    low: Option<target::LowRes>,
+    canvas: PixelCanvas,
+    crt: Option<CrtPass>,
+    quant: palette::Quantizer,
     pos: Vec3,
     yaw: f32,
     pitch: f32,
@@ -37,7 +47,10 @@ impl Viewer {
         let rad = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).to_radians();
         Self {
             scene: None,
-            renderer: None,
+            low: None,
+            canvas: PixelCanvas::new(palette::W as u32, palette::H as u32),
+            crt: None,
+            quant: palette::Quantizer::new(),
             pos: at.unwrap_or(Vec3::new(0.0, 0.0, 9.0)),
             yaw: rad("HALFWAY_YAW"),
             pitch: rad("HALFWAY_PITCH"),
@@ -53,9 +66,8 @@ impl Game for Viewer {
     fn init(&mut self, ctx: &mut Context) -> Result<()> {
         let gl = ctx.gl();
         self.scene = Some(Scene::new(gl)?);
-        let mut r = Renderer::new(gl, ctx.drawable_size(), 0.5, gfx::POST_FRAG)?;
-        r.set_bloom(gl, Some(BloomSettings { threshold: 0.8, knee: 0.2, intensity: 0.5, iterations: 2 }));
-        self.renderer = Some(r);
+        self.low = Some(target::LowRes::new(gl, palette::W, palette::H)?);
+        self.crt = Some(CrtPass::new(gl, palette::W as u32, palette::H as u32)?);
         Ok(())
     }
 
@@ -89,45 +101,33 @@ impl Game for Viewer {
     }
 
     fn render(&mut self, ctx: &mut Context) -> Result<()> {
-        let size = ctx.drawable_size();
+        let (w, h) = ctx.drawable_size();
         let gl = ctx.platform.gl.clone();
         let gl = &*gl;
-        let mut r = self.renderer.take().unwrap();
-        r.resize_if_needed(gl, size)?;
-        r.set_time(self.t);
-        r.begin_scene(gl);
-        let internal = ((size.0 as f32 * 0.5).round(), (size.1 as f32 * 0.5).round());
         let v = View {
             eye: self.pos + Vec3::new(0.0, EYE, 0.0),
             yaw: self.yaw,
             pitch: self.pitch,
-            fov: 70.0,
-            aspect: size.0 as f32 / size.1.max(1) as f32,
+            fov: 74.0,
+            aspect: palette::W as f32 / palette::H as f32,
             time: self.t,
-            snap: [internal.0, internal.1],
+            snap: [palette::W as f32, palette::H as f32],
             dress: [RoomDress::default(); 17],
             door_open: vec![0.0; OPENINGS.len()],
             storm: 0.5,
         };
+        let low = self.low.as_mut().unwrap();
+        low.bind(gl);
         self.scene.as_ref().unwrap().render(gl, &v);
-        r.present(gl, size, &PostParams { color_levels: 32.0, dither_strength: 1.0, tint_color: [0.0; 3], tint_strength: 0.0 });
-        self.renderer = Some(r);
+        let rgba = low.read(gl).to_vec();
+        self.quant.blit(&mut self.canvas, &rgba, palette::W, palette::H, 1.0);
+        let crt = self.crt.as_mut().unwrap();
+        crt.update(gl, &self.canvas, ctx.time.delta.min(0.1), 0.6);
+        crt.present(gl, w, h, &CrtParams { time: self.t, curvature: 0.05, persistence: 0.5, ..CrtParams::default() });
         self.frames += 1;
         if let Some(path) = self.shot.clone() {
-            if self.frames == 4 {
-                let (w, h) = (size.0 as usize, size.1 as usize);
-                let mut buf = vec![0u8; w * h * 4];
-                unsafe {
-                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-                    gl.read_buffer(glow::BACK);
-                    gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
-                    gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut buf));
-                }
-                let mut flipped = vec![0u8; buf.len()];
-                for row in 0..h {
-                    flipped[(h - 1 - row) * w * 4..(h - row) * w * 4].copy_from_slice(&buf[row * w * 4..(row + 1) * w * 4]);
-                }
-                image::save_buffer(&path, &flipped, w as u32, h as u32, image::ColorType::Rgba8).ok();
+            if self.frames == 6 {
+                save_screenshot(gl, w, h, std::path::Path::new(&path))?;
                 ctx.should_quit = true;
             }
         }
