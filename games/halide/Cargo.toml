@@ -1,0 +1,15 @@
+[package]
+name = "halide"
+version = "0.1.0"
+edition = "2021"
+description = "HALIDE: a first-person photography game in a fog forest, built on the Dust engine."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
+image.workspace = true
+sdl2.workspace = true

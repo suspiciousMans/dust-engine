@@ -1,0 +1,450 @@
+// HALIDE: the story of the Greywold.
+//
+// Scenes are triggered by `when` (see sim/mod.rs): "wake" (each dawn), "orrin" and "radio"
+// (press E at the fire / the radio), "dusk", "dov" (near Dov), "zone_<name>" (first time in a
+// place), "tape1".."tape7" (Jonah's cassettes), "watcher", "heart". Ids that start with d<N>_ only
+// play on day N. Flags: orrin (trust), dov (mercy), tapes, traps, whistle, hoax_real,
+// watcher_seen, goal (today's commission is met), logged, stars3. A scene's `set` flags are
+// added when a choice is made.
+//
+// Endings are tried in order; the first whose requirements hold is the one you get.
+(
+    scenes: [
+        // ------------------------------------------------------------------ DAY 1: HUSH
+        (id: "d1_wake", when: "wake", lines: [
+            ("", "THE GREYWOLD. Three years since the last time. The fog has not changed. It has been waiting."),
+            ("Tamsin", "One week. One photograph nobody can call a fake. Then Ilse stops pretending my name is worth printing."),
+            ("Tamsin", "Jonah's hut. His boots are still by the door, and his coat is still on the hook. As if he only stepped out."),
+            ("", "The warden, Orrin Pell, is at the fire. Go and speak to him. (E)"),
+        ]),
+        (id: "d1_orrin", when: "orrin", lines: [
+            ("Orrin", "You have your brother's way of standing in a doorway. As if you are about to apologise to it."),
+            ("Orrin", "The shed is his darkroom. The chemicals are good yet. Nothing spoils in the Greywold, not quickly."),
+            ("Orrin", "The creatures here only show to patience. Crouch. Walk slowly. Never run at anything, and never flash a hare."),
+            ("Orrin", "Start with the hares at the far edge of the meadow. Hold the camera up to your eye. The glass is kinder than the air."),
+        ], choices: [
+            (text: "I came for my brother.", set: [("orrin", 1)], reply: [
+                ("Orrin", "Then you came for the right thing, even if you do not know it yet."),
+                ("Orrin", "Go and look at the meadow. Come back and tell me what you saw."),
+            ]),
+            (text: "I came for proof.", reply: [
+                ("Orrin", "Proof. Well. The wood answers whatever you ask it. Mind what that is."),
+                ("Orrin", "The meadow, then. Go on."),
+            ]),
+        ]),
+        (id: "d1_orrin_b", when: "orrin", requires: [("seen_d1_orrin", 1), ("goal", 1)], lines: [
+            ("Orrin", "Develop it. The red lamp is on in the shed. Hold the print in the tray until it is ready, and not a breath longer."),
+            ("Orrin", "That is how it starts. A hare, then another thing. Sleep. The wood is wider tomorrow."),
+        ]),
+        (id: "d1_radio", when: "radio", lines: [
+            ("", "[ static, then a woman's voice, clipped, tired ]"),
+            ("Ilse", "Tamsin Reeve. It is Ilse Dunmore at the Courier. I am calling because I said I would, not because I believe it."),
+            ("Ilse", "A week, as agreed. One photograph. Not a blur, not a shape, not a story. A thing, in a frame, that a stranger can look at."),
+            ("Ilse", "My board will not forgive the Greywold a second time. Neither will I. Bring me something."),
+        ]),
+        (id: "d1_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Ilse", "A hare. You rang me about a hare."),
+            ("Tamsin", "A hare you could not tell from the fog until it sat up. It is a start."),
+            ("Ilse", "It is a start. Mere tomorrow, is it? Orrin says the path opens. Be careful. The water is worse than the woods."),
+        ]),
+        (id: "d1_dusk", when: "dusk", lines: [
+            ("Tamsin", "The light is going. The lamps by the hut look like the only warm things left in the world."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 2: THE MERE
+        (id: "d2_wake", when: "wake", lines: [
+            ("", "Day two. The fog has drawn back from the west path in the night, as though it had changed its mind."),
+            ("Tamsin", "The Mere. Jonah wrote about it in the margins of everything. Whatever it is, it kept him longer than the rest."),
+        ]),
+        (id: "zone_mere", when: "zone_mere", lines: [
+            ("Tamsin", "The water is perfectly still. Too still. My reflection holds on to the shape a half second after I move."),
+            ("Tamsin", "The boulders along the shore are mossy and dull. I keep feeling that one of them just looked at me."),
+        ]),
+        (id: "d2_orrin", when: "orrin", lines: [
+            ("Orrin", "Take this. It was my whistle. It carries further than a voice and the wood answers it."),
+            ("Orrin", "And hear this: your camera sees things the eye misses. The fog parts for the lens. Raise it at the stones by the Mere and look."),
+            ("Orrin", "Not every rock is a rock. Not every heron is only a heron."),
+        ], choices: [
+            (text: "Why does the lens see more than I do?", set: [("orrin", 1)], reply: [
+                ("Orrin", "Because it is patient and you are not. A lens has no fear. It looks until the thing agrees to be looked at."),
+            ]),
+            (text: "Thank you. I will keep it safe.", reply: [
+                ("Orrin", "Do not keep it safe. Keep it near."),
+            ]),
+        ]),
+        (id: "d2_orrin_b", when: "orrin", requires: [("seen_d2_orrin", 1), ("goal", 1)], lines: [
+            ("Orrin", "Come here. There is a thing I found in Jonah's trunk. It is not his."),
+            ("Orrin", "A negative. Your handwriting on the sleeve. The Greywold, three summers back."),
+            ("Tamsin", "That is the frame. The one the Courier called a fake. I have not seen it since the day they printed their apology for printing me."),
+            ("Orrin", "Develop it. Whatever you think you know about that day, look again."),
+        ]),
+        (id: "hoax_reveal", when: "dev", lines: [
+            ("", "In the tray the old negative comes up out of the white, a grey fog first, then edges."),
+            ("", "A man in a hat, a trick of the fog, they said. Behind him, nearly lost in the grain, something tall and pale. Antlers like winter branches. A chest that is a doorway."),
+            ("Tamsin", "I did not fake this. There was no double exposure. There was a stag, and I took its picture exactly as it was."),
+            ("Tamsin", "They broke me for telling the truth. And Jonah knew. He kept the negative where I would find it."),
+        ]),
+        (id: "d2_radio", when: "radio", lines: [
+            ("Ilse", "Tamsin. I looked at your old frame again last night. The one from the summer. I did not like what I felt looking at it."),
+            ("Ilse", "I am not saying I believe you. I am saying I am listening, which I told no one I would do. The Mere. Tell me what is in the Mere."),
+        ]),
+        (id: "d2_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Ilse", "A heron that bows like it is at a funeral. A rock that turns its head. Do you hear yourself?"),
+            ("Tamsin", "I hear myself. I also have it on film."),
+            ("Ilse", "Then bring me more. Two more days of that and I will stop arguing with myself."),
+        ]),
+        (id: "d2_dusk", when: "dusk", lines: [
+            ("Tamsin", "Dusk on the Mere. Small cold lights have started to drift out over the water, like thoughts coming back."),
+        ]),
+        (id: "tape1", when: "tape1", lines: [
+            ("", "[ a click. Tape hiss. Jonah's voice, close to the microphone, warm and a little hoarse ]"),
+            ("Jonah", "Tape one. Tam, if you are hearing this, you came back, and I owe Orrin a bottle. If you are not, then I am talking to a wall."),
+            ("Jonah", "The hares first. They are the wood's way of finding out whether you are going to be a problem. Do not be a problem."),
+            ("Jonah", "I will leave these where I used to sit when I was thinking. Mind the fog. It listens better than people do."),
+        ]),
+        (id: "tape2", when: "tape2", lines: [
+            ("", "[ a click. Tape hiss. Jonah's voice, close to the microphone, warm and a little hoarse ]"),
+            ("Jonah", "Tape two. The Mere. Tam, you would love this. The heron cannot be approached, only waited for. It is the best lesson I ever had."),
+            ("Jonah", "Here is what I have worked out. The fog is not weather. It is a latent image, the picture a plate holds before you put it in the bath."),
+            ("Jonah", "Everything that lives in the Greywold was exposed on it once. And the wood keeps it only as long as someone is looking."),
+        ]),
+        (id: "tape3", when: "tape3", lines: [
+            ("", "[ frogs, thick and rhythmic, under the hiss ]"),
+            ("Jonah", "Tape three. The choir. Five voices, one after another, passed along the pads like a candle. Every one lights up when it sings."),
+            ("Jonah", "I have been out here nine nights. I think the wood has noticed me noticing it. Orrin says that is the whole trick."),
+            ("Jonah", "Orrin says a lot of things, and he is always right. It is irritating."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 3: LAMPS
+        (id: "d3_wake", when: "wake", lines: [
+            ("", "Day three. The east path has opened, the one that runs toward the old orchard."),
+            ("Tamsin", "Five plates by tonight, if the Mere gives me its dusk creatures. Moths over the water. A choir at nightfall."),
+        ]),
+        (id: "zone_orchard", when: "zone_orchard", lines: [
+            ("Tamsin", "Rows of old apple trees, a hundred years untended, still hung with fruit nobody has picked. A well. Low stone walls that go nowhere."),
+            ("Tamsin", "Something small and warm is moving between the trees. It is following my lantern."),
+        ]),
+        (id: "d3_orrin", when: "orrin", lines: [
+            ("Orrin", "You carry a lantern. The fawn in the orchard will follow it, but only if you are still. Fawns are patient with patient people."),
+            ("Orrin", "Everything you find here is fixed. Do you know the word? As a print is fixed in the bath so the light cannot touch it again."),
+            ("Orrin", "The Society of the Plate did that, long ago. Your grandfather was a member. So was your brother, in his way."),
+        ], choices: [
+            (text: "Fixed against what?", set: [("orrin", 1)], reply: [
+                ("Orrin", "Against fading. The wood forgets fast. The creatures are the part it remembers, and each needs someone who will look."),
+            ]),
+            (text: "The Society sounds like a cult.", reply: [
+                ("Orrin", "Everyone says that about the people who kept something alive. Come back when you have seen the orchard."),
+            ]),
+        ]),
+        (id: "d3_orrin_b", when: "orrin", requires: [("seen_d3_orrin", 1), ("goal", 1)], lines: [
+            ("Orrin", "You have a look on you. Something at the edge of the frame, was it? Tall? Standing where nobody stands?"),
+            ("Tamsin", "How do you know about that?"),
+            ("Orrin", "Because it has been in every plate I have developed for three years. Do not look straight at it. It does not like to be looked at, or it likes it too much to bear."),
+        ]),
+        (id: "d3_radio", when: "radio", lines: [
+            ("Ilse", "Something you should know. A man named Dov Harrow has filed three collection permits for the Greywold in as many months."),
+            ("Ilse", "A private museum is paying him, or a dealer, I have not decided which. He calls himself a naturalist. He is not."),
+            ("Ilse", "If he is out there, he is not there to take photographs."),
+        ]),
+        (id: "d3_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Ilse", "Moths. Frogs that glow. Tamsin, I have been an editor for twenty-two years. I am going to ask you one thing."),
+            ("Ilse", "Are you well? You sound like yourself, and it has been a long time since you did."),
+            ("Tamsin", "I am better than I have been. The wood is easy to be in. It asks nothing except that I pay attention."),
+        ]),
+        (id: "d3_dusk", when: "dusk", lines: [
+            ("Tamsin", "The Mere at dusk, and the orchard beyond it. Everything either side of the lamps is dark and listening."),
+        ]),
+        (id: "tape4", when: "tape4", lines: [
+            ("", "[ wind, a bucket chain creaking, Jonah's voice from the bottom of a well ]"),
+            ("Jonah", "Tape four. The orchard. A man planted all this and then went away. He did not come back because he could not."),
+            ("Jonah", "The Society kept a lens, Tam. A Marrow, six by six. The glass sees through the fog, and whatever the glass sees stays. That is the whole of the secret."),
+            ("Jonah", "It stays. I never asked what it costs the thing that stays."),
+        ]),
+        (id: "watcher_1", when: "watcher", requires: [("watcher_seen", 1)], lines: [
+            ("Tamsin", "A tall figure at the edge of the fog. When I look straight at it, it is not there."),
+            ("Tamsin", "It stood perfectly still, with its hands open. I did not feel afraid, which frightens me."),
+        ]),
+        (id: "watcher_2", when: "watcher", requires: [("watcher_seen", 4)], lines: [
+            ("Tamsin", "Again. It never moves toward me. It is only ever a little nearer than the last time."),
+            ("Tamsin", "It stands like Jonah used to, with weight on one foot, waiting for a bus that does not run."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 4: THE ORCHARD
+        (id: "d4_wake", when: "wake", lines: [
+            ("", "Day four. A new smell on the wind: smoke that is not Orrin's."),
+            ("Tamsin", "Someone else is in the Greywold. Someone with a campfire and an agenda."),
+        ]),
+        (id: "d4_dov", when: "dov", lines: [
+            ("Dov", "Miss Reeve. I know the face. You are the lady who photographed a stag and was ruined for it. A tragedy. A truly fine photograph."),
+            ("Tamsin", "Dov Harrow. Ilse said you were coming."),
+            ("Dov", "Ilse Dunmore is a hard woman with a soft sense of timing. Look, I will not insult you. I am a collector."),
+            ("Dov", "These are fixing cages. A snare holds the creature still until the plate sets, and then the plate holds the creature forever. Painless. I have a gentle trade."),
+            ("Dov", "I will pay for your film. Anything you have. Hare, moth, stag. Name a number."),
+        ], choices: [
+            (text: "They are not yours to cage.", reply: [
+                ("Dov", "Nothing is anyone's to cage, and everyone does it. I will see you around the orchard."),
+            ]),
+            (text: "Why do you need so many?", set: [("dov", 1)], reply: [
+                ("Dov", "Because they are going. One by one. Every spring there are fewer. I was in the Society before it was a dead club, Miss Reeve. I watched the wood fade."),
+                ("Dov", "I will not argue it with you today. But think on it. I am not the only thing that is killing the Greywold."),
+            ]),
+        ]),
+        (id: "d4_orrin", when: "orrin", lines: [
+            ("Orrin", "The Tallow Stilts walk the orchard at dusk. If you keep it in your sight, it will stand. Look away and it comes closer."),
+            ("Orrin", "It has never harmed a soul. It only wants to be nearer than you let it. A photograph at arm's length is a great plate, if you can bear it."),
+            ("Orrin", "And there is a man at the well. He has set snares. If you find them, you may spring them. I would."),
+        ]),
+        (id: "d4_orrin_b", when: "orrin", requires: [("seen_d4_orrin", 1), ("goal", 1)], lines: [
+            ("Tamsin", "Orrin. I would like to take your picture."),
+            ("Orrin", "I would rather you did not."),
+        ], choices: [
+            (text: "I will take it anyway.", set: [("orrin_pic", 1)], reply: [
+                ("", "You raise the Marrow and press the shutter. The wooden shutter clacks. The print, in the red light, is a bench, a fire, a hat on a peg, and an empty place where a man has been sitting."),
+                ("Orrin", "I am not in the pictures. I never have been. That is all right."),
+                ("Orrin", "I was the warden here in nineteen seventy-one. A good warden. They fixed me when I was dying so the wood would have someone to keep it. A plate, Tamsin, with a pipe and a bad temper."),
+            ]),
+            (text: "Never mind. It does not matter.", set: [("orrin", 1)], reply: [
+                ("Orrin", "Thank you. I am not in the pictures. I never have been, and I would rather you did not have to see it."),
+                ("Orrin", "I was the warden here in nineteen seventy-one. They fixed me when I was dying so the wood would have someone to keep it. A plate, Tamsin, with a pipe and a bad temper."),
+            ]),
+        ]),
+        (id: "d4_radio", when: "radio", lines: [
+            ("Ilse", "I called the Society's old solicitor. A man named Orrin Pell is listed as the warden of the Greywold from nineteen sixty to nineteen seventy-one."),
+            ("Ilse", "Nineteen seventy-one, Tamsin. Is he a very old man?"),
+        ]),
+        (id: "d4_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Tamsin", "He is not a man who ages, Ilse."),
+            ("Ilse", "...I am going to sit down for a moment. Keep the tape running. I want all of it."),
+        ]),
+        (id: "d4_dusk", when: "dusk", lines: [
+            ("Tamsin", "Candle light between the apple trees, walking. Do not look away."),
+        ]),
+        (id: "tape5", when: "tape5", lines: [
+            ("", "[ a fire crackling. Jonah, quieter now ]"),
+            ("Jonah", "Tape five. The kilns. Cats and wolves live here now. They will not harm you, Tam, but they will learn you. The wolves repeat your steps a moment later."),
+            ("Jonah", "I have started to see someone at the edge of every frame. Tall. I think it is going to turn out to be me."),
+            ("Jonah", "That is not a joke. It is the thing I am most afraid of, and I have been writing it down so that I do not lie to myself."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 5: KILN
+        (id: "d5_wake", when: "wake", lines: [
+            ("", "Day five. The south path is open. Kiln Hollow: old charcoal burners, a bowl in the ground that holds the cold."),
+            ("Tamsin", "The cat in the kilns is in no photograph I have ever seen. Only a flash will show it. A flash will not forgive me."),
+        ]),
+        (id: "zone_kiln", when: "zone_kiln", lines: [
+            ("Tamsin", "The kilns are round black mouths in the hillside. Something is watching me from the nearest one, two eyes, the colour of a struck match."),
+            ("Tamsin", "And beyond it the wolves. Pale in the fog, always the same distance away."),
+        ]),
+        (id: "d5_dov", when: "dov", lines: [
+            ("Dov", "Miss Reeve. You have been springing my snares. I would be angry, but I have met your brother and I know what the family is like."),
+            ("Tamsin", "You met Jonah."),
+            ("Dov", "I partnered with him. Three winters ago. We were going to fix the Elder together, the last great plate of the Greywold. It is coming apart at the seams."),
+            ("Dov", "He would not use my method. He said there was a better way, one that cost something of his own. He went into the Heart and did not come out."),
+            ("Dov", "I am going to finish it, Miss Reeve. With a cage if I must. I cannot lose the wood too."),
+        ], choices: [
+            (text: "Help me find another way.", set: [("dov", 1)], reply: [
+                ("Dov", "Another way. Your brother said that. Look for his tapes. There are seven. If you find them all, you will know what he meant."),
+                ("Dov", "Come to the Heart on the last morning. If you are half the photographer your brother was, I will give you the chance."),
+            ]),
+            (text: "Stay out of my way.", reply: [
+                ("Dov", "Then do not stand where I am about to stand. The Heart, at dawn, on the seventh day."),
+            ]),
+        ]),
+        (id: "d5_orrin", when: "orrin", lines: [
+            ("Orrin", "The wolves are echoes. They repeat you, a moment late. If you watch one, the others come closer, so a photograph of all three will be a good one."),
+            ("Orrin", "The lynx you will not see without a flash, and it will not hold still without a startled breath. Four paces away and no further than twelve."),
+            ("Orrin", "Bulbs are in the boxes. The Society left them in the kilns. Use them only on what asks for it."),
+        ]),
+        (id: "d5_orrin_b", when: "orrin", requires: [("seen_d5_orrin", 1), ("goal", 1)], lines: [
+            ("Orrin", "You have a long face on. Dov, was it?"),
+            ("Tamsin", "He says Jonah went into the Heart three winters ago and did not come out."),
+            ("Orrin", "That is true, and not the whole of it. Come to the Ridge tomorrow. There are things I would rather show you than tell."),
+        ], choices: [
+            (text: "Tell me now.", reply: [
+                ("Orrin", "I cannot. The wood will not let me say it. You will see for yourself, and then you can say what you like."),
+            ]),
+            (text: "I will come.", set: [("orrin", 1)], reply: [
+                ("Orrin", "Good girl. Sleep well."),
+            ]),
+        ]),
+        (id: "d5_radio", when: "radio", lines: [
+            ("Ilse", "Tamsin. Sit down. I went into the archive. Jonah mailed the Courier a roll of film, the week he vanished. It was never printed. It was filed under 'personal'."),
+            ("Ilse", "I printed it last night. It is a single frame, and you are in it. Your coat. Your camera, the old Marrow. You are standing at the edge of the fog, with your back to the lens."),
+            ("Ilse", "He took it three years ago, and you were not there. Explain it to me."),
+        ]),
+        (id: "d5_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Tamsin", "I cannot. Not yet. I think he knew I would come."),
+            ("Ilse", "I am keeping the print. I am going to look at it until you tell me what it means. Two days left, Tamsin."),
+        ]),
+        (id: "d5_dusk", when: "dusk", lines: [
+            ("Tamsin", "The hollow holds the dusk like a cup. Go home before the fog fills it."),
+        ]),
+        (id: "tape6", when: "tape6", lines: [
+            ("", "[ wind, high and thin. A long silence before Jonah speaks ]"),
+            ("Jonah", "Tape six. The ridge. I am going to the Heart tomorrow. If you are hearing this, I did not turn back, and I am sorry for that, and I am not sorry."),
+            ("Jonah", "The Elder is the last big plate. When a plate comes apart it needs an anchor, someone who steps into the frame and stays. It takes a person, Tam. Not a cage. A person."),
+            ("Jonah", "Orrin did it once. I think I can do it better. I think I can do it so that nobody has to do it again."),
+            ("Jonah", "Do not come. ... Come anyway."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 6: THE RIDGE
+        (id: "d6_wake", when: "wake", lines: [
+            ("", "Day six. The last path. The Ridge stands over a sea of cloud, and something enormous is swimming in it."),
+            ("Tamsin", "If the Stag is anywhere, it is up there at first light. And Dov is on the road to the Heart. Tomorrow, then."),
+        ]),
+        (id: "zone_ridge", when: "zone_ridge", lines: [
+            ("Tamsin", "A plateau of pines and bare rock above the clouds. Below the cliff the fog lies like a sea, and out on it, slow, something vast surfaces and goes down."),
+            ("Tamsin", "I have seen the sea. I have never seen it breathe."),
+        ]),
+        (id: "d6_dov", when: "dov", lines: [
+            ("Dov", "Miss Reeve. The last of my cages is on the crest. The stag will come to the whistle, you know, and it will come to mine."),
+            ("Dov", "I have a confession. I did not come here for a museum. I came because I could not bear to lose any more of it."),
+            ("Dov", "My wife is in the wood. In a plate. I fixed her myself when she was dying, in the kilns. She is a pale shape at the edge of every print I take. I am not letting that go."),
+        ], choices: [
+            (text: "Then we are not so different.", set: [("dov", 1)], reply: [
+                ("Dov", "No. I suppose we are not. I will see you at the Heart. I am going to try your brother's way, if he left one."),
+            ]),
+            (text: "That is not a reason to cage the stag.", reply: [
+                ("Dov", "No, it is not. It is the only reason I have left."),
+            ]),
+        ]),
+        (id: "d6_orrin", when: "orrin", lines: [
+            ("Orrin", "Today you will see the largest thing in the wood and the loneliest. It does not mind being seen, but it takes a long exposure. Two seconds and a half. Hold your breath. Hold the frame."),
+            ("Orrin", "And the Stag. Blow the whistle at first light with your lantern dark. It comes to see who calls it. If you are lucky it will look back."),
+        ]),
+        (id: "d6_orrin_b", when: "orrin", requires: [("seen_d6_orrin", 1), ("goal", 1)], lines: [
+            ("Orrin", "Come and sit. It is time. You have seen the whale, and the stag, and the thing at the edge of your frames."),
+            ("Orrin", "That is your brother. He did what he said he would. He stepped into the plate at the Heart three winters ago. He is the anchor, now. That is what holds the Elder, and the Elder holds the wood."),
+            ("Orrin", "It is not working. It is a thin and failing thing. A person is only a person, and the wood is old."),
+            ("Orrin", "Tomorrow at dawn there will be a choice. I cannot tell you what it is, only that every plate you have made will help you."),
+        ], choices: [
+            (text: "Can I get him out?", set: [("orrin", 1)], reply: [
+                ("Orrin", "Possibly. Not by force and not by cage. Someone must be seen, and someone must be willing."),
+                ("Orrin", "Find all his tapes, if you can. He left you instructions, I think, in the places only you would look."),
+            ]),
+            (text: "Why did nobody tell me?", reply: [
+                ("Orrin", "You were not ready. You were angry. Anger is a poor lens. You are ready now."),
+            ]),
+        ]),
+        (id: "d6_radio", when: "radio", lines: [
+            ("Ilse", "I am going to print whatever you give me. I told the board. They do not like it, but I have been at the Courier a long time."),
+            ("Ilse", "The frame with you in it, I am sending it on the morning courier. Tamsin, it is a strange feeling, to stand in a room and look at the back of someone's head and know she is not in the room."),
+        ]),
+        (id: "d6_radio_b", when: "radio", requires: [("goal", 1)], lines: [
+            ("Ilse", "Whatever you bring tomorrow, I will print it as you give it, and not one word cut. That is a promise."),
+            ("Tamsin", "Thank you, Ilse."),
+            ("Ilse", "Do not thank me. Come home."),
+        ]),
+        (id: "d6_dusk", when: "dusk", lines: [
+            ("Tamsin", "Dusk over the cloud sea. The edge of the world is pink for a moment, and then it is only fog again."),
+        ]),
+        (id: "tape7", when: "tape7", lines: [
+            ("", "[ the hiss of a tape recorded in an open place; birdsong far off ]"),
+            ("Jonah", "Tape seven. The Heart. Tam. I am standing in the clearing. The Elder is looking at me."),
+            ("Jonah", "If you are here, do not be afraid for me. I am not cold and I am not alone. I can see everything that has ever stood in the Greywold. It is beautiful."),
+            ("Jonah", "There are five ways this can go, and I have put them in the order I think are best. You will know them when you stand in front of it."),
+            ("Jonah", "Whatever you pick, I will still be your brother. ... The shutter is on the right."),
+        ]),
+
+        // ------------------------------------------------------------------ DAY 7: THE HEART
+        (id: "d7_wake", when: "wake", lines: [
+            ("", "Day seven. First light. The north path, the one that was never open, runs straight into the fog and out of sight."),
+            ("Tamsin", "Seven days. Twelve creatures, if I was lucky. One picture left. I know where it is."),
+        ]),
+        (id: "zone_heart", when: "zone_heart", lines: [
+            ("Tamsin", "The oaks stand in a ring, enormous, older than the hut and the orchard and the Society, and they have been waiting a very long time."),
+            ("Tamsin", "In the clearing there is a shape that is almost a stag. The Elder."),
+        ]),
+        (id: "heart_intro_kind", when: "heart", requires: [("dov", 1)], lines: [
+            ("", "The Elder stands in the middle of the clearing, a stag made of wood and cloud, taller than the oaks. Its antlers are a canopy. In its chest hangs a doorway."),
+            ("Dov", "Miss Reeve. I will not cage it. I said I would try your brother's way. I have no other."),
+            ("Orrin", "Hello, child. I am glad you came. Look at the doorway in its chest."),
+            ("", "In the doorway, tall and still, a man stands with one foot forward and his hands open. He lifts a hand. It is Jonah."),
+            ("Jonah", "Tam. You took your time."),
+        ]),
+        (id: "heart_intro", when: "heart", lines: [
+            ("", "The Elder stands in the middle of the clearing, a stag made of wood and cloud, taller than the oaks. Its antlers are a canopy. In its chest hangs a doorway."),
+            ("Dov", "That is far enough, Miss Reeve. I have a rig of magnesium and a plate that will hold it. Stay out of the way, and I will let you take a photograph too."),
+            ("Orrin", "He cannot fix it. It needs more than a cage. Look at the doorway in its chest."),
+            ("", "In the doorway, tall and still, a man stands with one foot forward and his hands open. He lifts a hand. It is Jonah."),
+            ("Jonah", "Tam. You took your time."),
+        ]),
+        (id: "heart_choice", when: "heart", requires: [("heart_intro_done", 1)], lines: [
+            ("Jonah", "The wood can only hold what someone keeps looking at. I have been looking for three years, and I am tired, and I am not sorry."),
+            ("Orrin", "It will answer what you ask of it. Choose, and then take the picture."),
+            ("Tamsin", "Only the plates I made can decide whether the wood trusts me. Whatever I choose, I choose it with everything I have shown."),
+        ], choices: [
+            (text: "Open the lens. Let them all be seen, and set Jonah free.", set: [("end_witness", 1)], reply: [
+                ("Jonah", "That is the one I hoped for. It only works if the wood trusts you, and the people who love it help."),
+                ("", "You raise the Marrow."),
+            ]),
+            (text: "Take the picture and give it to the world.", set: [("end_publish", 1)], reply: [
+                ("Orrin", "They will come. They will love it, and then they will not leave it alone."),
+                ("", "You raise the Marrow."),
+            ]),
+            (text: "Burn the film. Let the wood keep its secrets.", set: [("end_burn", 1)], reply: [
+                ("Jonah", "A quiet end. I understand it."),
+                ("", "You take the film from the camera and hold it up to the dawn."),
+            ]),
+            (text: "Stay. Take Orrin's place at the hut.", set: [("end_stay", 1)], reply: [
+                ("Orrin", "I have kept it long enough. I am tired, child, and I would like to rest. Keep it well."),
+            ]),
+            (text: "Step into the frame. Take Jonah's place.", set: [("end_swap", 1)], reply: [
+                ("Jonah", "Tam, no. ... All right. All right. I am only sorry it has to be anyone."),
+                ("", "You set the camera on its tripod, and the timer clicks."),
+            ]),
+        ]),
+    ],
+    endings: [
+        (id: "white_plate", title: "WHITE PLATE", requires: [("thin", 1)], lines: [
+            "You came to the Heart with too little, and the wood did not know you.",
+            "The Elder looked at you for a long moment. Then it turned and walked back into the fog.",
+            "The print came up blank. A perfect white square, with nothing in it but light.",
+            "Ilse hung it on her wall. She says that on some mornings she can nearly see something.",
+        ]),
+        (id: "full_plate", title: "FULL PLATE", requires: [("end_witness", 1), ("logged12", 1), ("tapes", 5), ("orrin", 3), ("traps", 4), ("elder2", 1)], lines: [
+            "The shutter stayed open for a long time. Longer than any exposure should.",
+            "Every creature in the Greywold turned to the lens, the hare and the heron and the whale, and was seen.",
+            "Dov put down his rig. Orrin took off his hat. Jonah stepped out of the doorway with the dawn on his face.",
+            "The Courier printed all twelve plates. People came and saw, and could not stop seeing, and the wood held, because now it was held by everyone.",
+            "You still walk the Greywold in the autumn. The creatures know you. A hare sits up when you go by.",
+            "Nobody calls it a fake any more.",
+        ]),
+        (id: "negative", title: "NEGATIVE", requires: [("end_swap", 1), ("tapes", 3), ("elder1", 1)], lines: [
+            "The timer ran down. You stepped into the frame, and he stepped out.",
+            "Jonah went home. He sleeps late, and does not talk about it, and walks the hut in his coat.",
+            "In the Greywold, at the edge of a stranger's photograph, a woman stands with her weight on one foot, her hands open, waiting.",
+            "She is not unhappy. She can see everything that has ever stood in the wood. It is beautiful.",
+        ]),
+        (id: "keeper", title: "THE WARDEN", requires: [("end_stay", 1), ("orrin", 2)], lines: [
+            "Orrin Pell took off his hat and put it on the peg, and sat down in his chair, and was still.",
+            "You live in the hut now. You keep the lamps lit. In the morning, the hares sit up when you go by.",
+            "Ilse visits in the autumn, and does not print a word.",
+            "At night you hear the wood, and the wood hears you.",
+        ]),
+        (id: "proof", title: "PROOF", requires: [("end_publish", 1), ("elder1", 1), ("logged8", 1)], lines: [
+            "The Courier ran it on the front page, uncut. They called you a naturalist. They called Orrin a legend, and Jonah a hero.",
+            "In the spring the Greywold was made a reserve, with a fence and a gift shop and a road.",
+            "The wood does not like to be looked at by people who do not look. By summer, the lamps had gone out.",
+            "You have the photographs. Everyone can see them. And no one can find the creatures any more.",
+        ]),
+        (id: "undeveloped", title: "UNDEVELOPED", requires: [("end_burn", 1)], lines: [
+            "You held the film up to the dawn and let the light in. Twenty-four exposures, gone white.",
+            "Dov went home, and Jonah stayed, and Orrin put the kettle on.",
+            "You told Ilse there was nothing. She did not ask what the nothing looked like.",
+            "In the Greywold, a hare sits up in the long grass, and nobody is there to see it, and that is exactly how it likes it.",
+        ]),
+        (id: "overexposure", title: "OVEREXPOSURE", requires: [("end_witness", 1)], lines: [
+            "You opened the lens and the whole wood tried to answer. It was too much, and too soon, and you had not earned it.",
+            "The light went white. You woke on the trailhead with the sun on your face and a blank roll in the camera.",
+            "The hut was empty, and so was the wood. The fog had gone, and it had taken them.",
+            "There is a tall figure at the edge of every photograph you take now, a little nearer each time.",
+        ]),
+        (id: "latent", title: "LATENT", lines: [
+            "The shutter clicked. The plate went into the bath, and the image never came.",
+            "It is still there, somewhere in the emulsion, waiting for someone to look at it.",
+            "Perhaps that is enough. Perhaps a thing does not need to be seen to be true.",
+            "Perhaps you will come back in the autumn, and try again.",
+        ]),
+    ],
+)
