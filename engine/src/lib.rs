@@ -27,6 +27,7 @@ pub mod pixel;
 pub mod pathfinding;
 pub mod physics;
 pub mod platform;
+pub mod players;
 pub mod profile;
 pub mod renderer;
 pub mod resources;
