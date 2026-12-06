@@ -1,0 +1,6 @@
+(
+  scenes: [
+    (id: "t1", when: "sit:gus", lines: [("Gus", "Coffee's good. Dot's was better.")], choices: [(text: "Tell me about her.", set: [("aff_gus", 1)], reply: [("Gus", "Another night.")])]),
+  ],
+  endings: [(id: "plain", title: "THE END", lines: ["The end."])],
+)

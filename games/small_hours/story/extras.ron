@@ -1,0 +1,8 @@
+(
+  title: "SMALL HOURS",
+  tagline: "Open all night. Nobody leaves lighter.",
+  nights: [
+    (title: "Opening", kicker: "NIGHT ONE", lines: ["You are Dot's niece."], dawn: "Dawn."),
+  ],
+  ledger: [],
+)

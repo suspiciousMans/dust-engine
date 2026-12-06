@@ -77,7 +77,7 @@ impl Scene {
         // Kitchen fluorescent, a little green and a little sick.
         all.push((Vec3::new(-2.0, 2.9, -3.0), 8.0, [0.55 * f, 0.8 * f, 0.62 * f]));
         // Neon through the front window.
-        all.push((Vec3::new(-4.2, 2.1, Z_FRONT - 0.5), 6.5, [1.1, 0.35, 0.6]));
+        all.push((Vec3::new(-4.2, 2.1, Z_FRONT - 0.5), 6.5, [1.0, 0.55, 0.45]));
         // Jukebox.
         all.push((Vec3::new(-8.0, 1.2, 2.4), 3.5, [0.9, 0.35, 0.8]));
         // Pie case and register glow.

@@ -2,6 +2,13 @@
 
 mod furnish;
 mod geo;
+mod items;
+mod cast;
+mod chars;
+mod props;
+mod music;
+mod sim;
+mod story;
 mod gfx;
 mod layout;
 mod scene;
@@ -62,7 +69,7 @@ impl Game for Hours {
     fn init(&mut self, ctx: &mut Context) -> Result<()> {
         let gl = ctx.gl();
         self.scene = Some(Scene::new(gl)?);
-        let mut r = Renderer::new(gl, ctx.drawable_size(), 0.5, gfx::POST_FRAG)?;
+        let mut r = Renderer::new(gl, ctx.drawable_size(), 216.0 / ctx.drawable_size().1 as f32, gfx::POST_FRAG)?;
         r.set_bloom(gl, Some(BloomSettings { threshold: 0.72, knee: 0.2, intensity: 0.6, iterations: 2 }));
         self.renderer = Some(r);
         Ok(())
@@ -94,15 +101,17 @@ impl Game for Hours {
         let size = ctx.drawable_size();
         let gl = ctx.platform.gl.clone();
         let gl = &*gl;
-        let internal = ((size.0 as f32 * 0.5).round(), (size.1 as f32 * 0.5).round());
+        let k = 216.0 / size.1 as f32;
+        let internal = ((size.0 as f32 * k).round(), 216.0);
         let mut r = self.renderer.take().unwrap();
+        r.set_resolution_scale(k);
         r.resize_if_needed(gl, size)?;
         r.set_time(self.time);
         r.begin_scene(gl);
         let dir = Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos());
         let cam = Cam { eye: self.pos, target: self.pos + dir, fov: 66.0 };
         self.scene.as_ref().unwrap().render(gl, &cam, size, internal, &Mood { time: self.time, ..Default::default() });
-        r.present(gl, size, &PostParams { color_levels: 40.0, dither_strength: 1.0, tint_color: [0.0; 3], tint_strength: 0.0 });
+        r.present(gl, size, &PostParams { color_levels: 0.0, dither_strength: 1.0, tint_color: [0.0; 3], tint_strength: 0.0 });
         self.renderer = Some(r);
         if let Some(path) = self.shot.clone() {
             if self.frames == 40 {
