@@ -37,7 +37,6 @@ void main() {
 
     float t = clamp(dir.y, 0.0, 1.0);
     vec3 col = mix(uHorizon, uZenith, pow(t, 0.5));
-    col = mix(col, uHorizon * 0.7, smoothstep(0.0, -0.2, dir.y));
 
     // Overcast: slow cloud banks that thin toward the zenith.
     vec2 cp = dir.xz / (dir.y + 0.35) * 1.4 + vec2(uTime * 0.01, 0.0);

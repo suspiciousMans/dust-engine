@@ -181,7 +181,7 @@ pub fn render(g: &mut Gfx, c: &mut PixelCanvas, sim: &Sim, fov: f32) {
     ground(g, c, sim);
 
     // The mast and decks.
-    let reach = g.fog * 6.0;
+    let reach = g.fog * (7.0 + g.flash * 2.4);
     let (lo, hi) = (eye.y - reach, eye.y + reach);
     let n = sim.world.bands.len();
     for i in 0..n {

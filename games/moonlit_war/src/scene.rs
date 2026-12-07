@@ -211,7 +211,7 @@ impl Scene {
             gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
         }
         let g = &self.gfx;
-        g.draw_sky(gl, &frame, MOON_RADIUS, [0.12, 0.2, 0.34], [0.012, 0.02, 0.05]);
+        g.draw_sky(gl, &frame, MOON_RADIUS, frame.fog_color, [0.012, 0.02, 0.05]);
         g.begin_meshes(gl, &frame);
         let w = &sim.world;
 

@@ -123,7 +123,7 @@ impl Gfx {
             cb = cb + (ca - cb) * t;
         }
         let dist = ca.z.min(cb.z);
-        if dist > self.fog * 6.0 {
+        if dist > self.fog * (7.0 + self.flash * 2.4) {
             return;
         }
         let (x0, y0) = self.screen(ca);
@@ -174,7 +174,7 @@ impl Gfx {
             return;
         }
         let dist = poly.iter().map(|p| p.z).fold(f32::MAX, f32::min);
-        if dist > self.fog * 6.0 {
+        if dist > self.fog * (7.0 + self.flash * 2.4) {
             return;
         }
         let pts: Vec<(f32, f32, f32)> = poly.iter().map(|p| {

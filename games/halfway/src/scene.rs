@@ -182,7 +182,7 @@ impl Scene {
         }
         let frame = self.frame(v, lights);
         let outside = room_at(v.eye) == RoomId::Yard;
-        let sky = if outside { [0.05, 0.07, 0.12] } else { [0.03, 0.03, 0.04] };
+        let sky = frame.fog_color;
         self.gfx.begin(gl, &frame, sky);
         let g = &self.gfx;
         let id = Mat4::IDENTITY;

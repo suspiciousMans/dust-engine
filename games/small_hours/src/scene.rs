@@ -121,7 +121,7 @@ impl Scene {
             water_y: 0.0,
             dim: m.dim,
             lights: self.lights(cam.eye, m),
-            horizon: [0.06 + 0.04 * dusk, 0.08, 0.15],
+            horizon: [0.025 + 0.2 * m.dawn + 0.04 * dusk, 0.035 + 0.12 * m.dawn, 0.06 + 0.09 * m.dawn],
             zenith: [0.01, 0.015, 0.045],
             dawn: m.dawn,
             storm: m.storm,

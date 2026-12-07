@@ -30,7 +30,7 @@ void main() {
     vec2 q = vWorld.xz * 0.04;
     float bank = hash(floor(q * 3.0 + vec2(uTime * 0.04, 0.0))) * 0.5 + hash(floor(q * 7.0 - vec2(0.0, uTime * 0.06))) * 0.5;
     float ground = vGround * (0.5 + 0.8 * bank);
-    col = mix(col, uFogColor * 1.1, clamp(ground, 0.0, 0.55));
+    col = mix(col, uFogColor, clamp(ground, 0.0, 0.55));
     col = mix(col, uFogColor, vFog);
     FragColor = vec4(col, uColor.a);
 }
