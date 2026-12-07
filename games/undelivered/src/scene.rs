@@ -88,7 +88,8 @@ impl Scene {
         let sun_k = (0.68 - storm * 0.45) * (0.35 + 0.65 * day);
         let fog = lerp3(lerp3([0.5, 0.58, 0.7], [0.62, 0.55, 0.6], dusk * 0.5), [0.05, 0.07, 0.13], night);
         let fog = lerp3(fog, lerp3([0.6, 0.65, 0.73], [0.1, 0.12, 0.17], night), storm);
-        let horizon = lerp3(lerp3([0.6, 0.68, 0.8], [0.72, 0.56, 0.58], dusk), [0.07, 0.1, 0.19], night);
+        // The sky's horizon band IS the fog colour, so distant ground melts into it with no seam.
+        let horizon = fog;
         let zenith = lerp3([0.42, 0.55, 0.76], [0.01, 0.02, 0.07], night);
         let mut lights = Vec::new();
         let p = sim.player.pos;
