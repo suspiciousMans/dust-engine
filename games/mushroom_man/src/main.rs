@@ -1071,6 +1071,9 @@ struct Sandbox {
     profiles_dir: PathBuf,
     levels_dir: PathBuf,
     shader_cache: Option<ShaderVariantCache>,
+    /// Uniform locations per linked mesh program, resolved once instead of
+    /// every frame. Cleared whenever the shader cache is rebuilt.
+    mesh_uniforms: HashMap<glow::Program, MeshUniforms>,
     shader_paths: (PathBuf, PathBuf, PathBuf),
     render_params: RenderParams,
     world: World,
@@ -1348,6 +1351,7 @@ impl Sandbox {
             classes_dir,
             saves_dir,
             shader_cache: None,
+            mesh_uniforms: HashMap::new(),
             shader_paths: (PathBuf::new(), PathBuf::new(), PathBuf::new()),
             render_params: RenderParams::default(),
             world: World::new(),
@@ -1597,6 +1601,10 @@ impl Sandbox {
         let vertex_body = std::fs::read_to_string(self.asset_root.join(&profile.vertex_shader))?;
         let fragment_body =
             std::fs::read_to_string(self.asset_root.join(&profile.fragment_shader))?;
+        if let Some(mut old) = self.shader_cache.take() {
+            old.destroy(gl);
+        }
+        self.mesh_uniforms.clear();
         self.shader_cache = Some(ShaderVariantCache::new(vertex_body, fragment_body));
 
         let post_fragment_src =
@@ -7470,7 +7478,7 @@ impl Sandbox {
             0
         };
         let program = shader_cache.get_or_compile(gl, flags)?;
-        let uniforms = MeshUniforms::resolve(gl, program);
+        let uniforms = &*self.mesh_uniforms.entry(program).or_insert_with(|| MeshUniforms::resolve(gl, program));
 
         unsafe {
             gl.clear_color(params.fog_color[0], params.fog_color[1], params.fog_color[2], 1.0);

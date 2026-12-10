@@ -65,6 +65,17 @@ impl ShaderVariantCache {
         }
     }
 
+    /// Deletes every compiled variant. The cache stays usable: the next
+    /// `get_or_compile` recompiles. Call before dropping a cache whose
+    /// programs are no longer needed (a style or profile switch), or they
+    /// leak in the driver.
+    pub fn destroy(&mut self, gl: &glow::Context) {
+        use glow::HasContext;
+        for (_, p) in self.variants.drain() {
+            unsafe { gl.delete_program(p) };
+        }
+    }
+
     fn defines_for(flags: u32) -> String {
         let mut defines = String::new();
         if flags & AFFINE_UV_BIT != 0 {

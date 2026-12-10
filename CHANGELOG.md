@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Render styles (`dust_engine::style`): pick a whole look by name and switch at runtime. Presets `hifi`, `lightmapped` (2000s PC shooter: half-Lambert, Phong spec, bloom), `psx` (vertex lighting, affine UVs, vertex snap, 15-bit dither), `toon` (cel bands, ink outlines), `noir` (B&W with red accents, grain) and `pixel` (180p, 1px outlines, small palette). Custom styles load from RON with their own fragment body. Demo: `--example render_styles`.
+- Renderer: `ColorGrade` (`set_color_grade`) for composite shaders that declare the `uGrade*` uniforms; `scene_size`, `resolution_scale`.
+- Performance: particles draw instanced (one draw per mesh instead of one per particle); `PbrUniforms` resolves the built-in shader's ~60 uniform locations once per program (`SceneLighting::upload_to`, `PbrMaterial::upload_to`); `fade::begin_at` takes a cached location; sandbox, walkaround_demo and mushroom_man cache mesh uniform locations per program instead of re-resolving every frame and per draw; `ShaderVariantCache::destroy` frees programs on profile switches (they used to leak).
 - New game `games/small_hours` (SMALL HOURS): first-person all-night diner, seven nights, six regulars with ledger secrets, storms and a rising lake, five endings, tutorial, 3 save slots, controller, PHOSPHOR-style palette CRT post, procedural audio, 17 tests.
 - Open-world building blocks: `terrain` (Heightmap + chunk LOD + noise), `lod` (level select, far `Landmark` impostors), `follow` (breadcrumb party follow), `camera_rail` (spline shots); renderer gets opt-in bloom (`Renderer::set_bloom`) and `uTime` (`set_time`) for composite shaders.
 - New game `games/moonlit_war` (dark-fantasy valley; story text lives in `games/moonlit_war/story/story.ron`). `MOONLIT_SHOTS=dir` runs a screenshot tour.

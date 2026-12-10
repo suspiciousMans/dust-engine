@@ -28,9 +28,15 @@ pub fn needs_blend(alpha: f32) -> bool {
 /// Sets `uFadeOut` on the current `program` and enables alpha blending when
 /// `alpha < 1`. Returns whether blending was enabled (pass to [`end`]).
 pub fn begin(gl: &glow::Context, program: glow::Program, alpha: f32) -> bool {
+    begin_at(gl, location(gl, program).as_ref(), alpha)
+}
+
+/// Like [`begin`] but with `uFadeOut`'s location already resolved (see
+/// [`location`]), so the per-draw path makes no `glGetUniformLocation`
+/// call. Use this in mesh loops; `begin` resolves the name every call.
+pub fn begin_at(gl: &glow::Context, fade_loc: Option<&glow::UniformLocation>, alpha: f32) -> bool {
     unsafe {
-        let loc = gl.get_uniform_location(program, "uFadeOut");
-        gl.uniform_1_f32(loc.as_ref(), fade_out_value(alpha));
+        gl.uniform_1_f32(fade_loc, fade_out_value(alpha));
         if needs_blend(alpha) {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
@@ -39,6 +45,12 @@ pub fn begin(gl: &glow::Context, program: glow::Program, alpha: f32) -> bool {
             false
         }
     }
+}
+
+/// `uFadeOut`'s location in `program` (`None` when it is not declared).
+/// Resolve once per program and pass to [`begin_at`].
+pub fn location(gl: &glow::Context, program: glow::Program) -> Option<glow::UniformLocation> {
+    unsafe { gl.get_uniform_location(program, "uFadeOut") }
 }
 
 /// Restores state after [`begin`].
