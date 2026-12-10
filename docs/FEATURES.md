@@ -108,3 +108,7 @@ audit.assert_clean(1);   // fails on overlapping or off-canvas text
 
 `./package.sh <game> --zip` (or `.\package.ps1 -Game <game> -Zip`) builds a
 release binary, assembles `dist/<game>/`, and writes `dist/<game>.zip`.
+
+## Region streaming (`region.rs`)
+
+Distance-based mesh LOD already lives in `lod.rs` (`select_level`, hysteresis, landmarks) and `terrain.rs` (per-chunk LOD). `RegionStreamer::new(region_size, load_radius, unload_radius)` adds region load/unload: call `update(eye)` each frame and load/unload whatever your game keeps per `RegionId` from the returned `RegionChanges`.

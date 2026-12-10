@@ -20,6 +20,7 @@ pub mod input;
 pub mod input_map;
 pub mod level;
 pub mod lod;
+pub mod region;
 pub mod material;
 pub mod mesh;
 pub mod net;
