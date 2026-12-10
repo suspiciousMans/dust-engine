@@ -18,7 +18,7 @@ use dust_engine::camera::{
 use dust_engine::class::ObjectClass;
 use dust_engine::ecs::{euler_deg_to_quat, Entity, Light, LevelObjectMeta, LightKind, MeshRenderer, PlayerController, Transform, World};
 use dust_engine::hotreload::HotReloadWatcher;
-use dust_engine::script::ox::OxScripts;
+use dust_engine::script::ox::{OxCommand, OxScripts, ScriptSpawner};
 use dust_engine::hud::HudState;
 use dust_engine::screen_effect::{ScreenEffectSpec, ScreenEffectState};
 use dust_engine::glam::{Mat3, Mat4, Quat, Vec3};
@@ -849,6 +849,50 @@ impl ScriptApi for SandboxScriptApi<'_> {
     }
 }
 
+/// What scripts may `spawn(..)`: `pickup_spark` is a short-lived spark
+/// emitter at the requested position (needs no meshes or textures).
+fn script_spawner() -> ScriptSpawner {
+    let mut spawner = ScriptSpawner::new();
+    spawner.register("pickup_spark", |world, pos| {
+        let def = dust_engine::particles::ParticleEmitterDef {
+            rate_per_sec: 24.0,
+            lifetime_min: 0.4,
+            lifetime_max: 0.9,
+            speed_min: 0.5,
+            speed_max: 1.5,
+            spread_deg: 180.0,
+            gravity_scale: 0.0,
+            start_size: 0.12,
+            end_size: 0.0,
+            start_color: [1.0, 0.9, 0.4, 1.0],
+            end_color: [1.0, 0.4, 0.1, 0.0],
+            ..Default::default()
+        };
+        world.spawn((Transform::from_position(pos), dust_engine::particles::ParticleEmitter::new(def)))
+    });
+    spawner
+}
+
+/// Applies the script commands the engine leaves to the game:
+/// `ui_text("title", ..)` sets the HUD title and any other text name shows as
+/// a 3 s toast; `screen_flash` plays a quick tint. Anything else is logged.
+fn handle_script_commands(hud: &mut HudState, effects: &mut ScreenEffectState, commands: Vec<OxCommand>) {
+    for command in commands {
+        match command {
+            OxCommand::UiText { name, text } if name == "title" => hud.title = Some(text),
+            OxCommand::UiText { text, .. } => hud.show_toast(&text, 3.0),
+            OxCommand::ScreenFlash { color, secs } => effects.trigger(ScreenEffectSpec {
+                color,
+                strength: 0.6,
+                fade_in_secs: 0.05,
+                hold_secs: 0.0,
+                fade_out_secs: secs.max(0.05),
+            }),
+            other => log::warn!("script command not supported by this game yet: {other:?}"),
+        }
+    }
+}
+
 struct MeshUniforms {
     model: Option<glow::UniformLocation>,
     view: Option<glow::UniformLocation>,
@@ -1046,6 +1090,8 @@ struct Sandbox {
     hot_reload: Option<HotReloadWatcher>,
     /// Oxidized (`.ox`) script runtime, created on first script attach.
     ox_scripts: Option<OxScripts>,
+    /// Entity templates for script `spawn(name, x, y, z)`.
+    script_spawner: ScriptSpawner,
     /// Set once `OxScripts::new` failed (no `oxidized`/`rustc`), so we log it once.
     ox_unavailable: bool,
     /// F2 panel: in-editor texture thumbnail browser, opened by a "Browse
@@ -1362,6 +1408,7 @@ impl Sandbox {
             particle_emitter_new_name: String::from("Sparkles"),
             hud: HudState::default(),
             screen_effects: ScreenEffectState::default(),
+            script_spawner: script_spawner(),
             active_mushroom: None,
             despawned_since_load: Vec::new(),
             current_music_path: None,
@@ -7033,9 +7080,8 @@ impl Game for Sandbox {
                     log::info!("{line}");
                 }
             }
-            for command in scripts.apply_commands(&mut self.world) {
-                log::warn!("script command not supported by this game yet: {command:?}");
-            }
+            let rest = scripts.apply_commands_with(&mut self.world, &mut self.script_spawner);
+            handle_script_commands(&mut self.hud, &mut self.screen_effects, rest);
         }
 
         // Network I/O is polled unconditionally, every frame, regardless of
@@ -7111,9 +7157,8 @@ impl Game for Sandbox {
                 self.with_behavior(entity, |behavior, api| behavior.on_update(api, dt));
             }
             if let Some(scripts) = &self.ox_scripts {
-                for command in scripts.apply_commands(&mut self.world) {
-                    log::warn!("script command not supported by this game yet: {command:?}");
-                }
+                let rest = scripts.apply_commands_with(&mut self.world, &mut self.script_spawner);
+            handle_script_commands(&mut self.hud, &mut self.screen_effects, rest);
             }
 
             // `nav_grid` is taken out (rather than borrowed) for the
