@@ -40,6 +40,7 @@ pub mod schedule;
 pub mod screen_effect;
 pub mod script;
 pub mod shader;
+pub mod style;
 pub mod skeletal;
 pub mod telemetry;
 pub mod terrain;

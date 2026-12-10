@@ -48,6 +48,67 @@ pub struct CompositePass {
     uniform_bloom_strength: Option<glow::UniformLocation>,
     /// Bloom glow texture + strength for the next draw (see `Renderer::set_bloom`).
     pub(crate) bloom: Option<(glow::Texture, f32)>,
+    grade_locs: GradeLocs,
+    /// Colour grade for shaders that declare the `uGrade*` uniforms.
+    pub(crate) grade: ColorGrade,
+    /// Pixel size of the source texture (for the grade's edge pass).
+    pub(crate) source_size: (u32, u32),
+}
+
+/// A colour grade applied by composite shaders that declare the `uGrade*`
+/// uniforms (the [`crate::style`] composite does; others ignore it). The
+/// default is neutral apart from the ACES tonemap.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ColorGrade {
+    /// 0 = clamp (no curve), 1 = ACES filmic.
+    pub tonemap: u32,
+    /// 1 = unchanged, 0 = greyscale, above 1 = more vivid.
+    pub saturation: f32,
+    /// 1 = unchanged; an S-curve around mid grey above 1.
+    pub contrast: f32,
+    /// Multiplies the final colour (a cheap white balance / tint).
+    pub tint: [f32; 3],
+    /// 0..1: keeps strongly red pixels in colour after desaturating (a
+    /// selective-colour accent; only visible with low `saturation`).
+    pub keep_red: f32,
+    /// 0..1 darkening toward the corners.
+    pub vignette: f32,
+    /// 0..1 animated film grain (driven by `uTime`).
+    pub grain: f32,
+    /// Bits per channel to quantise to (0 = off; 5 gives 15-bit colour).
+    pub color_bits: u32,
+    /// Ordered-dither strength applied with `color_bits` (0..1).
+    pub dither: f32,
+    /// 0..1: draws dark lines where the luminance changes sharply (a
+    /// screen-space ink pass on top of any outline geometry).
+    pub edge: f32,
+}
+
+impl Default for ColorGrade {
+    fn default() -> Self {
+        Self {
+            tonemap: 1,
+            saturation: 1.0,
+            contrast: 1.0,
+            tint: [1.0; 3],
+            keep_red: 0.0,
+            vignette: 0.0,
+            grain: 0.0,
+            color_bits: 0,
+            dither: 0.0,
+            edge: 0.0,
+        }
+    }
+}
+
+struct GradeLocs {
+    tonemap: Option<glow::UniformLocation>,
+    sat_con: Option<glow::UniformLocation>,
+    tint: Option<glow::UniformLocation>,
+    fx: Option<glow::UniformLocation>,
+    quant: Option<glow::UniformLocation>,
+    texel: Option<glow::UniformLocation>,
 }
 
 /// Uniform locations of the optional overlay (all `None` in shaders without it).
@@ -141,6 +202,16 @@ impl CompositePass {
             uniform_bloom_tex: loc("uBloomTex"),
             uniform_bloom_strength: loc("uBloomStrength"),
             bloom: None,
+            grade_locs: GradeLocs {
+                tonemap: loc("uGradeTonemap"),
+                sat_con: loc("uGradeSatCon"),
+                tint: loc("uGradeTint"),
+                fx: loc("uGradeFx"),
+                quant: loc("uGradeQuant"),
+                texel: loc("uGradeTexel"),
+            },
+            grade: ColorGrade::default(),
+            source_size: (1, 1),
             program,
             empty_vao,
             uniform_source_tex,
@@ -224,6 +295,17 @@ impl CompositePass {
                     }
                     None => gl.uniform_1_f32(self.uniform_bloom_strength.as_ref(), 0.0),
                 }
+            }
+            let g = &self.grade_locs;
+            if g.tonemap.is_some() || g.sat_con.is_some() {
+                let c = &self.grade;
+                gl.uniform_1_i32(g.tonemap.as_ref(), c.tonemap as i32);
+                gl.uniform_2_f32(g.sat_con.as_ref(), c.saturation, c.contrast);
+                gl.uniform_3_f32(g.tint.as_ref(), c.tint[0], c.tint[1], c.tint[2]);
+                gl.uniform_4_f32(g.fx.as_ref(), c.keep_red, c.vignette, c.grain, c.edge);
+                gl.uniform_2_f32(g.quant.as_ref(), c.color_bits as f32, c.dither);
+                let (w, h) = self.source_size;
+                gl.uniform_2_f32(g.texel.as_ref(), 1.0 / w.max(1) as f32, 1.0 / h.max(1) as f32);
             }
             let o = &self.overlay;
             match overlay.filter(|_| o.on.is_some()) {

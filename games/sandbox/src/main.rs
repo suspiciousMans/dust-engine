@@ -735,6 +735,7 @@ struct MeshUniforms {
     has_normal_map: Option<glow::UniformLocation>,
     roughness: Option<glow::UniformLocation>,
     metallic: Option<glow::UniformLocation>,
+    fade_out: Option<glow::UniformLocation>,
 }
 
 /// Matches the fixed-size point-light arrays declared in `mesh.vert`.
@@ -773,6 +774,7 @@ impl MeshUniforms {
                 has_normal_map: gl.get_uniform_location(program, "uHasNormalMap"),
                 roughness: gl.get_uniform_location(program, "uRoughness"),
                 metallic: gl.get_uniform_location(program, "uMetallic"),
+                fade_out: gl.get_uniform_location(program, "uFadeOut"),
             }
         }
     }
@@ -964,6 +966,9 @@ struct Sandbox {
     profiles_dir: PathBuf,
     levels_dir: PathBuf,
     shader_cache: Option<ShaderVariantCache>,
+    /// Uniform locations per linked mesh program, resolved once instead of
+    /// every frame. Cleared whenever the shader caches are rebuilt.
+    mesh_uniforms: HashMap<glow::Program, MeshUniforms>,
     shader_paths: (PathBuf, PathBuf, PathBuf),
     render_params: RenderParams,
     world: World,
@@ -1253,6 +1258,7 @@ impl Sandbox {
             classes_dir,
             saves_dir,
             shader_cache: None,
+            mesh_uniforms: HashMap::new(),
             shader_paths: (PathBuf::new(), PathBuf::new(), PathBuf::new()),
             render_params: RenderParams::default(),
             world: World::new(),
@@ -1531,6 +1537,10 @@ impl Sandbox {
         let vertex_body = std::fs::read_to_string(self.asset_root.join(&profile.vertex_shader))?;
         let fragment_body =
             std::fs::read_to_string(self.asset_root.join(&profile.fragment_shader))?;
+        if let Some(mut old) = self.shader_cache.take() {
+            old.destroy(gl);
+        }
+        self.mesh_uniforms.clear();
         self.shader_cache = Some(ShaderVariantCache::new(vertex_body, fragment_body));
         self.normals_shader_cache = self.load_normals_shader_cache();
 
@@ -6762,13 +6772,18 @@ impl Sandbox {
             0
         };
         let program = shader_cache.get_or_compile(gl, flags)?;
-        let uniforms = MeshUniforms::resolve(gl, program);
+        self.mesh_uniforms.entry(program).or_insert_with(|| MeshUniforms::resolve(gl, program));
 
         // Compiled eagerly (not on first LitNormals mesh) so a broken
         // normals shader surfaces at startup. A compile failure disables
         // the pass for this profile instead of failing every frame.
         let normals_pass = match self.normals_shader_cache.as_mut().map(|cache| cache.get_or_compile(gl, flags)) {
-            Some(Ok(normals_program)) => Some((normals_program, MeshUniforms::resolve(gl, normals_program))),
+            Some(Ok(normals_program)) => {
+                self.mesh_uniforms
+                    .entry(normals_program)
+                    .or_insert_with(|| MeshUniforms::resolve(gl, normals_program));
+                Some((normals_program, &self.mesh_uniforms[&normals_program]))
+            }
             Some(Err(err)) => {
                 log::error!("LitNormals shader failed to compile, falling back to the standard mesh shader: {err}");
                 self.normals_shader_cache = None;
@@ -6776,6 +6791,7 @@ impl Sandbox {
             }
             None => None,
         };
+        let uniforms = &self.mesh_uniforms[&program];
 
         unsafe {
             gl.clear_color(params.fog_color[0], params.fog_color[1], params.fog_color[2], 1.0);
@@ -6838,9 +6854,9 @@ impl Sandbox {
                     texture.bind(gl, 0);
                     gl.uniform_1_i32(uniforms.tex.as_ref(), 0);
                 }
-                let blended = dust_engine::renderer::fade::begin(
+                let blended = dust_engine::renderer::fade::begin_at(
                     gl,
-                    program,
+                    uniforms.fade_out.as_ref(),
                     dust_engine::renderer::fade::entity_alpha(&self.world, entity),
                 );
                 mesh_renderer.mesh.draw(gl);
@@ -6900,9 +6916,9 @@ impl Sandbox {
                     gl.uniform_1_f32(normals_uniforms.roughness.as_ref(), material.roughness);
                     gl.uniform_1_f32(normals_uniforms.metallic.as_ref(), material.metallic);
 
-                    let blended = dust_engine::renderer::fade::begin(
+                    let blended = dust_engine::renderer::fade::begin_at(
                         gl,
-                        *normals_program,
+                        normals_uniforms.fade_out.as_ref(),
                         dust_engine::renderer::fade::entity_alpha(&self.world, entity),
                     );
                     mesh_renderer.mesh.draw(gl);

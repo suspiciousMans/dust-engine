@@ -14,7 +14,7 @@ pub use framebuffer::{OffscreenFramebuffer, TargetOptions};
 pub use grid::GridPass;
 pub use particles::ParticlePass;
 pub use post::{
-    CompositePass, PostParams, ScreenOverlay, TrailPass, DEFAULT_FRAGMENT_SRC, VIGNETTE_RINGS,
+    ColorGrade, CompositePass, PostParams, ScreenOverlay, TrailPass, DEFAULT_FRAGMENT_SRC, VIGNETTE_RINGS,
 };
 pub use shadow::ShadowPass;
 pub use shadow_math::{
@@ -205,6 +205,8 @@ impl Renderer {
 
     /// Draws every `(mesh, model, color)` particle, blended — call after
     /// the opaque mesh loop so particles composite over real geometry.
+    /// Consecutive particles that share a mesh (the usual case: one quad)
+    /// go out as a single instanced draw.
     pub fn draw_particles(
         &self,
         gl: &glow::Context,
@@ -212,11 +214,7 @@ impl Renderer {
         proj: &[f32; 16],
         particles: impl Iterator<Item = (std::sync::Arc<GpuMesh>, [f32; 16], [f32; 4])>,
     ) {
-        self.particles.begin(gl, view, proj);
-        for (mesh, model, color) in particles {
-            self.particles.draw_particle(gl, &mesh, &model, color);
-        }
-        self.particles.end(gl);
+        self.particles.draw_batch(gl, view, proj, particles);
     }
 
     /// Editor ground grid (y = 0) into the bound scene target. Compiled on
@@ -253,6 +251,7 @@ impl Renderer {
         composite.grain_tex = self.composite.grain_tex.take();
         composite.exposure = self.composite.exposure;
         composite.time = self.composite.time;
+        composite.grade = self.composite.grade;
         unsafe {
             self.composite.destroy(gl);
         }
@@ -301,6 +300,25 @@ impl Renderer {
 
     pub fn bloom_settings(&self) -> Option<BloomSettings> {
         self.bloom_settings
+    }
+
+    /// Colour grade for composite shaders that declare the `uGrade*`
+    /// uniforms (see [`crate::style`]). Others ignore it.
+    pub fn set_color_grade(&mut self, grade: ColorGrade) {
+        self.composite.grade = grade;
+    }
+
+    pub fn color_grade(&self) -> ColorGrade {
+        self.composite.grade
+    }
+
+    /// The scene target's current pixel size (after the resolution scale).
+    pub fn scene_size(&self) -> (u32, u32) {
+        (self.offscreen.width, self.offscreen.height)
+    }
+
+    pub fn resolution_scale(&self) -> f32 {
+        self.resolution_scale
     }
 
     /// Seconds since start for composite shaders that declare `uniform float uTime`
@@ -420,6 +438,7 @@ impl Renderer {
                 window_drawable_size.1 as i32,
             );
         }
+        self.composite.source_size = (self.offscreen.width, self.offscreen.height);
         self.composite.draw(
             gl,
             source,

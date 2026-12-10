@@ -76,31 +76,139 @@ impl Default for SceneLighting {
 impl SceneLighting {
     /// Uploads lighting, fog and the camera position to `program` (makes it
     /// current). Uniforms the program does not declare are skipped.
+    ///
+    /// Resolves every uniform name on each call (about 40 lookups with the
+    /// point-light arrays); in a per-frame path prefer [`Self::upload_to`]
+    /// with a [`PbrUniforms`] resolved once per program.
     pub fn upload(&self, gl: &glow::Context, program: glow::Program, camera_pos: [f32; 3]) {
+        let u = PbrUniforms::resolve(gl, program);
+        unsafe { gl.use_program(Some(program)) };
+        self.upload_to(gl, &u, camera_pos);
+    }
+
+    /// Uploads with pre-resolved locations. The program `u` was resolved
+    /// from must be current.
+    pub fn upload_to(&self, gl: &glow::Context, u: &PbrUniforms, camera_pos: [f32; 3]) {
         unsafe {
-            gl.use_program(Some(program));
-            let loc = |n: &str| gl.get_uniform_location(program, n);
-            let v3 = |n: &str, v: [f32; 3]| gl.uniform_3_f32(loc(n).as_ref(), v[0], v[1], v[2]);
-            v3("uCameraPos", camera_pos);
-            v3("uLightDir", self.sun_dir);
-            v3("uLightColor", self.sun_color);
-            v3("uSkyColor", self.sky_color);
-            v3("uGroundColor", self.ground_color);
-            v3("uFogColor", self.fog_color);
-            gl.uniform_1_f32(loc("uFogStart").as_ref(), self.fog_start);
-            gl.uniform_1_f32(loc("uFogEnd").as_ref(), self.fog_end);
+            let v3 = |l: &Option<glow::UniformLocation>, v: [f32; 3]| {
+                gl.uniform_3_f32(l.as_ref(), v[0], v[1], v[2])
+            };
+            v3(&u.camera_pos, camera_pos);
+            v3(&u.light_dir, self.sun_dir);
+            v3(&u.light_color, self.sun_color);
+            v3(&u.sky_color, self.sky_color);
+            v3(&u.ground_color, self.ground_color);
+            v3(&u.fog_color, self.fog_color);
+            gl.uniform_1_f32(u.fog_start.as_ref(), self.fog_start);
+            gl.uniform_1_f32(u.fog_end.as_ref(), self.fog_end);
             let hf = self.height_fog.unwrap_or(crate::fog::HeightFog::OFF);
-            gl.uniform_1_f32(loc("uHeightFogDensity").as_ref(), hf.density);
-            gl.uniform_1_f32(loc("uHeightFogBase").as_ref(), hf.base_y);
-            gl.uniform_1_f32(loc("uHeightFogFalloff").as_ref(), hf.falloff);
+            gl.uniform_1_f32(u.height_fog_density.as_ref(), hf.density);
+            gl.uniform_1_f32(u.height_fog_base.as_ref(), hf.base_y);
+            gl.uniform_1_f32(u.height_fog_falloff.as_ref(), hf.falloff);
             let lights = &self.point_lights[..self.point_lights.len().min(MAX_POINT_LIGHTS)];
-            gl.uniform_1_i32(loc("uPointLightCount").as_ref(), lights.len() as i32);
+            gl.uniform_1_i32(u.point_light_count.as_ref(), lights.len() as i32);
             for (i, l) in lights.iter().enumerate() {
-                v3(&format!("uPointLightPos[{i}]"), l.position);
-                v3(&format!("uPointLightColor[{i}]"), l.color);
-                gl.uniform_1_f32(loc(&format!("uPointLightIntensity[{i}]")).as_ref(), l.intensity);
-                gl.uniform_1_f32(loc(&format!("uPointLightRange[{i}]")).as_ref(), l.range);
+                v3(&u.point_light_pos[i], l.position);
+                v3(&u.point_light_color[i], l.color);
+                gl.uniform_1_f32(u.point_light_intensity[i].as_ref(), l.intensity);
+                gl.uniform_1_f32(u.point_light_range[i].as_ref(), l.range);
             }
+        }
+    }
+}
+
+/// Every uniform location the built-in mesh shaders (PBR and the
+/// [`crate::style`] presets) read, resolved once per linked program.
+/// `None` for names a program does not declare (uploads to `None` are GL
+/// no-ops), so one struct serves every shader that follows the contract.
+#[derive(Clone, Debug, Default)]
+pub struct PbrUniforms {
+    pub model: Option<glow::UniformLocation>,
+    pub view: Option<glow::UniformLocation>,
+    pub proj: Option<glow::UniformLocation>,
+    pub camera_pos: Option<glow::UniformLocation>,
+    pub light_dir: Option<glow::UniformLocation>,
+    pub light_color: Option<glow::UniformLocation>,
+    pub sky_color: Option<glow::UniformLocation>,
+    pub ground_color: Option<glow::UniformLocation>,
+    pub fog_color: Option<glow::UniformLocation>,
+    pub fog_start: Option<glow::UniformLocation>,
+    pub fog_end: Option<glow::UniformLocation>,
+    pub height_fog_density: Option<glow::UniformLocation>,
+    pub height_fog_base: Option<glow::UniformLocation>,
+    pub height_fog_falloff: Option<glow::UniformLocation>,
+    pub point_light_count: Option<glow::UniformLocation>,
+    pub point_light_pos: [Option<glow::UniformLocation>; MAX_POINT_LIGHTS],
+    pub point_light_color: [Option<glow::UniformLocation>; MAX_POINT_LIGHTS],
+    pub point_light_intensity: [Option<glow::UniformLocation>; MAX_POINT_LIGHTS],
+    pub point_light_range: [Option<glow::UniformLocation>; MAX_POINT_LIGHTS],
+    pub base_color_factor: Option<glow::UniformLocation>,
+    pub roughness: Option<glow::UniformLocation>,
+    pub metallic: Option<glow::UniformLocation>,
+    pub emissive: Option<glow::UniformLocation>,
+    pub normal_scale: Option<glow::UniformLocation>,
+    pub unlit: Option<glow::UniformLocation>,
+    pub tex: Option<glow::UniformLocation>,
+    pub normal_map: Option<glow::UniformLocation>,
+    pub metal_rough_map: Option<glow::UniformLocation>,
+    pub has_normal_map: Option<glow::UniformLocation>,
+    pub has_metal_rough_map: Option<glow::UniformLocation>,
+    pub fade_out: Option<glow::UniformLocation>,
+}
+
+impl PbrUniforms {
+    pub fn resolve(gl: &glow::Context, program: glow::Program) -> Self {
+        let loc = |n: &str| unsafe { gl.get_uniform_location(program, n) };
+        let arr = |base: &str| -> [Option<glow::UniformLocation>; MAX_POINT_LIGHTS] {
+            std::array::from_fn(|i| loc(&format!("{base}[{i}]")))
+        };
+        Self {
+            model: loc("uModel"),
+            view: loc("uView"),
+            proj: loc("uProj"),
+            camera_pos: loc("uCameraPos"),
+            light_dir: loc("uLightDir"),
+            light_color: loc("uLightColor"),
+            sky_color: loc("uSkyColor"),
+            ground_color: loc("uGroundColor"),
+            fog_color: loc("uFogColor"),
+            fog_start: loc("uFogStart"),
+            fog_end: loc("uFogEnd"),
+            height_fog_density: loc("uHeightFogDensity"),
+            height_fog_base: loc("uHeightFogBase"),
+            height_fog_falloff: loc("uHeightFogFalloff"),
+            point_light_count: loc("uPointLightCount"),
+            point_light_pos: arr("uPointLightPos"),
+            point_light_color: arr("uPointLightColor"),
+            point_light_intensity: arr("uPointLightIntensity"),
+            point_light_range: arr("uPointLightRange"),
+            base_color_factor: loc("uBaseColorFactor"),
+            roughness: loc("uRoughness"),
+            metallic: loc("uMetallic"),
+            emissive: loc("uEmissive"),
+            normal_scale: loc("uNormalScale"),
+            unlit: loc("uUnlit"),
+            tex: loc("uTex"),
+            normal_map: loc("uNormalMap"),
+            metal_rough_map: loc("uMetalRoughMap"),
+            has_normal_map: loc("uHasNormalMap"),
+            has_metal_rough_map: loc("uHasMetalRoughMap"),
+            fade_out: loc("uFadeOut"),
+        }
+    }
+
+    /// Uploads view and projection. The program must be current.
+    pub fn upload_camera(&self, gl: &glow::Context, view: &glam::Mat4, proj: &glam::Mat4) {
+        unsafe {
+            gl.uniform_matrix_4_f32_slice(self.view.as_ref(), false, &view.to_cols_array());
+            gl.uniform_matrix_4_f32_slice(self.proj.as_ref(), false, &proj.to_cols_array());
+        }
+    }
+
+    /// Uploads one draw's model matrix. The program must be current.
+    pub fn upload_model(&self, gl: &glow::Context, model: &glam::Mat4) {
+        unsafe {
+            gl.uniform_matrix_4_f32_slice(self.model.as_ref(), false, &model.to_cols_array());
         }
     }
 }
@@ -156,33 +264,38 @@ impl PbrMaterial {
     }
 
     /// Uploads the material and binds its textures. `program` must be current.
+    ///
+    /// Resolves the uniform names on every call; per draw, prefer
+    /// [`Self::upload_to`] with a [`PbrUniforms`] resolved once.
     pub fn upload(&self, gl: &glow::Context, program: glow::Program) {
+        self.upload_to(gl, &PbrUniforms::resolve(gl, program));
+    }
+
+    /// Uploads with pre-resolved locations. The program `u` was resolved
+    /// from must be current.
+    pub fn upload_to(&self, gl: &glow::Context, u: &PbrUniforms) {
         unsafe {
-            let loc = |n: &str| gl.get_uniform_location(program, n);
             let c = self.base_color;
-            gl.uniform_4_f32(loc("uBaseColorFactor").as_ref(), c[0], c[1], c[2], c[3]);
-            gl.uniform_1_f32(loc("uRoughness").as_ref(), self.roughness);
-            gl.uniform_1_f32(loc("uMetallic").as_ref(), self.metallic);
+            gl.uniform_4_f32(u.base_color_factor.as_ref(), c[0], c[1], c[2], c[3]);
+            gl.uniform_1_f32(u.roughness.as_ref(), self.roughness);
+            gl.uniform_1_f32(u.metallic.as_ref(), self.metallic);
             let e = self.emissive;
-            gl.uniform_3_f32(loc("uEmissive").as_ref(), e[0], e[1], e[2]);
-            gl.uniform_1_f32(loc("uNormalScale").as_ref(), self.normal_scale);
-            gl.uniform_1_i32(loc("uUnlit").as_ref(), self.unlit as i32);
-            gl.uniform_1_i32(loc("uTex").as_ref(), 0);
-            gl.uniform_1_i32(loc("uNormalMap").as_ref(), 1);
-            gl.uniform_1_i32(loc("uMetalRoughMap").as_ref(), 2);
+            gl.uniform_3_f32(u.emissive.as_ref(), e[0], e[1], e[2]);
+            gl.uniform_1_f32(u.normal_scale.as_ref(), self.normal_scale);
+            gl.uniform_1_i32(u.unlit.as_ref(), self.unlit as i32);
+            gl.uniform_1_i32(u.tex.as_ref(), 0);
+            gl.uniform_1_i32(u.normal_map.as_ref(), 1);
+            gl.uniform_1_i32(u.metal_rough_map.as_ref(), 2);
             if let Some(t) = self.base_texture {
                 gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
             }
-            gl.uniform_1_i32(loc("uHasNormalMap").as_ref(), self.normal_map.is_some() as i32);
+            gl.uniform_1_i32(u.has_normal_map.as_ref(), self.normal_map.is_some() as i32);
             if let Some(t) = self.normal_map {
                 gl.active_texture(glow::TEXTURE1);
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
             }
-            gl.uniform_1_i32(
-                loc("uHasMetalRoughMap").as_ref(),
-                self.metal_rough_map.is_some() as i32,
-            );
+            gl.uniform_1_i32(u.has_metal_rough_map.as_ref(), self.metal_rough_map.is_some() as i32);
             if let Some(t) = self.metal_rough_map {
                 gl.active_texture(glow::TEXTURE2);
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));

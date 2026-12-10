@@ -310,6 +310,71 @@ Limits: the sun's shadow darkens the whole fragment (ambient included);
 there is no image-based lighting or bloom yet; tracers (`set_trails`) blend
 through RGBA8 targets, so they clip HDR highlights.
 
+## Render styles (`style`)
+
+A render style is a whole look in one value: mesh shading, an optional
+outline pass, scene resolution and target, bloom, exposure and a colour
+grade. Pick one by name, switch at runtime, or write your own.
+
+```rust
+use dust_engine::style::{StyleFrame, StylePipeline, StyleRegistry};
+
+let registry = StyleRegistry::with_presets();       // + registry.load_dir(assets/styles)
+let mut style = StylePipeline::new(registry.get("toon").unwrap().clone(), true)?;
+style.prewarm(gl)?;
+style.apply(gl, &mut renderer)?;                     // once per switch
+
+// each frame
+style.sync_resolution(&mut renderer, size);
+renderer.resize_if_needed(gl, size)?;
+renderer.begin_scene(gl);
+style.begin(gl, &renderer, &StyleFrame { view, proj, camera_pos }, &lighting)?;
+for it in &items { style.draw(gl, &mesh, &it.model, &it.material); }
+style.draw_outlines(gl, &renderer, &frame, &lighting, items.iter().map(|i| (&mesh, &i.model)))?;
+renderer.present(gl, size, &style.post_params());
+```
+
+Every style reads the same inputs as the hi-fi shader (`PbrMaterial`,
+`SceneLighting`, `uFadeOut`, optional shadows), so swapping styles needs no
+other code changes.
+
+| name          | technique |
+|---------------|-----------|
+| `hifi`        | the built-in PBR shader, HDR + 4x MSAA, ACES |
+| `lightmapped` | mid-2000s PC shooter: baked light (vertex colour), wrapped "half-Lambert" diffuse, Blinn-Phong highlights, Fresnel sky reflection, strong bloom |
+| `psx`         | early console 3D: per-vertex lighting, affine textures, vertices snapped to a 320x240 grid, 240p target, 15-bit colour with ordered dither |
+| `toon`        | cel shading: banded light, cool shadow tint, hard specular spot, rim light, inverted-hull ink outlines |
+| `noir`        | razor-edged light, deep shadows, black and white grade that keeps reds, grain and vignette |
+| `pixel`       | 180p, two-band cel shading, 1px outlines, 512-colour dithered palette |
+
+**Custom styles.** A RON file starts from a preset and overrides fields:
+
+```ron
+(
+    name: Some("ink_wash"),
+    base: Some(toon),
+    shading: Some(file("ink_wash.frag")),   // relative to this file
+    knobs: Some((a: (4.0, 0.02, 0.0, 1.0), b: (1.0, 0.3, 0.0, 0.0))),
+    grade: Some((tonemap: 1, saturation: 0.3, contrast: 1.2, edge: 0.8)),
+)
+```
+
+A custom fragment body only needs `main()`: `style::STYLE_COMMON_FRAG` is
+prepended and gives it the inputs, material and light uniforms, the two
+knob vectors `uStyleA`/`uStyleB`, and helpers (`dustBase`, `dustNormal`,
+`dustPointLight`, `dustFinish`). `Shading::Source(String)` does the same
+from code. Grade controls (`renderer::ColorGrade`: tonemap, saturation,
+contrast, tint, selective red, vignette, grain, luminance edges, colour bits
+and dither) are uniforms of `style::STYLE_COMPOSITE_FRAG`, so switching
+styles never recompiles the composite.
+
+Demo: `cargo run -p dust_engine --example render_styles` (1-6 or Tab to
+switch). `DUST_SCREENSHOT=dir` writes one PNG per style and exits.
+
+Limits: outlines follow vertex normals, so meshes with split normals (cube
+edges, cylinder caps) get gaps at hard edges; the outline pass does not
+cast or receive shadows.
+
 ## Turn-based multiplayer (`net::turn`)
 
 For board and card games: an authoritative host checks every action with
