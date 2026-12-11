@@ -1,0 +1,271 @@
+// NULL CHOIR: scenes, notebook pages, roster and endings (engine dialogue format).
+// Triggers: start, b1..b23 (briefing), d1..d23 (after a commission), stop1..stop4,
+// final, sandbox, note1..note23 (Voss notebook, re-readable), roster1..roster13.
+// Flags: dean, wren, voss, kell, choir; ending flags end_restore/end_release/
+// end_sing/end_silence.
+(
+scenes: [
+ // ================================================================ prologue
+ (id: "start", when: "start", lines: [
+   ("", "SAINT ALDOUS-UNDER-TIDE. NOVEMBER 1961. A PARISH BEHIND A SEA WALL, DRY ONLY AT LOW WATER."),
+   ("WREN", "You'll be the tuner. The Dean said a tuner would come. The line to the Deanery has rung three nights running. Nobody's answered it in twenty-three years."),
+   ("YOU", "I work the night desk at Exchange 9. Three nights ago a call came up on a number that was disconnected in 1938. The trace brought me here."),
+   ("WREN", "Aye. It would."),
+   ("WREN", "The organ is up the stair. The Kessler Sempiternal, relay action, four ranks to a stop. The choir division has been dead since the Vigil of '38."),
+   ("", "IN THE LOFT, A DESK TELEPHONE RINGS. THERE IS NO WIRE TO IT."),
+   ("DEAN", "Tuner. Thank you for coming. I am Dean Marrow."),
+   ("DEAN", "The organ's Choir Division was wired by our organist, Thea Voss, and it failed in the great tide. Twelve voices to restore, and a thirteenth stall besides. Twenty-three commissions, five stops."),
+   ("DEAN", "Wire the relay logic so each rank plays the exact waveform asked. The organ keeps your work. The choir will be listening."),
+ ], choices: [
+   (text: "I'll begin, Dean.", set: [("dean", 1)], reply: [("DEAN", "Good. Begin at the Diapason: the foundation. Voss left her notebooks on the desk.")]),
+   (text: "Why a dead number? Why me?", set: [("voss", 1)], reply: [("DEAN", "Voss wired the loft to ring the best hands it could find. She had a feeling she would need them."), ("WREN", "(under his breath) She had more than a feeling.")]),
+ ]),
+
+ // ================================================================ briefings
+ (id: "b1", when: "b1", lines: [
+   ("VOSS", "NOTEBOOK, PAGE ONE. Every sound is a number, tick by tick. The organ reads four ranks: eight, four, two, one. Add the ones that are speaking and you have the level of the air."),
+   ("VOSS", "The inputs P0 to P3 count 0 to 15 and then start over. Lay a WIRE from P3 to the eight rank and it speaks for half of every count. That is a square voice. It is also your first note."),
+ ]),
+ (id: "b2", when: "b2", lines: [
+   ("VOSS", "A saw is just the count itself: rank follows bit. But the leads were laid backwards by the builder, Kessler, who disliked apprentices. Cross them with BRIDGES."),
+ ]),
+ (id: "b3", when: "b3", lines: [
+   ("VOSS", "A break contact, a relay at rest that opens when its coil is fed, turns high into low. Its output faces the arrow. Press R to turn a part before you set it down."),
+ ]),
+ (id: "b4", when: "b4", lines: [
+   ("VOSS", "Steps. A staircase is a count with its low bits thrown away. One wire may feed two ranks. Mind the four sides of a wire: every side is a join."),
+ ]),
+ (id: "b5", when: "b5", lines: [
+   ("VOSS", "The triangle is the sweetest of the simple voices. Fold the low bits over with the top bit. An EITHER relay does the folding: high when an odd number of its inputs are high."),
+   ("DEAN", "Take your time. The choir has all the time there is."),
+ ]),
+ (id: "b6", when: "b6", lines: [
+   ("VOSS", "The Principal rank: five phase bits now, thirty-two ticks a round. A pulse is a rare yes. Series contacts say yes only when every input says it, and they will take three."),
+ ]),
+ (id: "b7", when: "b7", lines: [
+   ("VOSS", "Two voices an octave apart, added. Add is the oldest trick: a half adder is an AND for the carry and an EITHER for the sum. Between them they build every mixture in the building."),
+ ]),
+ (id: "b8", when: "b8", lines: [
+   ("VOSS", "The bounce. A ramp up and then the same ramp down: XOR the whole count with the top bit and the ramp turns itself around."),
+ ]),
+ (id: "b9", when: "b9", lines: [
+   ("VOSS", "Three voices, one sum. A full adder is two half adders and an OR. The sum rank sings when an odd number are on. The carry sings when two or more are."),
+ ]),
+ (id: "b10", when: "b10", lines: [
+   ("VOSS", "A split tone: one voice for half the round, another for the rest. Let the top bit decide who speaks. The oldest word for it is a mux. I called it the changeover."),
+ ]),
+ (id: "b11", when: "b11", lines: [
+   ("VOSS", "The Reed. No more phase bits are given; you have a bare clock, high and low and high again. A RATCHET relay turns each rising edge into a flip, and it can pass its flip on in the same breath."),
+   ("VOSS", "Two ratchets in a chain divide the clock by four. Count with them."),
+ ]),
+ (id: "b12", when: "b12", lines: [
+   ("VOSS", "Four in a chain count by themselves. If the count seems to run backwards, it is because ratchets turn on the rise and the rise is the end of a count, not the beginning."),
+ ]),
+ (id: "b13", when: "b13", lines: [
+   ("VOSS", "To count the other way, the count must be turned over. NOT each rank, or find a way to be clever. Cheaper is better, but not at any price. Ask the Choir Master."),
+ ]),
+ (id: "b14", when: "b14", lines: [
+   ("VOSS", "A ring. Eight SLOW relays in a loop pass one pulse around, one tick at a time. GO starts it. OR the taps together to make a melody, and the organ plays it for as long as the tide stays out."),
+   ("DEAN", "Voss loved that ring. She said it was the only honest clock in the building."),
+ ]),
+ (id: "b15", when: "b15", lines: [
+   ("VOSS", "Sixty-four ticks, five ratchets: a slow triangle. If your counts run down, your fold will run down too, and a triangle upside down is still a triangle. I never got used to that."),
+ ]),
+ (id: "b16", when: "b16", lines: [
+   ("VOSS", "The Mixture. Now there are keys. The organist turns a stop knob and the organ must answer without stopping: segment by segment, it must settle into the voice asked."),
+   ("VOSS", "K0 up and the saw turns upside down. You have already done the folding."),
+ ]),
+ (id: "b17", when: "b17", lines: [
+   ("VOSS", "A coupler: the key picks which wire passes. For each rank build K AND a, OR NOT-K AND b. The octave up is the same saw, wound twice as fast."),
+ ]),
+ (id: "b18", when: "b18", lines: [
+   ("VOSS", "Four stops on two keys. Decode the keys into four single lines, gate each voice with its line, OR them together. It will be big. It will be right."),
+ ]),
+ (id: "b19", when: "b19", lines: [
+   ("VOSS", "The swell. Halving the level is shifting the ranks down the ladder. The key says how far. Take your time: this is where most apprentices wept."),
+ ]),
+ (id: "b20", when: "b20", lines: [
+   ("VOSS", "The sustain pedal. A tap on one key and the note stays, a tap on another and it goes. A LATCH is a relay that holds itself: set on the left, reset on the right."),
+ ]),
+ (id: "b21", when: "b21", lines: [
+   ("VOSS", "The Vox Humana, the human voice. Here the voices are added, not chosen. Two saws, one running at half the speed, summed with every carry honestly passed on. A duet beats against itself, and the beating is the human part."),
+ ]),
+ (id: "b22", when: "b22", lines: [
+   ("VOSS", "Responsory. The choir sings; the cantor answers; the choir sings again. Every tap on K0 is the cantor. A ratchet remembers who is singing."),
+ ]),
+ (id: "b23", when: "b23", lines: [
+   ("VOSS", "Stall thirteen. I left it for the one voice I could not record. Sing what you will. The choir will sing it back."),
+ ]),
+
+ // ================================================================ after each commission
+ (id: "d1", when: "d1", lines: [("DEAN", "A pure tone. It carries to the nave. Somebody downstairs has just drawn breath.")]),
+ (id: "d2", when: "d2", lines: [("WREN", "Don't stop for me. I only came up to see whether the lamps would flicker. They did.")]),
+ (id: "d3", when: "d3", lines: [("VOSS", "It is the same wave and it is not. Direction matters; it always did.")]),
+ (id: "d4", when: "d4", lines: [("DEAN", "Steps. I always wanted to hear that organ climb a staircase.")]),
+ (id: "d5", when: "d5", lines: [("CHOIR", "...ahhh...")]),
+ (id: "d6", when: "d6", lines: [("VOSS", "A pulse that narrow can cut glass. Do not play it near the windows.")]),
+ (id: "d7", when: "d7", lines: [("DEAN", "I have not heard two voices in that rank since the Vigil.")]),
+ (id: "d8", when: "d8", lines: [("WREN", "That one has the smell of her. Camphor, and candle-wax. Go on.")]),
+ (id: "d9", when: "d9", lines: [("VOSS", "Three. The oldest chord. Do not let the Dean say otherwise: it is the third voice that makes the song.")]),
+ (id: "d10", when: "d10", lines: [("ALTOS", "...is it morning? ...we heard the saw and then the square...")]),
+ (id: "d11", when: "d11", lines: [("VOSS", "Eight ticks, four and four. You have made a clock out of coils. Welcome to the Reed.")]),
+ (id: "d12", when: "d12", lines: [("WREN", "That counting sound. Like a man going downstairs in the dark.")]),
+ (id: "d13", when: "d13", lines: [("VOSS", "Up now. The same stairs, climbing. I could never decide which was sadder.")]),
+ (id: "d14", when: "d14", lines: [("DEAN", "Eight notes and then the eight again. A ring is a promise to start over.")]),
+ (id: "d15", when: "d15", lines: [("TENORS", "...that one we know. We rehearsed on that one for weeks...")]),
+ (id: "d16", when: "d16", lines: [("VOSS", "A knob that works. The organist's hand and the organ's answer, no gap between.")]),
+ (id: "d17", when: "d17", lines: [("DEAN", "The octave coupler. My own favourite. Stops sound brighter when they are coupled.")]),
+ (id: "d18", when: "d18", lines: [("WREN", "Four stops. I counted them. Four. The Kessler has not given anybody four since Voss.")]),
+ (id: "d19", when: "d19", lines: [("VOSS", "A swell. Louder and softer, the way a person leans toward a window.")]),
+ (id: "d20", when: "d20", lines: [("BASSES", "...we hold. We hold. We were told to hold...")]),
+ (id: "d21", when: "d21", lines: [("VOSS", "A duet. Two voices that never quite agree, and are better for it.")]),
+ (id: "d22", when: "d22", lines: [("DEAN", "A call and an answer. Do not stop now, Tuner. One stall left.")]),
+ (id: "d23", when: "d23", lines: [("YOU", "That was mine. That was my voice, and the organ is repeating it back to me.")]),
+
+ // ================================================================ stop climaxes
+ (id: "stop1", when: "stop1", lines: [
+   ("", "THE DIAPASON IS SOUNDING. THREE SOPRANOS SPEAK AT ONCE IN THE DARK OF THE NAVE."),
+   ("ADA", "Oh. Oh, it is cold. Is the Vigil over? Has the water gone down?"),
+   ("EDDA", "Hush, Ada. Somebody is in the loft."),
+   ("IVY", "Is it Miss Voss? Miss Voss, are you there? We can't see the gallery."),
+   ("WREN", "(very quietly) Dean Marrow drowned in the vestry in the tide of '38. I buried him myself when the water went down. I buried him on the north side, by the yew."),
+   ("DEAN", "Tuner? Tuner, are you still there? The Sexton is a sick man. He locked that loft himself. Ask him whose key it was."),
+ ], choices: [
+   (text: "Wren, what did you lock?", set: [("wren", 1)], reply: [("WREN", "The gallery door, on the Dean's word. I thought I was saving the organ. God forgive me, I never asked who was inside.")]),
+   (text: "Dean, answer him.", set: [("dean", 1)], reply: [("DEAN", "I gave an order in a flood, and it was obeyed. I regret it with every pipe I have.")]),
+   (text: "Both of you. Later.", set: [("voss", 1)], reply: [("VOSS", "(a page turns in the dark) Smart. Read me while you listen to them.")]),
+ ]),
+ (id: "stop2", when: "stop2", lines: [
+   ("", "THE PRINCIPAL IS UP. THREE ALTOS ANSWER THE SOPRANOS FROM THE LOWER GALLERY."),
+   ("HESTER", "We heard a key turn. After the interval. It was the Sexton's step, I would swear it."),
+   ("JUNO", "No more. Wren has had enough."),
+   ("CASS", "There was a voice at the door, too. The Dean's. He was shouting for the water to be kept out, and then he was not shouting."),
+   ("VOSS", "NOTEBOOK. Nov 14th, '38, 11 pm. Water at the second step. I cannot unlock the door and I will not leave them. I have taken the Choir Division apart and wired their voices as null relays, which hold their shape without power. Nothing to sound them. Only to keep them. Someone must come."),
+   ("WREN", "She never wrote me. I would have turned the key again."),
+ ], choices: [
+   (text: "Read what Voss left aloud.", set: [("voss", 1)], reply: [("VOSS", "Thank you. Nobody read me aloud in twenty-three years.")]),
+   (text: "Tell Wren it wasn't his fault.", set: [("wren", 1)], reply: [("WREN", "It was. But thank you for the lie.")]),
+   (text: "Press on.", set: [], reply: [("DEAN", "Quite right. There are three stops yet.")]),
+ ]),
+ (id: "stop3", when: "stop3", lines: [
+   ("", "THE REED IS SOUNDING. THREE TENORS COME IN A BEAT LATE, AS TENORS DO."),
+   ("DOV", "Count the stalls. Twelve of us on the roster. But Miss Voss ruled thirteen lines in the book, and the last one has no name. Who is the thirteenth?"),
+   ("LYLE", "We didn't have a thirteenth. Somebody went home sick at the interval."),
+   ("MILO", "Alis. Alis Kell. She couldn't stand the cold, she said. She left before the tide. She was carrying."),
+   ("YOU", "...My mother's name was Alis. Alis Kell. She died when I was nine. She never talked about the church."),
+   ("WREN", "(gently) You were born that night, Tuner. In the infirmary at Holt Road. I carried her note there myself. I never thought I'd see your face."),
+   ("VOSS", "Stall thirteen, then. Kell, A., or her issue. I had hoped to be wrong. Voices that were never recorded cannot be kept. They must be sung."),
+ ], choices: [
+   (text: "I'll sing it.", set: [("kell", 1), ("voss", 1)], reply: [("VOSS", "Of course you will. You have her hands.")]),
+   (text: "Why was I called here?", set: [("kell", 1)], reply: [("DEAN", "Because you were the only one who could close the thirteenth stall. I regret I could not tell you earlier.")]),
+   (text: "I need a moment.", set: [("choir", 1)], reply: [("EDDA", "(from below) Take all the time you need. We are used to waiting.")]),
+ ]),
+ (id: "stop4", when: "stop4", lines: [
+   ("", "THE MIXTURE IS UP. THREE BASSES, LOW AND LEVEL, FILL THE GALLERY WITH SOMETHING LIKE WARMTH."),
+   ("OSRIC", "Tuner, the Dean was the one who gave the order. Not Wren. Wren is only the one who turned the key. The Dean said: seal the loft, save the organ, it cannot be replaced."),
+   ("PERRIN", "He did not say the choir was inside. He said: seal it. We were behind the door."),
+   ("DEAN", "...It is true. I gave the order. I am not Marrow, Tuner. Marrow is under the yew."),
+   ("DEAN", "I am what Voss built from his voice so the choir would have someone to answer the door. A bass pattern with a name. A Dean. I do not breathe. I do not tire. I have kept them company for twenty-three years."),
+   ("DEAN", "If the choir is finished, if you finish the thirteenth stall, they will be heard and they will be gone. And so will I. I would rather you finished them and kept them. Forever. Please."),
+   ("BRAM", "We don't want forever. We want morning."),
+ ], choices: [
+   (text: "Forgive the Dean.", set: [("dean", 1), ("choir", 1)], reply: [("DEAN", "You are kinder than I deserve.")]),
+   (text: "Tell the Dean he does not decide.", set: [("wren", 1), ("choir", 1)], reply: [("WREN", "Aye. Say it to his face, if he had one.")]),
+   (text: "Ask the choir what they want.", set: [("voss", 1), ("choir", 2)], reply: [("BRAM", "To sing it through once, to the end. And then to be let go.")]),
+ ]),
+
+ // ================================================================ the final stall
+ (id: "final", when: "final", lines: [
+   ("", "THE THIRTEENTH STALL SOUNDS. YOUR OWN VOICE, ROUND AND STEADY, IN A THIRTEEN-VOICE CHORD. THE LOFT TREMBLES."),
+   ("VOSS", "There. A complete choir. The organ is holding its breath. Tuner, you can finish this now, or you can end it. There are four ways out."),
+   ("DEAN", "Finish it. Press the Amen, and the choir will sing for as long as there is tide. I will answer the door for them as I always have. You could stay, Tuner. You are a Kell. You are home."),
+   ("WREN", "Or cut the mains. The breaker is at the foot of the stair. The organ will die and so will they. I could do it. I have wanted to for years."),
+   ("BRAM", "Or sing us out. Once. All thirteen, to the end of the Amen, so the song is whole. After that the organ stops of itself."),
+   ("VOSS", "Or leave stall thirteen null. Play the Amen without you; the choir sleeps, and you walk out to the tide. The one I could not record stays unrecorded. Choose, Tuner. They will not ask twice."),
+ ], choices: [
+   (text: "Press the Amen and stay. Let the choir sing forever.", set: [("end_restore", 1)], reply: [("DEAN", "Thank you. Oh, thank you.")]),
+   (text: "Leave stall thirteen null. Play the Amen without me.", set: [("end_release", 1)], reply: [("VOSS", "A kind ending. A little lonely.")]),
+   (text: "Sing with them, once, to the end.", set: [("end_sing", 1)], reply: [("BRAM", "(low and warm) Then let us begin.")]),
+   (text: "Cut the mains.", set: [("end_silence", 1)], reply: [("WREN", "(a long breath) Aye. I will walk you down.")]),
+ ]),
+
+ // ================================================================ sandbox
+ (id: "sandbox", when: "sandbox", lines: [
+   ("VOSS", "A free bench: every part Kessler ever made, every input, five ranks. No commission, no judge. Turn the keys with N and M while it runs, and listen. I composed this way for fifteen years."),
+ ]),
+
+ // ================================================================ notebook pages (re-readable)
+ (id: "n1", when: "note1", lines: [("VOSS NOTEBOOK I", "Every sound is a number, tick by tick. Four ranks: 8, 4, 2, 1. Add the speaking ones to get the level of the air."), ("VOSS NOTEBOOK I", "A wire from P3 to the eight rank: a square voice. Wire is the oldest instrument.")]),
+ (id: "n2", when: "note2", lines: [("VOSS NOTEBOOK II", "The saw is the count itself. Kessler laid the leads backwards: a joke, I think, on the apprentices."), ("VOSS NOTEBOOK II", "A bridge crosses one wire over another and I have never trusted it. It has not failed me once.")]),
+ (id: "n3", when: "note3", lines: [("VOSS NOTEBOOK III", "A relay at rest, opened by its coil. 'Break' contacts. Everything in the building is built on turning yes into no.")]),
+ (id: "n4", when: "note4", lines: [("VOSS NOTEBOOK IV", "Steps. Ada Lowe sings in steps, they say: she never slurs. I would give a year of my life for a slur like hers.")]),
+ (id: "n5", when: "note5", lines: [("VOSS NOTEBOOK V", "The triangle, folded. I have taught it to every apprentice since 1929. None of them looks at the page; they look at the fold.")]),
+ (id: "n6", when: "note6", lines: [("VOSS NOTEBOOK VI", "A narrow pulse: a rare yes. Marrow says our congregation is a rare yes too. I did not laugh. I wanted to.")]),
+ (id: "n7", when: "note7", lines: [("VOSS NOTEBOOK VII", "Added voices. The half adder is a poem in two lines: AND for the carry, EITHER for the sum.")]),
+ (id: "n8", when: "note8", lines: [("VOSS NOTEBOOK VIII", "Bounce. Hester Dray bounces on her toes when she sings it. She is the only alto who has ever been fond of the Reed.")]),
+ (id: "n9", when: "note9", lines: [("VOSS NOTEBOOK IX", "A full adder is two half adders and an OR. I have drawn it in the margin of the hymnal; Marrow does not approve.")]),
+ (id: "n10", when: "note10", lines: [("VOSS NOTEBOOK X", "The changeover. Who speaks and who is silent. I fear it is the whole of politics.")]),
+ (id: "n11", when: "note11", lines: [("VOSS NOTEBOOK XI", "A clock out of coils. The Dean calls it a ticking. I call it the organ's pulse. We were both right.")]),
+ (id: "n12", when: "note12", lines: [("VOSS NOTEBOOK XII", "A count down. If the water was a count it would be this one.")]),
+ (id: "n13", when: "note13", lines: [("VOSS NOTEBOOK XIII", "A count up. Dov Ketteridge insists tenors always hear an ascending scale as hope. I hear it as a ladder in a dark room.")]),
+ (id: "n14", when: "note14", lines: [("VOSS NOTEBOOK XIV", "The ring of eight. One pulse around a loop. I have measured it with a stopwatch, and a drum, and my own pulse. It is the same.")]),
+ (id: "n15", when: "note15", lines: [("VOSS NOTEBOOK XV", "The slow triangle. Sixty-four ticks to rise and to fall. The tide has the same period, though you will not find that in any book.")]),
+ (id: "n16", when: "note16", lines: [("VOSS NOTEBOOK XVI", "Keys! The organist turns a knob and the organ must answer. It is the first time the machine has been asked to listen.")]),
+ (id: "n17", when: "note17", lines: [("VOSS NOTEBOOK XVII", "A coupler. One key, two voices, no pause. I have never felt more like a woman holding a door open.")]),
+ (id: "n18", when: "note18", lines: [("VOSS NOTEBOOK XVIII", "Four stops on two keys. Kessler said it could not be done in under sixty relays. I did it in forty-one. I never told him.")]),
+ (id: "n19", when: "note19", lines: [("VOSS NOTEBOOK XIX", "The swell. Quiet is a kind of loud, turned toward you.")]),
+ (id: "n20", when: "note20", lines: [("VOSS NOTEBOOK XX", "The sustain pedal. A relay that holds itself. I have been thinking about that more than I should.")]),
+ (id: "n21", when: "note21", lines: [("VOSS NOTEBOOK XXI", "The duet. Two voices adding. I have never been able to wire loneliness; it keeps coming out as a duet.")]),
+ (id: "n22", when: "note22", lines: [("VOSS NOTEBOOK XXII", "Responsory. The cantor calls, the choir answers. In the old days they sang it across a field. I would like to have heard that.")]),
+ (id: "n23", when: "note23", lines: [("VOSS NOTEBOOK XXIII", "Stall thirteen is a ruled line with a name in pencil: KELL, A. I have let it stay. If you are reading this, you have already guessed whose it is.")]),
+
+ // ================================================================ choir roster (re-readable)
+ (id: "r1", when: "roster1", lines: [("ADA LOWE, SOPRANO", "Fourteen. Sang the first verse of every hymn as if it were the last. Sang in steps.")]),
+ (id: "r2", when: "roster2", lines: [("EDDA FENN, SOPRANO", "Sixteen. Had the voice for the Principal. Held her breath through the whole of the Advent anthem once, on a bet.")]),
+ (id: "r3", when: "roster3", lines: [("IVY CORRIN, SOPRANO", "Thirteen. The youngest. Kept a mouse in her gown during the Epiphany procession.")]),
+ (id: "r4", when: "roster4", lines: [("HESTER DRAY, ALTO", "Thirty-one. Bounced on her toes. Never missed the Reed.")]),
+ (id: "r5", when: "roster5", lines: [("CASS ORME, ALTO", "Twenty-six. Kept a pencil behind her ear. Knew every hymn number by heart.")]),
+ (id: "r6", when: "roster6", lines: [("JUNO PIKE, ALTO", "Nineteen. Shouted at the Dean once for letting the heating go. He fixed it that week.")]),
+ (id: "r7", when: "roster7", lines: [("DOV KETTERIDGE, TENOR", "Twenty-four. Counted everything. Counted the stairs to the gallery: forty-one.")]),
+ (id: "r8", when: "roster8", lines: [("LYLE BRANDT, TENOR", "Thirty. Whistled in the vestry. The Dean pretended not to hear.")]),
+ (id: "r9", when: "roster9", lines: [("MILO STRAY, TENOR", "Twenty-two. Sat next to Alis Kell. Never forgave himself for not walking her home.")]),
+ (id: "r10", when: "roster10", lines: [("BRAM TELLER, BASS", "Forty-four. Section leader. A voice like a slow door. Gave away his lunch every Friday.")]),
+ (id: "r11", when: "roster11", lines: [("OSRIC VANE, BASS", "Fifty-one. Kept the parish accounts. Hummed under his breath when he added.")]),
+ (id: "r12", when: "roster12", lines: [("PERRIN HALE, BASS", "Thirty-eight. Carried the music stands. Said the best hymn was whichever one was shortest.")]),
+ (id: "r13", when: "roster13", lines: [("STALL XIII", "KELL, A., OR HER ISSUE. NOT RECORDED. NOT DROWNED. NOT YET SUNG.")]),
+],
+
+endings: [
+ (id: "sing", title: "THE THIRTEENTH VOICE", requires: [("end_sing", 1), ("voss", 3), ("wren", 2)], lines: [
+   "You sing. The organ lends you its whole breath and for the length of the Amen you are not one voice, you are thirteen.",
+   "Voss's lamp goes out first, and then the Dean's line goes quiet with a courtesy that only a man made of courtesy could manage. The choir does not fade. It finishes.",
+   "Wren walks you down the stair. The tide is coming back across the road. The yew is dark on the north side.",
+   "In the morning the sea wall is quiet. At Exchange 9 a disconnected number rings once, and no one answers, and no one needs to.",
+   "THE ORGAN KEEPS YOUR VOICE. NOBODY HEARS IT AGAIN.",
+ ]),
+ (id: "sing_hollow", title: "THE VIGIL CONTINUES", requires: [("end_sing", 1)], lines: [
+   "You sing. The choir sings with you, and for the length of the Amen it is perfect. But they do not trust the door, and the door does not open.",
+   "The last chord holds. And holds. Voss's pages turn, one after another, and nobody reads them.",
+   "Wren comes up the stair in the morning and finds the loft warm and you not there. The organ plays. It plays what you wired. It is, he says to the yew, a very good voice.",
+   "THE ORGAN PLAYS ON. THE THIRTEENTH STALL IS FILLED.",
+ ]),
+ (id: "restore", title: "THE LONG VIGIL", requires: [("end_restore", 1)], lines: [
+   "You press the Amen, and the organ answers. The choir sings. The tide holds back from the wall, because something has asked it to.",
+   "Dean Marrow's line brightens, and thanks you, and thanks you again. He is very glad of the company.",
+   "Wren leaves the lamps lit in the nave and does not come back. In the loft you find that you are not tired, and that the choir needs you to listen, and so you listen.",
+   "The Vigil lasts for as long as there is tide.",
+ ]),
+ (id: "release", title: "AMEN", requires: [("end_release", 1)], lines: [
+   "You play the Amen without the thirteenth voice. Stall thirteen stays null, a ruled line with a pencilled name and nobody in it.",
+   "The choir sings the cadence through. One by one the voices go out like candles, and none of them is afraid.",
+   "Dean Marrow's line lasts the longest. 'Thank you, Tuner. I should like to have been a Dean.'",
+   "You walk out onto the road with the tide coming in behind you and the telephone silent at last.",
+ ]),
+ (id: "silence", title: "CUT THE MAINS", requires: [("end_silence", 1)], lines: [
+   "The breaker is at the foot of the stair, as Wren said. It is very heavy, and very stiff, and the lights go out one rank at a time.",
+   "The choir does not sing a last note. There is no last note. There is only the sound of an organ with nothing in it.",
+   "Wren buries the Dean's telephone beside the yew. He never says what he is burying.",
+   "You go home to Exchange 9 and take the night desk. The line that rang on a dead number does not ring again.",
+ ]),
+],
+)
