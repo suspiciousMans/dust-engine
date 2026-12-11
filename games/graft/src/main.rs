@@ -264,9 +264,16 @@ impl Shell {
                 }
             }
             "dialogue" => {
-                progress(g, &id);
-                g.open_puzzle(&id);
-                tick(g, 120);
+                let want = o.puzzle.clone().unwrap_or_else(|| "intro".into());
+                g.profile.started = true;
+                if want.contains("heartrow") || want == "loft" || want == "finale_choice" || want == "dessa_survey" {
+                    progress(g, "zzz");
+                    g.profile.seen.retain(|s| *s != want);
+                }
+                if let Some(i) = g.content.story.scenes.iter().position(|s| s.id == want) {
+                    g.start_scene(i, game::Next::Map);
+                    tick(g, 150);
+                }
             }
             "journal" => {
                 progress(g, "mother");
@@ -284,6 +291,7 @@ impl Shell {
                 progress(g, "zzz");
                 g.profile.finale = Some(id.clone());
                 g.profile.flags.set(&format!("end_{id}"), 1);
+                g.profile.flags.set(&format!("ending_{id}"), 1);
                 g.screen = game::Screen::Ending { page: 0 };
             }
             "credits" => g.screen = game::Screen::Credits { t: 2.0 },

@@ -35,7 +35,7 @@ pub fn pause_rect(i: usize) -> Rect {
 }
 
 pub fn arm_row(i: usize) -> Rect {
-    Rect::new(196, 34 + i as i32 * 14, 116, 12)
+    Rect::new(196, 32 + i as i32 * 14, 116, 12)
 }
 
 const MAP_ROWS: usize = 15;
@@ -580,6 +580,14 @@ fn order_panel(c: &mut PixelCanvas, _g: &Game, b: &Bench) {
             y += each;
         }
     }
+    if !b.sandbox {
+        let room = ((inner.bottom() - 28 - y) / 8).max(0) as usize;
+        let mut yy = y + 1;
+        for l in kit::wrap(&b.puz.blurb.to_uppercase(), 19).iter().take(room) {
+            c.text(inner.x, yy, l, MID);
+            yy += 8;
+        }
+    }
     // Stats.
     let (cost, len, arms) = b.stats_now();
     let (cyc, area) = match &b.play {
@@ -590,15 +598,16 @@ fn order_panel(c: &mut PixelCanvas, _g: &Game, b: &Bench) {
     let by = inner.bottom() - 24;
     c.hline(inner.x, inner.right() - 1, by - 3, DIM);
     let best = |v: Option<u32>| v.map(|v| format!("BEST {v}")).unwrap_or_default();
-    c.text(inner.x, by, "CYCLES", MID);
-    c.text(inner.x + 42, by, &if b.play.is_some() { cyc.to_string() } else { format!("{len}L") }, BRIGHT);
-    c.text_right(inner.right(), by, &best(rec.map(|r| r.best_cycles)), MID);
+    let running = b.play.is_some();
+    c.text(inner.x, by, if running { "CYCLES" } else { "LOOP" }, MID);
+    c.text(inner.x + 42, by, &if running { cyc.to_string() } else { len.to_string() }, BRIGHT);
+    c.text_right(inner.right(), by, &if running { best(rec.map(|r| r.best_cycles)) } else { String::new() }, MID);
     c.text(inner.x, by + 8, "COST", MID);
     c.text(inner.x + 42, by + 8, &cost.to_string(), BRIGHT);
     c.text_right(inner.right(), by + 8, &best(rec.map(|r| r.best_cost)), MID);
-    c.text(inner.x, by + 16, "AREA", MID);
-    c.text(inner.x + 42, by + 16, &if b.play.is_some() { area.to_string() } else { format!("{arms}A") }, BRIGHT);
-    c.text_right(inner.right(), by + 16, &best(rec.map(|r| r.best_area)), MID);
+    c.text(inner.x, by + 16, if running { "AREA" } else { "ARMS" }, MID);
+    c.text(inner.x + 42, by + 16, &if running { area.to_string() } else { arms.to_string() }, BRIGHT);
+    c.text_right(inner.right(), by + 16, &if running { best(rec.map(|r| r.best_area)) } else { String::new() }, MID);
 }
 
 fn area_so_far(p: &Play) -> u32 {
@@ -736,8 +745,7 @@ fn log(c: &mut PixelCanvas, g: &Game, b: &Bench) {
 fn arms_menu(c: &mut PixelCanvas, b: &Bench, cursor: usize) {
     let inner = kit::panel(c, Rect::new(192, 15, 124, 98), "MOUNT ARMS", true);
     kit::cover(c, inner);
-    c.text(inner.x, inner.y, "LEFT/RIGHT SETS THE ARM", MID);
-    c.text(inner.x, inner.y + 8, "LENGTH: 0 NONE, 1 TO 3", MID);
+    c.text(inner.x, inner.y + 2, "LEFT/RIGHT: ARM LENGTH", MID);
     for (i, t) in b.prog.tracks.iter().enumerate() {
         let r = arm_row(i);
         let label = format!("MOUNT {}", i + 1);
@@ -902,7 +910,7 @@ fn ending(c: &mut PixelCanvas, g: &Game, page: usize) {
     art::orchard(c, 0, 0, 320, 100, if fin == "fallow" { 5 } else if fin == "heart" { 0 } else { 2 }, g.time, fin == "heart");
     kit::cover(c, Rect::new(0, 104, 320, 96));
     let inner = kit::panel(c, Rect::new(8, 110, 304, 80), &e.title.to_uppercase(), true);
-    let lines: Vec<&String> = e.lines.iter().skip(page * 3).take(3).collect();
+    let lines: Vec<&String> = e.lines.iter().skip(page).take(1).collect();
     let mut y = inner.y + 2;
     for l in lines {
         for w in kit::wrap(&l.to_uppercase(), 48) {

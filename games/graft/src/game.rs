@@ -810,7 +810,7 @@ impl Game {
             return;
         };
         let e = &self.content.story.endings[i];
-        let pages = (e.lines.len() + 2) / 3;
+        let pages = e.lines.len();
         if inp.confirm() || inp.pressed(Key::Act) {
             self.sfx.push(Sfx::Page);
             if page + 1 >= pages {
