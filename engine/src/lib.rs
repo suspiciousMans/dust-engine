@@ -38,6 +38,7 @@ pub mod rig;
 pub mod save;
 pub mod schedule;
 pub mod screen_effect;
+pub mod splash;
 pub mod script;
 pub mod shader;
 pub mod style;
