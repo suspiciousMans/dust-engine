@@ -1146,6 +1146,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "graft"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "glam",
+ "log",
+ "ron",
+ "sdl2",
+ "serde",
+]
+
+[[package]]
 name = "halfway"
 version = "0.1.0"
 dependencies = [
