@@ -265,3 +265,80 @@ mod tests {
         s.draw(&mut c2);
     }
 }
+
+/// Engine-level startup phase: `App::run` plays this before the game gets its first
+/// frame, so every Dust game shows the splash with no per-game code. Skipped when
+/// the process has any `--flag` (screenshot / smoke-test / dev runs) or when the
+/// `DUST_NO_SPLASH` env var is set.
+pub struct Intro {
+    splash: Splash,
+    canvas: PixelCanvas,
+    crt: Option<crate::pixel::CrtPass>,
+    done: bool,
+}
+
+impl Intro {
+    pub fn new() -> Self {
+        let off = std::env::var_os("DUST_NO_SPLASH").is_some() || std::env::args().skip(1).any(|a| a.starts_with("--"));
+        Self { splash: Splash::new(), canvas: PixelCanvas::new(320, 180), crt: None, done: off }
+    }
+
+    pub fn active(&self) -> bool {
+        !self.done
+    }
+
+    /// True for events that should skip the splash (and not reach the game while it plays).
+    pub fn is_skip_event(e: &sdl2::event::Event) -> bool {
+        use sdl2::event::Event::*;
+        matches!(e, KeyDown { .. } | MouseButtonDown { .. } | ControllerButtonDown { .. } | JoyButtonDown { .. } | FingerDown { .. })
+    }
+
+    pub fn skip(&mut self) {
+        self.splash.update(0.0, true);
+    }
+
+    /// Advance and draw one frame. Returns false once finished (game takes over).
+    pub fn frame(&mut self, ctx: &mut crate::app::Context, dt: f32) -> bool {
+        if self.done {
+            return false;
+        }
+        self.splash.update(dt.min(0.1), false);
+        if self.splash.done() {
+            self.done = true;
+            self.crt = None;
+            return false;
+        }
+        self.splash.draw(&mut self.canvas);
+        let (w, h) = ctx.drawable_size();
+        let gl = ctx.gl();
+        if self.crt.is_none() {
+            self.crt = crate::pixel::CrtPass::new(gl, 320, 180).ok();
+        }
+        if let Some(crt) = &mut self.crt {
+            let p = crate::pixel::CrtParams {
+                time: self.splash.time(),
+                scanline: 0.25,
+                curvature: 0.0,
+                bloom: 0.5,
+                vignette: 0.35,
+                noise: 0.02,
+                flicker: 0.0,
+                mask: 0.0,
+                persistence: 0.0,
+                ..Default::default()
+            };
+            crt.update(gl, &self.canvas, dt, p.persistence);
+            crt.present(gl, w, h, &p);
+        } else {
+            self.done = true;
+            return false;
+        }
+        true
+    }
+}
+
+impl Default for Intro {
+    fn default() -> Self {
+        Self::new()
+    }
+}

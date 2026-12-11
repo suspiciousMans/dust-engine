@@ -113,6 +113,7 @@ impl App {
         };
 
         game.init(&mut ctx)?;
+        let mut intro = crate::splash::Intro::new();
 
         #[cfg(target_os = "emscripten")]
         {
@@ -128,6 +129,11 @@ impl App {
                 if matches!(event, Event::Quit { .. }) {
                     ctx.should_quit = true;
                 }
+                if intro.active() && crate::splash::Intro::is_skip_event(&event) {
+                    // Splash eats the key press that skips it.
+                    intro.skip();
+                    continue;
+                }
                 ctx.input
                     .handle_event(&event, &ctx.platform.game_controller);
                 game.handle_event(&mut ctx, &event);
@@ -138,6 +144,16 @@ impl App {
 
             ctx.time.tick();
             let dt = ctx.time.delta;
+
+            if intro.active() {
+                if intro.frame(&mut ctx, dt) {
+                    ctx.platform.swap_window();
+                    continue;
+                }
+                // Splash just ended: don't hand the game a huge first dt.
+                ctx.time.tick();
+                continue;
+            }
 
             {
                 let _t = crate::perf::scope("update");
