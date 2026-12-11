@@ -1,0 +1,15 @@
+[package]
+name = "graft"
+version = "0.1.0"
+edition = "2021"
+description = "GRAFT: program grafting arms to splice a dying orchard back to life."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+sdl2.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
