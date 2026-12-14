@@ -268,3 +268,46 @@ fn practice_drills_start_and_finish() {
     }
     tick(&mut g, 3);
 }
+
+/// Tiny deterministic generator for the fuzz test.
+fn lcg(s: &mut u64) -> u64 {
+    *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *s >> 33
+}
+
+#[test]
+fn random_input_never_panics_on_any_task() {
+    let keys = [
+        Key::Up, Key::Down, Key::Left, Key::Right, Key::Enter, Key::Back, Key::Act, Key::Alt, Key::Prev, Key::Next, Key::Fast,
+        Key::Hit, Key::Stand, Key::Dbl, Key::Split, Key::Ins, Key::Tip, Key::Coach, Key::Retry, Key::Lesson, Key::Tag(-1), Key::Tag(0),
+        Key::Tag(1), Key::Tag(2), Key::Tag(-2), Key::Digit(0), Key::Digit(3), Key::Digit(7), Key::Digit(9),
+    ];
+    let mut seed = 0x5eed_u64;
+    for i in 0..game().tasks.len() {
+        let mut g = game();
+        g.profile.started = true;
+        g.start_task(i);
+        for step in 0..1500 {
+            let n = lcg(&mut seed) % 3;
+            let mut ks = Vec::new();
+            for _ in 0..n {
+                ks.push(keys[(lcg(&mut seed) % keys.len() as u64) as usize]);
+            }
+            // never leave the task by backing out for good
+            ks.retain(|k| !matches!(k, Key::Back));
+            let mut inp = Input::with_pressed(&ks);
+            if lcg(&mut seed) % 9 == 0 {
+                inp.mouse = Some(glam::Vec2::new((lcg(&mut seed) % 320) as f32, (lcg(&mut seed) % 200) as f32));
+                inp.click = true;
+            }
+            g.update(0.05, &inp);
+            if step % 50 == 0 {
+                draw_all(&g);
+            }
+            if !matches!(g.screen, Screen::Task) {
+                break;
+            }
+        }
+        draw_all(&g);
+    }
+}

@@ -38,6 +38,24 @@ fn ink(card: &Card) -> Color {
     }
 }
 
+/// Dark rank text on a bright card gets eaten by the CRT bloom, so the rank
+/// is cream on a solid suit-coloured badge.
+fn badge(c: &mut PixelCanvas, x: i32, y: i32, t: &str, col: Color, scale: i32) {
+    let w = Canvas_text_w(t, scale) + 2 * scale + 1;
+    let h = 7 * scale + 2 * scale;
+    c.fill_rect(x, y, w, h, col);
+    if scale == 1 {
+        c.text(x + 1, y + 1, t, BRIGHT);
+    } else {
+        c.text_scaled(x + scale, y + scale, t, BRIGHT, scale);
+    }
+}
+
+#[allow(non_snake_case)]
+fn Canvas_text_w(t: &str, scale: i32) -> i32 {
+    PixelCanvas::text_width_scaled(t, scale)
+}
+
 /// A face-up card, top-left at (x, y); `scale` 1 is 22x30, 2 is 44x60.
 pub fn card(c: &mut PixelCanvas, x: i32, y: i32, card: &Card, scale: i32) {
     let (w, h) = (CARD_W * scale, CARD_H * scale);
@@ -50,12 +68,12 @@ pub fn card(c: &mut PixelCanvas, x: i32, y: i32, card: &Card, scale: i32) {
     let col = ink(card);
     let label = card.label();
     if scale == 1 {
-        c.text(x + 2, y + 3, &label, col);
-        suit(c, x + 13, y + 2, card.suit, col, 1);
+        badge(c, x + 1, y + 1, &label, col, 1);
+        suit(c, x + 15, y + 2, card.suit, col, 1);
         suit(c, x + 4, y + 14, card.suit, col, 2);
     } else {
-        c.text_scaled(x + 3, y + 5, &label, col, 2);
-        suit(c, x + 26, y + 4, card.suit, col, 2);
+        badge(c, x + 2, y + 2, &label, col, 2);
+        suit(c, x + 30, y + 4, card.suit, col, 2);
         suit(c, x + 8, y + 28, card.suit, col, 4);
     }
 }
@@ -91,8 +109,8 @@ pub fn card_mini(c: &mut PixelCanvas, x: i32, y: i32, card: &Card) {
     c.rect(x, y, 13, 17, INK);
     let col = ink(card);
     let l = card.label();
-    c.text(x + 2, y + 2, &l, col);
-    suit(c, x + 3, y + 9, card.suit, col, 1);
+    badge(c, x + 1, y + 1, &l, col, 1);
+    suit(c, x + 4, y + 11, card.suit, col, 1);
 }
 
 /// A tag under a card: +1, 0, -1.
@@ -230,13 +248,13 @@ pub fn building(c: &mut PixelCanvas, x: i32, y: i32, w: i32, h: i32, t: f32, lit
     c.hline(x + 2, x + w - 3, mid, MID);
     for i in 0..5 {
         let mx = x + 9 + i * ((w - 20) / 5);
-        c.rect(mx, mid + 6, 14, 14, MID);
+        c.rect(mx, mid + 4, 14, 12, MID);
         let a = (t * 2.0 + i as f32).sin();
-        let r = 4;
-        c.circle(mx + 7, mid + 13, r, DIM);
-        c.set(mx + 7 + (a * 3.0) as i32, mid + 13 + ((t * 2.0 + i as f32).cos() * 3.0) as i32, BRIGHT);
+        let r = 3;
+        c.circle(mx + 7, mid + 10, r, DIM);
+        c.set(mx + 7 + (a * 3.0) as i32, mid + 10 + ((t * 2.0 + i as f32).cos() * 3.0) as i32, BRIGHT);
     }
-    c.text(x + 6, y + h - 10, "VASKO'S WASH AND FOLD", hexc(0x3c6a4c));
+    c.text(x + 6, y + h - 9, "VASKO'S WASH AND FOLD", hexc(0x3c6a4c));
 }
 
 

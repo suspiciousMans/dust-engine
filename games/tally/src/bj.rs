@@ -72,7 +72,7 @@ pub fn basic(cards: &[Card], up: &Card, can_double: bool, can_split: bool) -> Ac
     let dbl = |ok: bool| if ok && can_double { Act::Double } else { Act::Hit };
     if soft && cards.len() >= 2 {
         return match t {
-            13 | 14 => dbl((5..=6).contains(&u)),
+            ..=14 => dbl((5..=6).contains(&u)),
             15 | 16 => dbl((4..=6).contains(&u)),
             17 => dbl((3..=6).contains(&u)),
             18 => {
@@ -283,6 +283,12 @@ mod tests {
         assert_eq!(b(&[4, 4], 4), Act::Hit);
         assert_eq!(b(&[12, 2], 4), Act::Stand); // 12 v 4
         assert_eq!(b(&[12, 2], 3), Act::Hit);
+    }
+
+    #[test]
+    fn unsplittable_aces_are_not_stood_on() {
+        assert_eq!(basic(&hand(&[1, 1]), &c(10), true, false), Act::Hit);
+        assert_eq!(basic(&hand(&[1, 1]), &c(5), true, false), Act::Double);
     }
 
     #[test]
