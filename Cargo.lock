@@ -2579,6 +2579,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tally"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "glam",
+ "log",
+ "ron",
+ "sdl2",
+ "serde",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

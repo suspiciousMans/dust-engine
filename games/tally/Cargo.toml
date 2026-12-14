@@ -1,0 +1,15 @@
+[package]
+name = "tally"
+version = "0.1.0"
+edition = "2021"
+description = "TALLY: learn to count cards, room by room, in a back-room school above a laundromat."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+sdl2.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
