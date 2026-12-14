@@ -954,7 +954,7 @@ fn hand_cards(c: &mut PixelCanvas, x: i32, y: i32, cards: &[Card], hide_second: 
 }
 
 fn hand_cards_in(c: &mut PixelCanvas, x: i32, y: i32, cards: &[Card], hide_second: bool, room: i32) {
-    let step = if cards.len() > 1 { ((room - CARD_W) / (cards.len() as i32 - 1)).clamp(7, 14) } else { 14 };
+    let step = if cards.len() > 1 { ((room - CARD_W) / (cards.len() as i32 - 1)).clamp(13, 24) } else { 24 };
     for (i, k) in cards.iter().enumerate() {
         let cx = x + i as i32 * step;
         if hide_second && i == 1 {
