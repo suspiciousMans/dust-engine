@@ -2248,6 +2248,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "scald"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "image",
+ "log",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
