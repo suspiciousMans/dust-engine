@@ -14,6 +14,7 @@ uniform float uBreath;   // 0..1 how much the world is alive
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vObj;
+out vec3 vCol;
 out float vDist;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
@@ -29,5 +30,6 @@ void main() {
     vWorld = world.xyz;
     vNormal = n;
     vObj = aPos;
+    vCol = aColor;
     vDist = length(view.xyz);
 }

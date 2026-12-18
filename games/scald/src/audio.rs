@@ -3,7 +3,7 @@
 
 use dust_engine::audio::{AudioContext, LoopBuffer};
 
-use crate::sim::{CookMode, Event, Phase, Sim, Victim};
+use crate::sim::{CookMode, Event, Sim, Victim};
 
 pub const RATE: u32 = 22_050;
 
@@ -148,6 +148,41 @@ pub fn synth_sting() -> Vec<f32> {
     out
 }
 
+pub fn synth_quack() -> Vec<f32> {
+    let secs = 0.35;
+    let len = n(secs);
+    let mut ph = 0.0f32;
+    let mut out: Vec<f32> = (0..len)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let f = 620.0 - 260.0 * (t / secs) + 40.0 * (t * 60.0).sin();
+            ph += f / RATE as f32;
+            let sq = if ph.fract() < 0.5 { 1.0 } else { -1.0 };
+            let env = (t * 80.0).min(1.0) * (1.0 - t / secs).max(0.0);
+            sq * 0.5 * env
+        })
+        .collect();
+    lowpass(&mut out, 0.5);
+    norm(&mut out, 0.7);
+    out
+}
+
+pub fn synth_slip() -> Vec<f32> {
+    let secs = 0.7;
+    let len = n(secs);
+    let mut ph = 0.0f32;
+    let mut out: Vec<f32> = (0..len)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let f = 200.0 + 900.0 * (t / secs).powf(0.7) * (1.0 - (t / secs));
+            ph += f / RATE as f32;
+            (ph * std::f32::consts::TAU).sin() * (1.0 - t / secs).max(0.0)
+        })
+        .collect();
+    norm(&mut out, 0.6);
+    out
+}
+
 pub struct Audio {
     engine: Option<AudioContext>,
     steps: Vec<Vec<f32>>,
@@ -155,13 +190,15 @@ pub struct Audio {
     screams: Vec<Vec<f32>>,
     click: Vec<f32>,
     sting: Vec<f32>,
+    quack: Vec<f32>,
+    slip: Vec<f32>,
     count: usize,
     beat: f32,
 }
 
 impl Audio {
     pub fn new() -> Self {
-        let silent = Self { engine: None, steps: vec![], heart: vec![], screams: vec![], click: vec![], sting: vec![], count: 0, beat: 0.0 };
+        let silent = Self { engine: None, steps: vec![], heart: vec![], screams: vec![], click: vec![], sting: vec![], quack: vec![], slip: vec![], count: 0, beat: 0.0 };
         if std::env::var_os("SCALD_SHOTS").is_some() || std::env::var_os("SCALD_MUTE").is_some() {
             return silent;
         }
@@ -175,7 +212,7 @@ impl Audio {
         e.add_track("boil", LoopBuffer::mono(synth_boil(8.0), RATE)).set_gain(0.0);
         e.add_track("drone", LoopBuffer::mono(synth_drone(8.0), RATE)).set_gain(0.0);
         e.add_track("hiss", LoopBuffer::mono(synth_hiss(4.0), RATE)).set_gain(0.0);
-        Self { engine: Some(e), steps: (0..4).map(synth_step).collect(), heart: synth_heart(), screams: (0..3).map(synth_scream).collect(), click: synth_click(), sting: synth_sting(), count: 0, beat: 0.0 }
+        Self { engine: Some(e), steps: (0..4).map(synth_step).collect(), heart: synth_heart(), screams: (0..3).map(synth_scream).collect(), click: synth_click(), sting: synth_sting(), quack: synth_quack(), slip: synth_slip(), count: 0, beat: 0.0 }
     }
 
     pub fn set_volume(&mut self, v: f32) {
@@ -191,24 +228,27 @@ impl Audio {
         match ev {
             Event::Step => e.play_samples(&self.steps[self.count % self.steps.len()], RATE),
             Event::Scream | Event::Caught => e.play_samples(&self.screams[self.count % self.screams.len()], RATE),
-            Event::Click | Event::Pickup | Event::Locker | Event::Note => e.play_samples(&self.click, RATE),
+            Event::Click | Event::Pickup | Event::Locker | Event::Note | Event::Soap => e.play_samples(&self.click, RATE),
+            Event::Quack => e.play_samples(&self.quack, RATE),
+            Event::Slip | Event::Shove => e.play_samples(&self.slip, RATE),
             Event::Spotted | Event::NightStart | Event::Ending | Event::Winch | Event::Free => e.play_samples(&self.sting, RATE),
         }
     }
 
-    pub fn update(&mut self, dt: f32, sim: &Sim, playing: bool) {
+    pub fn update(&mut self, dt: f32, sim: &Sim, viewer: usize, playing: bool) {
+        let me = &sim.players[viewer];
         let Some(e) = self.engine.as_mut() else { return };
         e.update();
         let duck = if playing { 1.0 } else { 0.5 };
-        let near = (1.0 - (sim.pos.distance(crate::sim::CAULDRON) - 1.5) / 9.0).clamp(0.0, 1.0);
+        let near = (1.0 - (me.pos.distance(crate::sim::CAULDRON) - 1.5) / 9.0).clamp(0.0, 1.0);
         e.fade_track("boil", (0.15 + 0.55 * near + 0.3 * sim.lowered) * duck, 0.5);
-        e.fade_track("drone", (0.2 + 0.4 * sim.dread) * duck, 1.0);
-        let jet = crate::sim::jets().iter().enumerate().filter(|(i, _)| crate::sim::jet_on(*i, sim.time)).map(|(_, j)| 1.0 - (sim.pos.distance(*j) / 9.0).clamp(0.0, 1.0)).fold(0.0f32, f32::max);
+        e.fade_track("drone", (0.2 + 0.4 * me.dread) * duck, 1.0);
+        let jet = crate::sim::jets().iter().enumerate().filter(|(i, _)| crate::sim::jet_on(*i, sim.time)).map(|(_, j)| 1.0 - (me.pos.distance(*j) / 9.0).clamp(0.0, 1.0)).fold(0.0f32, f32::max);
         e.fade_track("hiss", 0.6 * jet * duck, 0.2);
         // Heartbeat speeds up when hunted or hurt.
-        let hunted = sim.cook.mode == CookMode::Chase || matches!(sim.phase, Phase::Chained(_)) || sim.victim == Victim::Lowering && sim.lowered > 0.5;
-        let rate = 0.7 + 1.6 * (sim.skin * 0.6 + if hunted { 0.7 } else { 0.0 });
-        if playing && (hunted || sim.skin > 0.35) {
+        let hunted = sim.cook.mode == CookMode::Chase || me.chained || sim.victim == Victim::Lowering && sim.lowered > 0.5;
+        let rate = 0.7 + 1.6 * (me.skin * 0.6 + if hunted { 0.7 } else { 0.0 });
+        if playing && (hunted || me.skin > 0.35) {
             self.beat -= dt;
             if self.beat <= 0.0 {
                 self.beat = 1.0 / rate;
@@ -238,6 +278,8 @@ mod tests {
         clean(&synth_heart());
         clean(&synth_click());
         clean(&synth_sting());
+        clean(&synth_quack());
+        clean(&synth_slip());
         for b in [synth_boil(2.0), synth_drone(2.0), synth_hiss(2.0)] {
             clean(&b);
         }

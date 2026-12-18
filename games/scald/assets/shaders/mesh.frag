@@ -4,6 +4,7 @@
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vObj;
+in vec3 vCol;
 in float vDist;
 out vec4 FragColor;
 uniform vec4 uColor;
@@ -18,6 +19,7 @@ uniform int uLightCount;
 uniform vec3 uFogColor;
 uniform float uFogStart;
 uniform float uFogEnd;
+uniform float uVc;           // 1 = multiply by the model's vertex colour
 uniform float uGore;         // 0..1 stain amount on tiles
 
 float roomId(vec3 p) {
@@ -35,7 +37,7 @@ float noise(vec2 p) {
 
 void main() {
     vec3 n = normalize(vNormal);
-    vec3 base = uColor.rgb;
+    vec3 base = uColor.rgb * mix(vec3(1.0), vCol, uVc);
     if (uSurface > 0.5 && uSurface < 1.5) {
         // Two axis planes picked by the normal; 0.5m tiles with dark grout.
         vec2 p = abs(n.y) > 0.5 ? vWorld.xz : (abs(n.x) > 0.5 ? vWorld.zy : vWorld.xy);

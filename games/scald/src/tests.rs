@@ -24,7 +24,7 @@ fn pass_card(s: &mut Sim) {
 }
 
 fn to(s: &mut Sim, p: Vec2) {
-    s.pos = p;
+    s.players[0].pos = p;
 }
 
 fn game() -> Sim {
@@ -51,18 +51,18 @@ fn walls_block_and_doors_pass() {
     assert_eq!(s.phase, Phase::Play);
     // Walk north through the cold room door: face west and go.
     to(&mut s, Vec2::new(-4.0, 0.0));
-    s.yaw = 1.5708; // facing -x
+    s.players[0].yaw = 1.5708; // facing -x
     for _ in 0..120 {
         s.step(&SimInput { mv: (0.0, 1.0), ..Default::default() }, 0.05);
     }
-    assert!(s.pos.x < -8.0, "should have passed the west door: {:?}", s.pos);
+    assert!(s.players[0].pos.x < -8.0, "should have passed the west door: {:?}", s.players[0].pos);
     // Into a wall: stay inside.
     to(&mut s, Vec2::new(-4.0, 3.0));
-    s.yaw = 1.5708;
+    s.players[0].yaw = 1.5708;
     for _ in 0..80 {
         s.step(&SimInput { mv: (0.0, 1.0), ..Default::default() }, 0.05);
     }
-    assert!(s.pos.x > -5.9, "wall must hold: {:?}", s.pos);
+    assert!(s.players[0].pos.x > -5.9, "wall must hold: {:?}", s.players[0].pos);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn the_key_frees_the_guest() {
     let l = lockers()[s.key_locker];
     to(&mut s, l + Vec2::new(0.0, 1.1));
     s.step(&act(), 0.05);
-    assert!(s.has_key);
+    assert!(s.players[0].has_key);
     to(&mut s, Vec2::new(0.0, 1.5));
     s.step(&SimInput { free: true, ..Default::default() }, 0.05);
     assert_eq!(s.victim, Victim::Freed);
@@ -132,7 +132,7 @@ fn steam_peels_skin_and_kills() {
     s.time = 0.0;
     let mut died = false;
     for _ in 0..400 {
-        s.pos = jets()[0];
+        s.players[0].pos = jets()[0];
         s.time = 0.1; // jet 0 is on
         s.step(&idle(), 0.05);
         s.time = 0.1;
@@ -141,7 +141,7 @@ fn steam_peels_skin_and_kills() {
             break;
         }
     }
-    assert!(died, "standing in steam must scald: skin {}", s.skin);
+    assert!(died, "standing in steam must scald: skin {}", s.players[0].skin);
 }
 
 #[test]
@@ -173,10 +173,10 @@ fn hiding_in_a_locker_can_beat_harrow() {
     to(&mut s, l + Vec2::new(0.0, -1.1));
     s.step(&act(), 0.05);
     // A locker that holds the key gives it first; enter again if so.
-    if s.hidden.is_none() {
+    if s.players[0].hidden.is_none() {
         s.step(&act(), 0.05);
     }
-    assert!(s.hidden.is_some());
+    assert!(s.players[0].hidden.is_some());
     s.cook.pos = Vec2::new(5.0, -4.0);
     tick(&mut s, 5.0);
     assert!(matches!(s.phase, Phase::Play), "hidden and unseen should be safe");
@@ -186,12 +186,12 @@ fn hiding_in_a_locker_can_beat_harrow() {
 fn death_restarts_the_night_and_counts() {
     let mut s = game();
     pass_card(&mut s);
-    s.skin = 0.9;
+    s.players[0].skin = 0.9;
     s.die();
     tick(&mut s, 5.0);
     assert_eq!(s.deaths, 1);
     assert!(matches!(s.phase, Phase::Card(_)));
-    assert!(s.skin < 0.5);
+    assert!(s.players[0].skin < 0.5);
 }
 
 #[test]
@@ -200,9 +200,9 @@ fn notes_are_read_once_and_remembered() {
     pass_card(&mut s);
     to(&mut s, note_spots()[0]);
     s.step(&act(), 0.05);
-    assert_eq!(s.phase, Phase::Reading(0));
+    assert_eq!(s.players[0].reading, Some(0));
     s.step(&act(), 0.05);
-    assert_eq!(s.phase, Phase::Play);
+    assert_eq!(s.players[0].reading, None);
     assert_eq!(s.notes_found(), 1);
     s.reset_night();
     assert!(s.note_here[0], "read notes stay read");
@@ -227,10 +227,11 @@ fn play_night(s: &mut Sim, mercy: bool) {
 fn chained_escape(s: &mut Sim) {
     assert!(matches!(s.phase, Phase::Card(_)));
     pass_card(s);
-    assert!(matches!(s.phase, Phase::Chained(_)));
+    assert!(s.players[0].chained);
     for _ in 0..10 {
         s.step(&act(), 0.05);
     }
+    assert!(!s.players[0].chained);
     assert_eq!(s.phase, Phase::Play);
 }
 
@@ -262,7 +263,7 @@ fn full_playthrough_release_ending_needs_truth() {
     for (i, p) in note_spots().iter().enumerate().take(5) {
         to(&mut s, *p);
         s.step(&act(), 0.05);
-        assert_eq!(s.phase, Phase::Reading(i));
+        assert_eq!(s.players[0].reading, Some(i));
         s.step(&act(), 0.05);
     }
     to(&mut s, VENT - Vec2::new(1.0, 0.0));
@@ -289,7 +290,7 @@ fn struggling_too_slowly_drowns_you() {
     s.start_night(4);
     pass_card(&mut s);
     tick(&mut s, 40.0);
-    assert!(matches!(s.phase, Phase::Dead(_) | Phase::Card(_)));
+    assert!(matches!(s.phase, Phase::Dead(_) | Phase::Card(_)) || !s.players[0].alive);
 }
 
 #[test]
@@ -311,3 +312,217 @@ fn save_round_trips() {
     assert!(t.notes[3]);
 }
 
+
+// ---- Friends -------------------------------------------------------------
+
+fn party(n: usize) -> Sim {
+    let mut s = Sim::new();
+    s.cook_enabled = false;
+    for i in 1..n {
+        s.add_player(&format!("P{i}"));
+    }
+    s.new_game();
+    pass_card(&mut s);
+    s
+}
+
+fn step2(s: &mut Sim, a: SimInput, b: SimInput) {
+    let mut v = vec![SimInput::default(); s.players.len()];
+    v[0] = a;
+    v[1] = b;
+    s.step_all(&v, 0.05);
+}
+
+#[test]
+fn four_friends_share_one_night() {
+    let s = party(4);
+    assert_eq!(s.players.len(), 4);
+    assert_eq!(s.phase, Phase::Play);
+    let starts: Vec<_> = s.players.iter().map(|p| p.pos).collect();
+    for i in 0..4 {
+        for j in i + 1..4 {
+            assert!(starts[i].distance(starts[j]) > 0.5, "friends should not spawn inside each other");
+        }
+    }
+}
+
+#[test]
+fn one_death_makes_a_duck_not_a_restart() {
+    let mut s = party(2);
+    s.die_player(1);
+    assert!(!s.players[1].alive);
+    assert!(matches!(s.phase, Phase::Play), "the night goes on while someone lives");
+    // The duck can fly through walls and quacks Harrow over.
+    s.cook_enabled = true;
+    s.cook.pos = Vec2::new(-3.0, -9.0);
+    s.cook.mode = CookMode::Patrol;
+    s.players[1].pos = Vec2::new(-3.0, -8.0);
+    step2(&mut s, idle(), SimInput { quack: true, ..Default::default() });
+    assert_eq!(s.cook.mode, CookMode::Investigate);
+    assert!(s.events.contains(&Event::Quack));
+    s.die_player(0);
+    assert!(matches!(s.phase, Phase::Dead(_)), "everyone dead restarts the night");
+    tick(&mut s, 5.0);
+    assert!(s.players.iter().all(|p| p.alive), "the ducks are people again after the restart");
+}
+
+#[test]
+fn soap_trips_harrow() {
+    let mut s = party(2);
+    s.cook_enabled = true;
+    let spot = Vec2::new(3.0, 3.0);
+    s.players[0].pos = spot;
+    s.players[0].soaps = 1;
+    s.step(&SimInput { drop: true, ..Default::default() }, 0.05);
+    assert_eq!(s.players[0].soaps, 0);
+    // Harrow wanders into it.
+    let at = s.soap.last().unwrap().0;
+    s.players[0].pos = Vec2::new(-5.0, 3.0);
+    s.cook.pos = at + Vec2::new(0.3, 0.0);
+    s.cook.mode = CookMode::Patrol;
+    s.step(&idle(), 0.05);
+    assert_eq!(s.cook.mode, CookMode::Slipped);
+    let t0 = s.cook.pos;
+    tick(&mut s, 2.0);
+    assert_eq!(s.cook.mode, CookMode::Slipped);
+    assert_eq!(s.cook.pos, t0, "flat on his back");
+    tick(&mut s, 5.0);
+    assert_ne!(s.cook.mode, CookMode::Slipped);
+}
+
+#[test]
+fn soap_also_trips_friends() {
+    let mut s = party(2);
+    s.soap.push((Vec2::new(3.0, 3.0), false));
+    s.players[1].pos = Vec2::new(3.0, 3.0);
+    step2(&mut s, idle(), idle());
+    assert!(s.players[1].stun > 0.0);
+}
+
+#[test]
+fn shoving_a_friend_moves_them() {
+    let mut s = party(2);
+    s.players[0].pos = Vec2::new(0.0, 3.0);
+    s.players[0].yaw = 0.0; // facing -z
+    s.players[1].pos = Vec2::new(0.0, 2.2);
+    let before = s.players[1].pos;
+    step2(&mut s, SimInput { shove: true, ..Default::default() }, idle());
+    tick(&mut s, 0.5);
+    assert!(s.players[1].pos.y < before.y - 0.3, "shoved forward: {:?}", s.players[1].pos);
+}
+
+#[test]
+fn only_one_friend_fits_in_a_locker() {
+    let mut s = party(2);
+    let l = lockers()[0];
+    s.players[0].pos = l + Vec2::new(0.0, -1.0);
+    s.players[1].pos = l + Vec2::new(0.3, -1.0);
+    s.key_locker = 5;
+    step2(&mut s, act(), idle());
+    assert_eq!(s.players[0].hidden, Some(0));
+    step2(&mut s, idle(), act());
+    assert_eq!(s.players[1].hidden, None);
+}
+
+#[test]
+fn night_five_chains_everyone() {
+    let mut s = Sim::new();
+    s.cook_enabled = false;
+    s.add_player("B");
+    s.new_game();
+    s.start_night(4);
+    pass_card(&mut s);
+    assert!(s.players.iter().all(|p| p.chained));
+    for _ in 0..10 {
+        step2(&mut s, act(), idle());
+    }
+    assert!(!s.players[0].chained);
+    assert!(s.players[1].chained, "each friend struggles for themselves");
+}
+
+#[test]
+fn snapshots_survive_the_wire() {
+    let mut s = party(3);
+    s.players[1].skin = 0.4;
+    s.say = Some(("hello".into(), 3.0));
+    let msg = crate::net::ServerMsg::Snap(Box::new(s.clone()));
+    let bytes = bincode_round(&msg);
+    match bytes {
+        crate::net::ServerMsg::Snap(b) => {
+            assert_eq!(b.players.len(), 3);
+            assert_eq!(b.players[1].skin, 0.4);
+            assert_eq!(b.night, s.night);
+            assert_eq!(b.say.as_ref().map(|s| s.0.as_str()), Some("hello"));
+        }
+        _ => panic!(),
+    }
+}
+
+fn bincode_round(m: &crate::net::ServerMsg) -> crate::net::ServerMsg {
+    // Round-trip through a real localhost socket, the same path friends use.
+    use dust_engine::net::turn::{connect_tcp, TcpAcceptor};
+    let acc = TcpAcceptor::bind(0).unwrap();
+    let port = acc.local_port().unwrap();
+    let mut client = connect_tcp(&format!("127.0.0.1:{port}")).unwrap();
+    let mut server = loop {
+        let mut v = acc.accept_new();
+        if let Some(c) = v.pop() {
+            break c;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    server.send(m);
+    for _ in 0..400 {
+        let got = client.pump::<crate::net::ServerMsg>();
+        let _ = server.pump::<crate::net::ClientMsg>();
+        if let Some(g) = got.into_iter().next() {
+            return g;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no snapshot arrived");
+}
+
+#[test]
+fn a_friend_joins_plays_and_the_host_sees_it() {
+    use crate::net::{Client, Host};
+    let mut host = Host::bind(0).unwrap();
+    let port = host.port();
+    let mut sim = Sim::lobby("HOST");
+    sim.cook_enabled = false;
+    let mut friend = Client::connect(&format!("127.0.0.1:{port}"), "MOCHI").unwrap();
+    // Handshake.
+    for _ in 0..200 {
+        host.poll(&mut sim);
+        let _ = friend.poll();
+        if friend.me.is_some() && sim.players.len() == 2 && sim.players[1].name == "MOCHI" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(friend.me, Some(1));
+    assert_eq!(sim.players[1].name, "MOCHI");
+    sim.new_game();
+    // The friend walks forward, looking west; the host steps and broadcasts.
+    let start = sim.players[1].pos;
+    let mut got_snapshot = false;
+    for frame in 0..160 {
+        let input = SimInput { mv: (0.0, 1.0), abs_look: Some((1.5708, 0.0)), act: frame == 30, ..Default::default() };
+        friend.send(&input);
+        host.poll(&mut sim);
+        let inputs = host.inputs(SimInput::default(), sim.players.len());
+        sim.step_all(&inputs, 0.05);
+        host.note_events(&sim.events);
+        host.broadcast(&sim, 0.05);
+        let _ = friend.poll();
+        if friend.fresh {
+            got_snapshot = true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(got_snapshot, "the friend must receive snapshots");
+    assert!(sim.players[1].pos.x < start.x - 1.0, "the friend's walking reached the host: {:?} -> {:?}", start, sim.players[1].pos);
+    let seen = friend.latest.as_ref().map(|s| s.players[1].pos);
+    assert!(seen.is_some_and(|p| p.x < start.x - 0.5), "and the snapshot shows it back: {seen:?}");
+    assert!(matches!(sim.phase, Phase::Play), "the friend's E press started the night: {:?}", sim.phase);
+}

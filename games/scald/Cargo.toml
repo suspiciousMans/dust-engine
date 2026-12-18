@@ -5,7 +5,9 @@ edition = "2021"
 
 [dependencies]
 dust_engine = { path = "../../engine" }
+glam = { version = "0.29", features = ["serde"] }
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
 image.workspace = true
+serde.workspace = true
