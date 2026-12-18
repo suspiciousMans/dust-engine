@@ -1,299 +1,225 @@
-//! SCALD: first-person horror in a boiling room. This file is the renderer
-//! setup (grainy, uncanny, low-res 3D), a walkable test room and screenshots.
+//! SCALD: first-person horror in a boiling room. `sim` is the whole game
+//! with no window (the tests drive it); `scene` draws it at 480x270 through
+//! the grainy post shader; this file is input, screens and screenshots.
+
+mod audio;
+mod save;
+mod scene;
+mod sim;
+mod story;
+#[cfg(test)]
+mod tests;
 
 use anyhow::Result;
 use dust_engine::app::{App, Context, Game};
-use dust_engine::glam::{Mat4, Quat, Vec3};
+use dust_engine::glam::Mat4;
 use dust_engine::glow::{self, HasContext};
-use dust_engine::mesh::{primitives, GpuMesh};
 use dust_engine::renderer::{BloomSettings, PostParams, Renderer, ScreenOverlay};
 use dust_engine::sdl2::controller::Button as Pad;
 use dust_engine::sdl2::event::Event as SdlEvent;
 use dust_engine::sdl2::keyboard::Keycode;
-use dust_engine::shader::link_program;
-use dust_engine::ui::egui::{Align2, Color32, FontId, LayerId, Order, Pos2};
+use dust_engine::ui::egui::{Align2, Color32, FontId, LayerId, Order, Painter, Pos2, Rect, Rounding, Vec2 as EVec};
 use dust_engine::ui::EguiState;
 
-const MESH_VERT: &str = include_str!("../assets/shaders/mesh.vert");
-const MESH_FRAG: &str = include_str!("../assets/shaders/mesh.frag");
+use sim::{Phase, Sim, SimInput, Victim};
+
 const POST_FRAG: &str = include_str!("../assets/shaders/post.frag");
 /// Internal picture height: crunchy, but readable.
 const INTERNAL_H: f32 = 270.0;
 const BLOOM: BloomSettings = BloomSettings { threshold: 0.75, knee: 0.25, intensity: 0.55, iterations: 2 };
-const ROOM: f32 = 6.0;
-const CAULDRON: Vec3 = Vec3::new(0.0, 0.0, -1.0);
-const CAULDRON_R: f32 = 1.55;
 
-struct Sim {
-    pos: Vec3,
-    yaw: f32,
-    pitch: f32,
-    time: f32,
-    bob: f32,
-    /// 0 = body hangs high, 1 = body in the water.
-    lowered: f32,
-    target: f32,
-    heat: f32,
-    dread: f32,
-    pain: f32,
-    started: bool,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Title,
+    Playing,
+    Paused,
 }
 
-impl Sim {
-    fn new() -> Self {
-        Self { pos: Vec3::new(0.0, 1.6, 4.6), yaw: 0.0, pitch: -0.05, time: 0.0, bob: 0.0, lowered: 0.0, target: 0.0, heat: 0.0, dread: 0.15, pain: 0.0, started: false }
-    }
-    fn near_cauldron(&self) -> bool {
-        Vec3::new(self.pos.x - CAULDRON.x, 0.0, self.pos.z - CAULDRON.z).length() < CAULDRON_R + 1.5
-    }
-    fn step(&mut self, dt: f32, mv: (f32, f32), look: (f32, f32), interact: bool) {
-        self.time += dt;
-        self.yaw -= look.0;
-        self.pitch = (self.pitch - look.1).clamp(-1.3, 1.3);
-        let fwd = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
-        let right = Vec3::new(fwd.z * -1.0, 0.0, fwd.x);
-        let wish = fwd * mv.1 + right * mv.0;
-        let speed = 2.1;
-        let mut p = self.pos + wish * speed * dt;
-        p.x = p.x.clamp(-ROOM + 0.5, ROOM - 0.5);
-        p.z = p.z.clamp(-ROOM + 0.5, ROOM - 0.5);
-        let d = Vec3::new(p.x - CAULDRON.x, 0.0, p.z - CAULDRON.z);
-        if d.length() < CAULDRON_R + 0.35 {
-            let n = d.normalize_or_zero();
-            p.x = CAULDRON.x + n.x * (CAULDRON_R + 0.35);
-            p.z = CAULDRON.z + n.z * (CAULDRON_R + 0.35);
-        }
-        if wish.length() > 0.05 {
-            self.bob += dt * 7.5;
-        }
-        self.pos = Vec3::new(p.x, 1.62 + (self.bob).sin() * 0.025 * wish.length().min(1.0), p.z);
-        if interact && self.near_cauldron() {
-            self.target = 1.0 - self.target;
-            self.started = true;
-        }
-        let k = (self.target - self.lowered).signum() * 0.18 * dt;
-        self.lowered = (self.lowered + k).clamp(0.0, 1.0);
-        let dist = Vec3::new(self.pos.x - CAULDRON.x, 0.0, self.pos.z - CAULDRON.z).length();
-        let near = (1.0 - ((dist - CAULDRON_R) / 5.0)).clamp(0.0, 1.0);
-        self.heat = near * 0.8 + self.lowered * 0.2;
-        self.dread = 0.15 + 0.35 * near + 0.5 * self.lowered;
-        self.pain = (self.pain - dt * 1.5).max(0.0);
-        if self.lowered > 0.55 && self.lowered < 1.0 && (self.time * 1.7).fract() < dt * 1.7 {
-            self.pain = 0.9;
-        }
-    }
-    fn view(&self) -> Mat4 {
-        let roll = (self.time * 0.31).sin() * 0.012 * (0.5 + self.dread);
-        let rot = Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch) * Quat::from_rotation_z(roll);
-        Mat4::from_rotation_translation(rot, self.pos).inverse()
-    }
-    fn fov(&self) -> f32 {
-        (66.0 + (self.time * 0.9).sin() * 1.2 + self.dread * 4.0).to_radians()
-    }
-}
-
-struct Locs {
-    model: Option<glow::UniformLocation>,
-    color: Option<glow::UniformLocation>,
-    emissive: Option<glow::UniformLocation>,
-    surface: Option<glow::UniformLocation>,
-}
-
-struct Gfx {
-    prog: glow::Program,
-    l: Locs,
-    cube: GpuMesh,
-    sphere: GpuMesh,
-    cyl: GpuMesh,
-}
-
-impl Gfx {
-    fn new(gl: &glow::Context) -> Result<Self> {
-        let prog = link_program(gl, MESH_VERT, MESH_FRAG)?;
-        let u = |n: &str| unsafe { gl.get_uniform_location(prog, n) };
-        let l = Locs { model: u("uModel"), color: u("uColor"), emissive: u("uEmissive"), surface: u("uSurface") };
-        Ok(Self {
-            prog,
-            l,
-            cube: GpuMesh::upload(gl, &primitives::cube())?,
-            sphere: GpuMesh::upload(gl, &primitives::uv_sphere(9, 6))?,
-            cyl: GpuMesh::upload(gl, &primitives::cylinder(14))?,
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Shape {
-    Cube,
-    Sphere,
-    Cyl,
-}
-
-struct Draw<'a> {
-    gl: &'a glow::Context,
-    g: &'a Gfx,
-}
-
-impl Draw<'_> {
-    fn put(&self, s: Shape, pos: Vec3, size: Vec3, rot: Quat, color: [f32; 3], a: f32, emissive: f32, surface: f32) {
-        let m = Mat4::from_scale_rotation_translation(size, rot, pos);
-        let l = &self.g.l;
-        unsafe {
-            self.gl.uniform_matrix_4_f32_slice(l.model.as_ref(), false, &m.to_cols_array());
-            self.gl.uniform_4_f32(l.color.as_ref(), color[0], color[1], color[2], a);
-            self.gl.uniform_1_f32(l.emissive.as_ref(), emissive);
-            self.gl.uniform_1_f32(l.surface.as_ref(), surface);
-        }
-        let mesh = match s {
-            Shape::Cube => &self.g.cube,
-            Shape::Sphere => &self.g.sphere,
-            Shape::Cyl => &self.g.cyl,
-        };
-        mesh.draw(self.gl);
-    }
-    fn cube(&self, pos: Vec3, size: Vec3, color: [f32; 3], emissive: f32, surface: f32) {
-        self.put(Shape::Cube, pos, size, Quat::IDENTITY, color, 1.0, emissive, surface);
-    }
-}
-
-const TILE: [f32; 3] = [0.62, 0.62, 0.6];
-const IRON: [f32; 3] = [0.2, 0.2, 0.21];
-const FLESH: [f32; 3] = [0.72, 0.62, 0.58];
-
-fn lights(s: &Sim) -> Vec<(Vec3, f32, [f32; 3])> {
-    let t = s.time;
-    let flick = 0.8 + 0.2 * (t * 13.0).sin() * (t * 7.3).cos() + 0.1 * (t * 31.0).sin();
-    let bulb = if (t * 0.4).fract() > 0.93 { 0.15 } else { 1.0 };
-    vec![
-        (Vec3::new(0.0, 0.5, -1.0), 10.0, [2.0 * flick, 0.8 * flick, 0.5 * flick]),
-        (Vec3::new(0.0 + (t * 0.8).sin() * 0.4, 3.4, 0.5), 11.0, [1.1 * bulb, 1.1 * bulb, 1.05 * bulb]),
-        (Vec3::new(-5.4, 2.6, -2.0), 7.5, [1.2, 0.05, 0.75]),
-        (Vec3::new(5.4, 2.3, 2.5), 7.0, [0.05, 0.9, 1.0]),
-        (Vec3::new(0.0, 2.6, -5.6), 4.5, [0.1, 1.0, 0.2]),
-    ]
-}
-
-fn draw_scene(d: &Draw, s: &Sim) {
-    let t = s.time;
-    let r = ROOM;
-    // Room shell.
-    d.cube(Vec3::new(0.0, -0.25, 0.0), Vec3::new(r * 2.0 + 2.0, 0.5, r * 2.0 + 2.0), TILE, 0.0, 1.0);
-    d.cube(Vec3::new(0.0, 4.25, 0.0), Vec3::new(r * 2.0 + 2.0, 0.5, r * 2.0 + 2.0), [0.42, 0.42, 0.4], 0.0, 1.0);
-    for (p, sz) in [
-        (Vec3::new(0.0, 2.0, -r - 0.5), Vec3::new(r * 2.0 + 2.0, 4.0, 1.0)),
-        (Vec3::new(0.0, 2.0, r + 0.5), Vec3::new(r * 2.0 + 2.0, 4.0, 1.0)),
-        (Vec3::new(-r - 0.5, 2.0, 0.0), Vec3::new(1.0, 4.0, r * 2.0)),
-        (Vec3::new(r + 0.5, 2.0, 0.0), Vec3::new(1.0, 4.0, r * 2.0)),
-    ] {
-        d.cube(p, sz, TILE, 0.0, 1.0);
-    }
-    // Floor drain, with a dark glint.
-    d.put(Shape::Cyl, Vec3::new(2.4, 0.01, 1.6), Vec3::new(0.7, 0.02, 0.7), Quat::IDENTITY, [0.05, 0.05, 0.05], 1.0, 0.0, 3.0);
-
-    // The cauldron: iron body, rim, red liquid, fire logs underneath.
-    d.put(Shape::Cyl, CAULDRON + Vec3::new(0.0, 0.7, 0.0), Vec3::new(CAULDRON_R * 2.0, 1.4, CAULDRON_R * 2.0), Quat::IDENTITY, IRON, 1.0, 0.0, 3.0);
-    d.put(Shape::Cyl, CAULDRON + Vec3::new(0.0, 1.38, 0.0), Vec3::new(CAULDRON_R * 2.1, 0.12, CAULDRON_R * 2.1), Quat::IDENTITY, [0.3, 0.3, 0.3], 1.0, 0.0, 3.0);
-    let swell = 1.0 + 0.01 * (t * 3.0).sin();
-    d.put(Shape::Cyl, CAULDRON + Vec3::new(0.0, 1.31, 0.0), Vec3::new(CAULDRON_R * 1.8 * swell, 0.05, CAULDRON_R * 1.8 * swell), Quat::IDENTITY, [0.85, 0.05, 0.07], 1.0, 0.7 + 0.2 * (t * 5.0).sin(), 0.0);
-    for i in 0..5 {
-        let a = i as f32 * 1.26;
-        d.put(Shape::Cyl, CAULDRON + Vec3::new(a.cos() * 0.5, 0.12, a.sin() * 0.5), Vec3::new(0.18, 1.2, 0.18), Quat::from_rotation_z(1.5707) * Quat::from_rotation_y(a), [1.0, 0.35, 0.1], 1.0, 0.9, 0.0);
-    }
-    // Bubbles.
-    for i in 0..9 {
-        let ph = i as f32 * 1.7;
-        let life = ((t * 0.5 + ph).fract()).max(0.0);
-        let a = ph * 2.4;
-        let rad = 0.2 + (i % 4) as f32 * 0.32;
-        let sz = 0.1 + 0.16 * (life * 3.14).sin();
-        d.put(Shape::Sphere, CAULDRON + Vec3::new(a.cos() * rad, 1.34 + sz * 0.3, a.sin() * rad), Vec3::splat(sz), Quat::IDENTITY, [0.9, 0.12, 0.14], 1.0, 0.5, 0.0);
-    }
-
-    // Winch beam, chain and the hanging body.
-    d.cube(Vec3::new(0.0, 3.8, -1.0), Vec3::new(0.35, 0.3, 7.5), IRON, 0.0, 3.0);
-    let y = 3.4 - s.lowered * 2.15;
-    d.cube(Vec3::new(0.0, (3.8 + y + 0.55) * 0.5, -1.0), Vec3::new(0.07, 3.8 - y - 0.55, 0.07), [0.25, 0.25, 0.26], 0.0, 3.0);
-    let sw = (t * 0.9).sin() * 0.06 * (1.0 - s.lowered);
-    let struggle = if s.lowered > 0.5 { (t * 18.0).sin() * 0.25 * (1.0 - (s.lowered - 0.5) * 1.6).max(0.0) } else { 0.0 };
-    let b = Vec3::new(sw, y, -1.0);
-    d.put(Shape::Cube, b + Vec3::new(0.0, -0.45, 0.0), Vec3::new(0.46, 0.7, 0.24), Quat::from_rotation_z(sw), FLESH, 1.0, 0.0, 2.0);
-    d.put(Shape::Sphere, b + Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.26, 0.3, 0.27), Quat::from_rotation_z(sw * 1.5), [0.8, 0.7, 0.66], 1.0, 0.0, 2.0);
-    for sx in [-1.0f32, 1.0] {
-        d.put(Shape::Cube, b + Vec3::new(sx * 0.34, -0.3, 0.0), Vec3::new(0.12, 0.7, 0.12), Quat::from_rotation_z(sx * (0.15 + struggle)), FLESH, 1.0, 0.0, 2.0);
-        d.put(Shape::Cube, b + Vec3::new(sx * 0.13, -1.1, 0.0), Vec3::new(0.15, 0.9, 0.15), Quat::from_rotation_z(-sx * struggle * 0.5), [0.7, 0.58, 0.55], 1.0, 0.0, 2.0);
-    }
-    // Steam: translucent blobs drifting up.
-    for i in 0..10 {
-        let ph = i as f32 * 0.37;
-        let life = (t * 0.22 + ph).fract();
-        let a = ph * 9.0;
-        d.put(Shape::Sphere, CAULDRON + Vec3::new(a.cos() * 0.8 * life + (t + ph).sin() * 0.2, 1.5 + life * 2.2, a.sin() * 0.8 * life), Vec3::splat(0.5 + life * 1.1), Quat::IDENTITY, [0.7, 0.7, 0.7], 0.12 * (1.0 - life), 0.1, 0.0);
-    }
-
-    // Meat hooks along the back wall, shelves of jars, a slab.
-    for i in 0..7 {
-        let x = -4.8 + i as f32 * 1.6;
-        d.cube(Vec3::new(x, 3.0, -r + 0.2), Vec3::new(0.05, 1.2, 0.05), IRON, 0.0, 3.0);
-        d.cube(Vec3::new(x, 2.35, -r + 0.28), Vec3::new(0.05, 0.05, 0.25), IRON, 0.0, 3.0);
-        if i % 3 == 1 {
-            d.put(Shape::Sphere, Vec3::new(x, 1.9, -r + 0.3), Vec3::new(0.3, 0.6, 0.25), Quat::IDENTITY, [0.7, 0.18, 0.2], 1.0, 0.0, 2.0);
-        }
-    }
-    d.cube(Vec3::new(-4.6, 0.45, 2.8), Vec3::new(1.2, 0.9, 2.6), [0.55, 0.55, 0.55], 0.0, 3.0);
-    d.cube(Vec3::new(-4.6, 0.95, 2.8), Vec3::new(1.3, 0.1, 2.7), [0.75, 0.75, 0.75], 0.0, 3.0);
-    for i in 0..6 {
-        let z = 0.5 + i as f32 * 0.7;
-        d.cube(Vec3::new(r - 0.35, 1.2 + (i % 2) as f32 * 0.9, z - 3.0), Vec3::new(0.5, 0.05, 0.6), IRON, 0.0, 3.0);
-        d.put(Shape::Cyl, Vec3::new(r - 0.35, 1.45 + (i % 2) as f32 * 0.9, z - 3.0), Vec3::new(0.3, 0.4, 0.3), Quat::IDENTITY, [0.8, 0.7, 0.6], 0.9, 0.2, 0.0);
-    }
-
-    // Neon: magenta strip, cyan tube, green exit slab.
-    let pulse = 0.85 + 0.15 * (t * 40.0).sin() * (if (t * 0.7).fract() > 0.9 { 1.0 } else { 0.2 });
-    d.cube(Vec3::new(-r + 0.05, 2.6, -2.0), Vec3::new(0.06, 0.12, 3.0), [1.0, 0.05, 0.7], 2.0 * pulse, 0.0);
-    d.cube(Vec3::new(-r + 0.05, 2.9, -2.0), Vec3::new(0.06, 0.5, 0.12), [1.0, 0.05, 0.7], 2.0 * pulse, 0.0);
-    d.cube(Vec3::new(r - 0.05, 2.3, 2.5), Vec3::new(0.06, 0.12, 2.4), [0.0, 0.9, 1.0], 2.0, 0.0);
-    d.cube(Vec3::new(0.0, 2.6, -r + 0.05), Vec3::new(1.0, 0.35, 0.05), [0.1, 1.0, 0.25], 2.0, 0.0);
-}
-
-struct Scald {
-    sim: Sim,
-    gfx: Option<Gfx>,
+pub struct Scald {
+    pub sim: Sim,
+    pub screen: Screen,
+    gfx: Option<scene::Gfx>,
     renderer: Option<Renderer>,
     egui: Option<EguiState>,
+    audio: audio::Audio,
+    save: save::Save,
+    cursor: usize,
+    screen_t: f32,
     shots: Option<Shots>,
     fixed_dt: Option<f32>,
+    quit: bool,
+}
+
+struct Shot {
+    name: &'static str,
+    settle: u32,
+    setup: fn(&mut Scald),
 }
 
 struct Shots {
     dir: std::path::PathBuf,
+    list: Vec<Shot>,
     idx: usize,
     frame: u32,
 }
 
-/// (name, x, z, yaw, pitch, lowered, settle frames)
-const SHOTS: [(&str, f32, f32, f32, f32, f32, u32); 5] = [
-    ("01_entry", 0.0, 4.8, 0.0, -0.05, 0.0, 40),
-    ("02_cauldron", 0.0, 2.0, 0.0, -0.3, 0.0, 40),
-    ("03_neon", 3.5, 3.0, 1.2, 0.0, 0.0, 40),
-    ("04_lowering", 0.0, 2.2, 0.0, 0.1, 0.7, 40),
-    ("05_hooks", -3.0, -1.0, 0.0 - 0.9, 0.05, 0.0, 40),
-];
+fn begin(a: &mut Scald, night: usize) {
+    a.sim.cook_enabled = false;
+    a.sim.start_night(night);
+    a.sim.phase = if night == 4 { Phase::Chained(0) } else { Phase::Play };
+    a.screen = Screen::Playing;
+}
+
+fn shot_list() -> Vec<Shot> {
+    vec![
+        Shot { name: "01_title", settle: 30, setup: |a| a.screen = Screen::Title },
+        Shot { name: "02_card", settle: 40, setup: |a| {
+            a.sim.start_night(0);
+            a.screen = Screen::Playing;
+        } },
+        Shot { name: "03_kitchen", settle: 30, setup: |a| {
+            begin(a, 0);
+            a.sim.pos = sim::START;
+        } },
+        Shot { name: "04_harrow", settle: 30, setup: |a| {
+            begin(a, 1);
+            a.sim.pos = dust_engine::glam::Vec2::new(0.5, 3.5);
+            a.sim.yaw = 0.0;
+            a.sim.cook.pos = dust_engine::glam::Vec2::new(-1.2, 0.8);
+            a.sim.cook.yaw = 3.14;
+            a.sim.skin = 0.3;
+        } },
+        Shot { name: "05_boil", settle: 30, setup: |a| {
+            begin(a, 2);
+            a.sim.pos = dust_engine::glam::Vec2::new(0.0, 2.6);
+            a.sim.pitch = 0.18;
+            a.sim.victim = Victim::Lowering;
+            a.sim.lowered = 0.8;
+        } },
+        Shot { name: "06_hands_peel", settle: 30, setup: |a| {
+            begin(a, 3);
+            a.sim.skin = 0.85;
+            a.sim.pos = dust_engine::glam::Vec2::new(3.0, 3.0);
+            a.sim.pitch = -0.5;
+            a.sim.yaw = 0.3;
+        } },
+        Shot { name: "07_boiler_hall", settle: 20, setup: |a| {
+            begin(a, 1);
+            a.sim.time = 1.0;
+            a.sim.pos = dust_engine::glam::Vec2::new(7.5, 0.0);
+            a.sim.yaw = -1.57;
+            a.sim.skin = 0.5;
+        } },
+        Shot { name: "08_cold_room", settle: 20, setup: |a| {
+            begin(a, 0);
+            a.sim.pos = dust_engine::glam::Vec2::new(-8.0, 0.0);
+            a.sim.yaw = 1.57;
+        } },
+        Shot { name: "09_note", settle: 20, setup: |a| {
+            begin(a, 0);
+            a.sim.phase = Phase::Reading(4);
+        } },
+        Shot { name: "10_chained", settle: 40, setup: |a| {
+            begin(a, 4);
+            a.sim.self_lower = 0.55;
+            a.sim.skin = 0.6;
+            a.sim.pitch = -0.9;
+        } },
+        Shot { name: "11_caught", settle: 30, setup: |a| {
+            begin(a, 1);
+            a.sim.die();
+        } },
+        Shot { name: "12_ending_apron", settle: 20, setup: |a| {
+            begin(a, 4);
+            a.sim.finish(0);
+        } },
+        Shot { name: "13_locker", settle: 20, setup: |a| {
+            begin(a, 0);
+            a.sim.hidden = Some(0);
+            a.sim.pos = sim::lockers()[0];
+            a.sim.cook_enabled = false;
+            a.sim.cook.pos = dust_engine::glam::Vec2::new(-5.0, 1.0);
+        } },
+        Shot { name: "14_pause", settle: 20, setup: |a| {
+            begin(a, 0);
+            a.screen = Screen::Paused;
+        } },
+    ]
+}
 
 impl Scald {
     fn new() -> Self {
         let shots = std::env::var_os("SCALD_SHOTS").map(|d| {
             let dir = std::path::PathBuf::from(d);
             let _ = std::fs::create_dir_all(&dir);
-            Shots { dir, idx: 0, frame: 0 }
+            let mut list = shot_list();
+            if let Ok(only) = std::env::var("SCALD_ONLY") {
+                let want: Vec<&str> = only.split(',').collect();
+                list.retain(|s| want.iter().any(|w| s.name.starts_with(w)));
+            }
+            Shots { dir, list, idx: 0, frame: 0 }
         });
-        Self { sim: Sim::new(), gfx: None, renderer: None, egui: None, shots, fixed_dt: None }
+        Self { sim: Sim::new(), screen: Screen::Title, gfx: None, renderer: None, egui: None, audio: audio::Audio::new(), save: save::Save::load(), cursor: 0, screen_t: 0.0, shots, fixed_dt: None, quit: false }
     }
+
+    fn new_game(&mut self) {
+        self.sim.cook_enabled = true;
+        self.sim.new_game();
+        self.save = save::Save { endings: self.save.endings, ..Default::default() };
+        self.screen = Screen::Playing;
+    }
+
+    fn continue_game(&mut self) {
+        self.sim = Sim::new();
+        self.save.apply(&mut self.sim);
+        self.screen = Screen::Playing;
+    }
+
+    fn title_items(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.save.has_run {
+            v.push("CONTINUE");
+        }
+        v.push("NEW GAME");
+        v.push("QUIT");
+        v
+    }
+
+    fn autosave(&mut self) {
+        self.save.capture(&self.sim);
+        self.save.store();
+    }
+
+    fn handle_events(&mut self) {
+        let evs = self.sim.events.clone();
+        for e in evs {
+            self.audio.on_event(e);
+            if e == sim::Event::NightStart && self.sim.night > 0 && self.screen == Screen::Playing && self.shots.is_none() {
+                self.autosave();
+            }
+            if e == sim::Event::Ending {
+                if let Phase::Ending(i) = self.sim.phase {
+                    self.save.endings[i] = true;
+                    self.save.has_run = false;
+                    self.save.store();
+                }
+            }
+        }
+    }
+}
+
+fn nav(inp: &dust_engine::input::Input) -> (i32, bool, bool) {
+    let up = inp.just_pressed(Keycode::Up) || inp.just_pressed(Keycode::W) || inp.controller_just_pressed(Pad::DPadUp);
+    let down = inp.just_pressed(Keycode::Down) || inp.just_pressed(Keycode::S) || inp.controller_just_pressed(Pad::DPadDown);
+    let ok = inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::E) || inp.just_pressed(Keycode::Space) || inp.controller_just_pressed(Pad::A);
+    let back = inp.just_pressed(Keycode::Escape) || inp.controller_just_pressed(Pad::B);
+    ((down as i32) - (up as i32), ok, back)
 }
 
 impl Game for Scald {
     fn init(&mut self, ctx: &mut Context) -> Result<()> {
         let gl = ctx.gl();
-        self.gfx = Some(Gfx::new(gl)?);
+        self.gfx = Some(scene::Gfx::new(gl)?);
         let mut r = Renderer::new(gl, ctx.drawable_size(), INTERNAL_H / ctx.drawable_size().1.max(1) as f32, POST_FRAG)?;
         r.set_bloom(gl, Some(BLOOM));
         self.renderer = Some(r);
@@ -308,38 +234,91 @@ impl Game for Scald {
 
     fn update(&mut self, ctx: &mut Context, real_dt: f32) -> Result<()> {
         let dt = self.fixed_dt.unwrap_or(real_dt).min(0.1);
+        self.screen_t += dt;
         let shots_on = self.shots.is_some();
-        ctx.platform.sdl.mouse().set_relative_mouse_mode(!shots_on);
-        ctx.platform.sdl.mouse().show_cursor(shots_on);
-        if let Some(sh) = self.shots.as_mut() {
-            if let Some(&(_, x, z, yaw, pitch, low, _)) = SHOTS.get(sh.idx) {
-                if sh.frame == 0 {
-                    self.sim.pos = Vec3::new(x, 1.62, z);
-                    self.sim.yaw = yaw;
-                    self.sim.pitch = pitch;
-                    self.sim.lowered = low;
-                    self.sim.target = low;
-                }
-                sh.frame += 1;
-            } else {
+        let want_mouse = self.screen == Screen::Playing && matches!(self.sim.phase, Phase::Play | Phase::Chained(_)) && !shots_on;
+        ctx.platform.sdl.mouse().set_relative_mouse_mode(want_mouse);
+        ctx.platform.sdl.mouse().show_cursor(!want_mouse);
+        if let Some(sh) = self.shots.take() {
+            let mut sh = sh;
+            if sh.idx >= sh.list.len() {
                 ctx.should_quit = true;
+            } else if sh.frame == 0 {
+                (sh.list[sh.idx].setup)(self);
+                self.screen_t = 0.0;
             }
+            sh.frame += 1;
+            self.shots = Some(sh);
         }
         let inp = &ctx.input;
-        if inp.just_pressed(Keycode::Escape) || inp.controller_just_pressed(Pad::Start) {
-            ctx.should_quit = true;
+        let (dy, ok, back) = nav(inp);
+        match self.screen {
+            Screen::Title => {
+                self.sim.time += dt;
+                let items = self.title_items();
+                if !shots_on {
+                    let n = items.len() as i32;
+                    self.cursor = ((self.cursor as i32 + dy).rem_euclid(n)) as usize;
+                    if ok {
+                        match items[self.cursor] {
+                            "CONTINUE" => self.continue_game(),
+                            "NEW GAME" => self.new_game(),
+                            _ => self.quit = true,
+                        }
+                        self.cursor = 0;
+                    }
+                }
+            }
+            Screen::Paused => {
+                self.cursor = ((self.cursor as i32 + dy).rem_euclid(3)) as usize;
+                if back {
+                    self.screen = Screen::Playing;
+                } else if ok {
+                    match self.cursor {
+                        0 => self.screen = Screen::Playing,
+                        1 => {
+                            self.autosave();
+                            self.screen = Screen::Title;
+                        }
+                        _ => self.quit = true,
+                    }
+                    self.cursor = 0;
+                }
+            }
+            Screen::Playing => {
+                let phase = self.sim.phase;
+                if matches!(phase, Phase::Play | Phase::Chained(_)) && (inp.just_pressed(Keycode::Escape) || inp.controller_just_pressed(Pad::Start)) && !shots_on {
+                    self.screen = Screen::Paused;
+                    self.cursor = 0;
+                } else {
+                    let k = |c: Keycode| if inp.is_key_down(c) { 1.0f32 } else { 0.0 };
+                    let (lx, ly) = inp.left_stick();
+                    let (mx, my) = inp.mouse_delta();
+                    let (rx, ry) = inp.right_stick();
+                    let mut si = SimInput {
+                        mv: ((k(Keycode::D) - k(Keycode::A) + lx).clamp(-1.0, 1.0), (k(Keycode::W) - k(Keycode::S) - ly).clamp(-1.0, 1.0)),
+                        look: (mx as f32 * 0.0025 + rx * 2.4 * dt, my as f32 * 0.0025 + ry * 1.7 * dt),
+                        run: inp.is_key_down(Keycode::LShift) || inp.controller_button_down(Pad::LeftShoulder),
+                        crouch: inp.is_key_down(Keycode::LCtrl) || inp.is_key_down(Keycode::C) || inp.controller_button_down(Pad::B),
+                        act: inp.just_pressed(Keycode::E) || inp.just_pressed(Keycode::Return) || inp.just_pressed(Keycode::Space) || inp.controller_just_pressed(Pad::A),
+                        free: inp.just_pressed(Keycode::F) || inp.controller_just_pressed(Pad::X),
+                    };
+                    if shots_on {
+                        si = SimInput::default();
+                    }
+                    self.sim.step(&si, dt);
+                    if matches!(self.sim.phase, Phase::Ending(_)) && ok && self.screen_t > 3.0 && !shots_on {
+                        self.screen = Screen::Title;
+                        self.cursor = 0;
+                    }
+                    self.handle_events();
+                }
+            }
         }
-        let k = |c: Keycode| if inp.is_key_down(c) { 1.0 } else { 0.0 };
-        let (lx, ly) = inp.left_stick();
-        let mv = ((k(Keycode::D) - k(Keycode::A) + lx).clamp(-1.0, 1.0), (k(Keycode::W) - k(Keycode::S) - ly).clamp(-1.0, 1.0));
-        let (mx, my) = inp.mouse_delta();
-        let (rx, ry) = inp.right_stick();
-        let look = (mx as f32 * 0.0025 + rx * 2.2 * dt, my as f32 * 0.0025 + ry * 1.6 * dt);
-        let act = inp.just_pressed(Keycode::E) || inp.controller_just_pressed(Pad::A);
-        if shots_on {
-            self.sim.step(dt, (0.0, 0.0), (0.0, 0.0), false);
-        } else {
-            self.sim.step(dt, mv, look, act);
+        let playing = self.screen == Screen::Playing;
+        self.audio.update(dt, &self.sim, playing);
+        if self.quit {
+            ctx.should_quit = true;
         }
         Ok(())
     }
@@ -350,11 +329,31 @@ impl Game for Scald {
         let gl = &*gl;
         let res = (INTERNAL_H / size.1.max(1) as f32).min(1.0);
         let internal = ((size.0 as f32 * res).round(), (size.1 as f32 * res).round());
+        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        // The title orbits the kitchen.
+        let mut view_sim;
+        let s: &Sim = if self.screen == Screen::Title {
+            view_sim = self.sim.clone();
+            view_sim.night = 1;
+            view_sim.phase = Phase::Play;
+            view_sim.victim = Victim::Hanging;
+            view_sim.hidden = None;
+            let t = view_sim.time * 0.12;
+            view_sim.pos = dust_engine::glam::Vec2::new(t.sin() * 4.2, -1.0 + t.cos() * 4.2);
+            view_sim.yaw = t;
+            view_sim.pitch = -0.12;
+            view_sim.dread = 0.5;
+            view_sim.heat = 0.5;
+            view_sim.skin = 0.0;
+            view_sim.cook.pos = dust_engine::glam::Vec2::new(-30.0, 0.0);
+            &view_sim
+        } else {
+            &self.sim
+        };
         let mut renderer = self.renderer.take().unwrap();
         renderer.set_resolution_scale(res);
         renderer.resize_if_needed(gl, size)?;
-        renderer.set_time(self.sim.time);
-        let s = &self.sim;
+        renderer.set_time(s.time);
         renderer.set_overlay(Some(ScreenOverlay {
             centre_px: [s.heat, s.dread],
             half_diag_px: 1.0,
@@ -366,67 +365,49 @@ impl Game for Scald {
             grain_strength: 0.0,
         }));
         renderer.begin_scene(gl);
-        let g = self.gfx.as_ref().unwrap();
-        let aspect = size.0 as f32 / size.1.max(1) as f32;
-        let proj = Mat4::perspective_rh_gl(s.fov(), aspect, 0.08, 60.0);
-        unsafe {
-            gl.clear_color(0.03, 0.0, 0.01, 1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-            gl.enable(glow::DEPTH_TEST);
-            gl.enable(glow::CULL_FACE);
-            gl.cull_face(glow::BACK);
-            gl.use_program(Some(g.prog));
-            let u = |n: &str| gl.get_uniform_location(g.prog, n);
-            gl.uniform_matrix_4_f32_slice(u("uView").as_ref(), false, &s.view().to_cols_array());
-            gl.uniform_matrix_4_f32_slice(u("uProj").as_ref(), false, &proj.to_cols_array());
-            gl.uniform_2_f32(u("uSnap").as_ref(), internal.0, internal.1);
-            gl.uniform_1_f32(u("uTime").as_ref(), s.time);
-            gl.uniform_1_f32(u("uBreath").as_ref(), 0.3 + s.dread);
-            gl.uniform_3_f32(u("uAmbient").as_ref(), 0.2, 0.17, 0.17);
-            gl.uniform_3_f32(u("uFogColor").as_ref(), 0.1, 0.01, 0.015);
-            gl.uniform_1_f32(u("uFogStart").as_ref(), 4.0);
-            gl.uniform_1_f32(u("uFogEnd").as_ref(), 30.0);
-            gl.uniform_1_f32(u("uGore").as_ref(), 0.25 + 0.6 * s.lowered);
-            let ls = lights(s);
-            let mut pos = [0.0f32; 48];
-            let mut col = [0.0f32; 36];
-            for (i, (p, r, c)) in ls.iter().enumerate().take(12) {
-                pos[i * 4..i * 4 + 4].copy_from_slice(&[p.x, p.y, p.z, *r]);
-                col[i * 3..i * 3 + 3].copy_from_slice(c);
-            }
-            gl.uniform_4_f32_slice(u("uLightPos[0]").as_ref(), &pos);
-            gl.uniform_3_f32_slice(u("uLightCol[0]").as_ref(), &col);
-            gl.uniform_1_i32(u("uLightCount").as_ref(), ls.len() as i32);
-        }
-        let d = Draw { gl, g };
-        // Opaque first, then the translucent steam (last in draw_scene) without depth writes.
-        unsafe {
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-        }
-        draw_scene(&d, s);
-        unsafe { gl.disable(glow::BLEND) };
-        let post = PostParams { color_levels: 256.0, dither_strength: 0.0, tint_color: [0.0, 0.0, 0.0], tint_strength: (1.0 - s.time / 1.5).clamp(0.0, 1.0) };
+        scene::render(gl, self.gfx.as_ref().unwrap(), s, internal, aspect, self.screen != Screen::Title);
+        let fade = match s.phase {
+            Phase::Card(t) => (1.0 - (t - 0.2) / 1.2).clamp(0.0, 1.0).max(if t < 0.2 { 1.0 } else { 0.0 }),
+            Phase::Dead(t) => (t / 3.5).clamp(0.0, 1.0),
+            Phase::Ending(_) => 0.9,
+            _ => 0.0,
+        };
+        let fade = if self.screen == Screen::Title { 0.0 } else { fade.max((1.0 - s.time / 1.0).clamp(0.0, 1.0)) };
+        let tint = if matches!(s.phase, Phase::Dead(_)) { [0.35, 0.0, 0.02] } else { [0.0, 0.0, 0.0] };
+        let post = PostParams { color_levels: 256.0, dither_strength: 0.0, tint_color: tint, tint_strength: fade };
         renderer.present(gl, size, &post);
         self.renderer = Some(renderer);
 
-        let near = s.near_cauldron();
-        let lowered = s.target > 0.5;
+        // Interface.
+        let screen = self.screen;
+        let cursor = self.cursor;
+        let items = self.title_items();
+        let screen_t = self.screen_t;
+        let endings = self.save.endings;
+        let prompt = if screen == Screen::Playing { s.prompt() } else { None };
+        let notes_n = s.notes_found();
+        let sim = s;
         let es = self.egui.as_mut().unwrap();
         let out = es.run(size, |c| {
             let p = c.layer_painter(LayerId::new(Order::Foreground, dust_engine::ui::egui::Id::new("scald")));
             let r = c.screen_rect();
-            if near {
-                let msg = if lowered { "[E] haul it back up" } else { "[E] lower the winch" };
-                p.text(Pos2::new(r.center().x, r.max.y - 60.0), Align2::CENTER_CENTER, msg, FontId::monospace(18.0), Color32::from_rgb(210, 210, 205));
+            match screen {
+                Screen::Title => draw_title(&p, r, &items, cursor, screen_t, endings),
+                Screen::Paused => {
+                    draw_hud(&p, r, sim, None, notes_n);
+                    draw_menu(&p, r, "PAUSED", &["RESUME", "SAVE AND QUIT TO TITLE", "QUIT"], cursor);
+                }
+                Screen::Playing => {
+                    draw_hud(&p, r, sim, prompt.as_deref(), notes_n);
+                    draw_phase(&p, r, sim, screen_t);
+                }
             }
-            p.text(Pos2::new(r.min.x + 14.0, r.min.y + 12.0), Align2::LEFT_TOP, "SCALD  render test", FontId::monospace(13.0), Color32::from_rgb(170, 30, 40));
         });
         es.paint(size, out);
 
         if let Some(sh) = self.shots.as_mut() {
-            if let Some(&(name, .., settle)) = SHOTS.get(sh.idx) {
-                if sh.frame >= settle {
+            if let Some(shot) = sh.list.get(sh.idx) {
+                if sh.frame >= shot.settle {
                     let (w, h) = (size.0 as usize, size.1 as usize);
                     let mut buf = vec![0u8; w * h * 4];
                     unsafe {
@@ -439,7 +420,7 @@ impl Game for Scald {
                     for row in 0..h {
                         flipped[(h - 1 - row) * w * 4..(h - row) * w * 4].copy_from_slice(&buf[row * w * 4..(row + 1) * w * 4]);
                     }
-                    let path = sh.dir.join(format!("{name}.png"));
+                    let path = sh.dir.join(format!("{}.png", shot.name));
                     let _ = image::save_buffer(&path, &flipped, w as u32, h as u32, image::ColorType::Rgba8);
                     log::info!("wrote {}", path.display());
                     sh.idx += 1;
@@ -448,6 +429,143 @@ impl Game for Scald {
             }
         }
         Ok(())
+    }
+}
+
+const BONE: Color32 = Color32::from_rgb(214, 210, 200);
+const BLOOD: Color32 = Color32::from_rgb(190, 24, 36);
+const NEON: Color32 = Color32::from_rgb(40, 255, 110);
+const MAG: Color32 = Color32::from_rgb(255, 30, 190);
+
+fn text(p: &Painter, pos: Pos2, a: Align2, s: &str, size: f32, c: Color32) {
+    p.text(pos + EVec::new(1.5, 1.5), a, s, FontId::monospace(size), Color32::BLACK);
+    p.text(pos, a, s, FontId::monospace(size), c);
+}
+
+fn wrapped(p: &Painter, pos: Pos2, s: &str, size: f32, c: Color32, width: f32) -> f32 {
+    let g = p.layout(s.to_string(), FontId::monospace(size), c, width);
+    let h = g.size().y;
+    p.galley(pos, g, c);
+    h
+}
+
+fn veil(p: &Painter, r: Rect, a: u8) {
+    p.rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(a));
+}
+
+fn draw_title(p: &Painter, r: Rect, items: &[&str], cursor: usize, t: f32, endings: [bool; 4]) {
+    let a = (t / 1.5).clamp(0.0, 1.0);
+    let c = r.center();
+    text(p, Pos2::new(c.x, r.min.y + r.height() * 0.24), Align2::CENTER_CENTER, "SCALD", r.height() * 0.2, Color32::from_rgba_unmultiplied(190, 24, 36, (255.0 * a) as u8));
+    text(p, Pos2::new(c.x, r.min.y + r.height() * 0.38), Align2::CENTER_CENTER, "the water is always on", r.height() * 0.03, Color32::from_rgba_unmultiplied(214, 210, 200, (200.0 * a) as u8));
+    for (i, it) in items.iter().enumerate() {
+        let sel = i == cursor;
+        let y = r.min.y + r.height() * 0.58 + i as f32 * r.height() * 0.07;
+        text(p, Pos2::new(c.x, y), Align2::CENTER_CENTER, &format!("{}{}", if sel { "> " } else { "  " }, it), r.height() * 0.04, if sel { NEON } else { BONE });
+    }
+    let seen = endings.iter().filter(|e| **e).count();
+    text(p, Pos2::new(c.x, r.max.y - 34.0), Align2::CENTER_CENTER, &format!("endings seen {seen}/3    WASD move  E act  F unlock  SHIFT run  CTRL crouch  ESC pause"), 13.0, Color32::from_rgb(130, 126, 120));
+}
+
+fn draw_menu(p: &Painter, r: Rect, title: &str, items: &[&str], cursor: usize) {
+    veil(p, r, 160);
+    let c = r.center();
+    text(p, Pos2::new(c.x, c.y - 80.0), Align2::CENTER_CENTER, title, 36.0, BLOOD);
+    for (i, it) in items.iter().enumerate() {
+        let sel = i == cursor;
+        text(p, Pos2::new(c.x, c.y + i as f32 * 34.0), Align2::CENTER_CENTER, &format!("{}{}", if sel { "> " } else { "  " }, it), 22.0, if sel { NEON } else { BONE });
+    }
+}
+
+fn draw_hud(p: &Painter, r: Rect, s: &Sim, prompt: Option<&str>, notes_n: usize) {
+    if !matches!(s.phase, Phase::Play | Phase::Chained(_)) {
+        return;
+    }
+    let pad = 16.0;
+    text(p, Pos2::new(r.min.x + pad, r.min.y + pad), Align2::LEFT_TOP, sim::ROOM_NAMES[sim::room_at(s.pos)], 15.0, Color32::from_rgb(150, 146, 140));
+    text(p, Pos2::new(r.max.x - pad, r.min.y + pad), Align2::RIGHT_TOP, &format!("NIGHT {}   NOTES {}/6{}", s.night + 1, notes_n, if s.has_key { "   KEY" } else { "" }), 15.0, Color32::from_rgb(150, 146, 140));
+    // Skin meter.
+    let w = 180.0;
+    let y = r.max.y - pad - 12.0;
+    text(p, Pos2::new(r.min.x + pad, y - 18.0), Align2::LEFT_BOTTOM, "SKIN", 13.0, BONE);
+    let bar = Rect::from_min_size(Pos2::new(r.min.x + pad, y - 12.0), EVec::new(w, 8.0));
+    p.rect_filled(bar, Rounding::ZERO, Color32::from_rgb(30, 10, 12));
+    p.rect_filled(Rect::from_min_size(bar.min, EVec::new(w * (1.0 - s.skin), 8.0)), Rounding::ZERO, if s.skin > 0.7 { BLOOD } else { BONE });
+    let sb = Rect::from_min_size(Pos2::new(r.min.x + pad, y), EVec::new(w, 3.0));
+    p.rect_filled(sb, Rounding::ZERO, Color32::from_rgb(20, 20, 20));
+    p.rect_filled(Rect::from_min_size(sb.min, EVec::new(w * s.stamina, 3.0)), Rounding::ZERO, Color32::from_rgb(120, 120, 116));
+    if s.victim == Victim::Hanging && s.night < 4 && s.pressure > 0.5 {
+        text(p, Pos2::new(r.center().x, r.min.y + pad + 40.0), Align2::CENTER_TOP, "the water is about to boil", 14.0, if (s.time * 3.0) as i32 % 2 == 0 { MAG } else { BONE });
+    }
+    if let Some(m) = prompt {
+        text(p, Pos2::new(r.center().x, r.max.y - 64.0), Align2::CENTER_CENTER, m, 18.0, BONE);
+    }
+    if let Some((line, t)) = &s.say {
+        let a = (t / 0.6).clamp(0.0, 1.0);
+        let w = (r.width() * 0.6).min(900.0);
+        let g = p.layout(line.clone(), FontId::monospace(17.0), Color32::from_rgba_unmultiplied(230, 224, 214, (255.0 * a) as u8), w);
+        let size = g.size();
+        let pos = Pos2::new(r.center().x - size.x / 2.0, r.max.y - 140.0 - size.y);
+        p.rect_filled(Rect::from_min_size(pos - EVec::new(10.0, 6.0), size + EVec::new(20.0, 12.0)), Rounding::ZERO, Color32::from_black_alpha((150.0 * a) as u8));
+        p.galley(pos, g, BONE);
+    }
+    if let Phase::Chained(n) = s.phase {
+        text(p, Pos2::new(r.center().x, r.max.y - 64.0), Align2::CENTER_CENTER, &format!("[E] STRUGGLE  {}/10", n), 22.0, MAG);
+    }
+}
+
+fn draw_phase(p: &Painter, r: Rect, s: &Sim, t: f32) {
+    let c = r.center();
+    match s.phase {
+        Phase::Card(ct) => {
+            veil(p, r, 200);
+            let n = &story::NIGHTS[s.night];
+            text(p, Pos2::new(c.x, r.min.y + r.height() * 0.2), Align2::CENTER_CENTER, n.title, 30.0, BLOOD);
+            let mut y = r.min.y + r.height() * 0.32;
+            for (i, l) in n.intro.iter().enumerate() {
+                let a = ((ct - i as f32 * 0.9) / 0.8).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    y += wrapped(p, Pos2::new(c.x - r.width().min(900.0) * 0.4, y), l, 19.0, Color32::from_rgba_unmultiplied(214, 210, 200, (255.0 * a) as u8), r.width().min(900.0) * 0.8) + 14.0;
+                }
+            }
+            if ct > 4.0 {
+                text(p, Pos2::new(c.x, r.max.y - 50.0), Align2::CENTER_CENTER, "[E] begin", 16.0, NEON);
+            }
+            if s.deaths > 0 {
+                text(p, Pos2::new(c.x, r.max.y - 90.0), Align2::CENTER_CENTER, &format!("scalded {} time(s)", s.deaths), 14.0, Color32::from_rgb(150, 40, 46));
+            }
+        }
+        Phase::Reading(i) => {
+            veil(p, r, 220);
+            let (title, body) = s.note(i);
+            let w = r.width().min(760.0);
+            text(p, Pos2::new(c.x, r.min.y + r.height() * 0.2), Align2::CENTER_CENTER, title, 24.0, NEON);
+            wrapped(p, Pos2::new(c.x - w / 2.0, r.min.y + r.height() * 0.3), body, 18.0, BONE, w);
+            text(p, Pos2::new(c.x, r.max.y - 50.0), Align2::CENTER_CENTER, "[E] close", 16.0, MAG);
+        }
+        Phase::Dead(dt) => {
+            let a = (dt / 1.5).clamp(0.0, 1.0);
+            text(p, Pos2::new(c.x, c.y), Align2::CENTER_CENTER, "SCALDED", 64.0, Color32::from_rgba_unmultiplied(220, 20, 30, (255.0 * a) as u8));
+            text(p, Pos2::new(c.x, c.y + 56.0), Align2::CENTER_CENTER, "the night begins again", 18.0, Color32::from_rgba_unmultiplied(214, 210, 200, (200.0 * a) as u8));
+        }
+        Phase::Ending(i) => {
+            veil(p, r, 120);
+            let e = &story::ENDINGS[i];
+            text(p, Pos2::new(c.x, r.min.y + r.height() * 0.2), Align2::CENTER_CENTER, e.title, 34.0, BLOOD);
+            let w = r.width().min(820.0);
+            let mut y = r.min.y + r.height() * 0.34;
+            for (k, l) in e.lines.iter().enumerate() {
+                let a = ((t - k as f32 * 1.2) / 1.0).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    y += wrapped(p, Pos2::new(c.x - w / 2.0, y), l, 19.0, Color32::from_rgba_unmultiplied(214, 210, 200, (255.0 * a) as u8), w) + 14.0;
+                }
+            }
+            if t > 4.0 {
+                text(p, Pos2::new(c.x, r.max.y - 50.0), Align2::CENTER_CENTER, "[E] return to title", 16.0, NEON);
+            }
+            let _ = Mat4::IDENTITY;
+        }
+        _ => {}
     }
 }
 

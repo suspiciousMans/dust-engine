@@ -13,12 +13,19 @@ uniform float uTime;
 uniform vec3 uAmbient;
 uniform vec4 uLightPos[12];
 uniform vec3 uLightCol[12];
+uniform float uLightRoom[12];
 uniform int uLightCount;
 uniform vec3 uFogColor;
 uniform float uFogStart;
 uniform float uFogEnd;
 uniform float uGore;         // 0..1 stain amount on tiles
 
+float roomId(vec3 p) {
+    if (p.z < -6.0 && abs(p.x) <= 6.0) return 3.0;
+    if (p.x < -6.0) return 1.0;
+    if (p.x > 6.0) return 2.0;
+    return 0.0;
+}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -52,7 +59,9 @@ void main() {
         base *= 0.6 + 0.5 * s;
     }
     vec3 lit = uAmbient;
+    float rid = roomId(vWorld);
     for (int i = 0; i < uLightCount; i++) {
+        if (uLightRoom[i] >= 0.0 && uLightRoom[i] != rid) continue;
         vec3 d = uLightPos[i].xyz - vWorld;
         float dist = length(d);
         float att = clamp(1.0 - dist / uLightPos[i].w, 0.0, 1.0);
