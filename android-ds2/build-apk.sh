@@ -36,6 +36,6 @@ cp -r "$SDL_JAVA" "$APP/java/org/libsdl/app"
 # everything Dreamscape 2 needs is compiled into the library: no asset pak
 
 # 5. the APK
-cd android
+cd android-ds2
 gradle --no-daemon -Pabi=$ABI assembleRelease
 echo "built: $PWD/app/build/outputs/apk/release/app-release.apk"

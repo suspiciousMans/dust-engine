@@ -304,8 +304,40 @@ impl CrtPass {
             gl.uniform_3_f32(u("uTint").as_ref(), p.tint[0], p.tint[1], p.tint[2]);
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            #[cfg(target_os = "android")]
+            self.probe(gl, win_w as i32, win_h as i32, (vx as i32, vy as i32, vw as i32, vh as i32));
             gl.viewport(0, 0, win_w as i32, win_h as i32);
         }
+    }
+
+    /// Android diagnostics, every ~5 s: how much of what was just drawn is
+    /// lit, read back from the persistence buffer and from the window itself.
+    /// Tells "drawn but not shown" apart from "never drawn".
+    #[cfg(target_os = "android")]
+    unsafe fn probe(&self, gl: &glow::Context, ww: i32, wh: i32, view: (i32, i32, i32, i32)) {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        if n % 300 != 5 {
+            return;
+        }
+        let lit = |buf: &[u8]| {
+            let lit = buf.chunks(4).filter(|p| p[0] | p[1] | p[2] != 0).count();
+            let max = buf.chunks(4).map(|p| p[0].max(p[1]).max(p[2])).max().unwrap_or(0);
+            (lit, max)
+        };
+        let mut win = vec![0u8; (ww * wh * 4) as usize];
+        gl.read_pixels(0, 0, ww, wh, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut win));
+        let mut canvas = vec![0u8; (self.w * self.h * 4) as usize];
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.targets[self.latest].fbo));
+        gl.read_pixels(0, 0, self.w, self.h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut canvas));
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        let (wl, wm) = lit(&win);
+        let (cl, cm) = lit(&canvas);
+        log::info!(
+            "CRT probe: window {ww}x{wh} view {view:?}: {wl} lit px (max {wm}); persistence buffer {}x{}: {cl} lit px (max {cm})",
+            self.w, self.h
+        );
     }
 
     /// Window-space position of a window pixel inside the canvas, accounting

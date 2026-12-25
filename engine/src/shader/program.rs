@@ -3,7 +3,12 @@ use glow::HasContext;
 /// WebGL2 and Android (OpenGL ES 3.0) only speak GLSL ES 3.00: swap the desktop `#version 330 core`
 /// header for the ES one plus default precisions, and drop `noperspective`
 /// (not in ES 3.00, so affine texture wobble falls back to perspective UVs).
-#[cfg(any(target_os = "emscripten", target_os = "android"))]
+/// Desktop debugging aid: ENGINE_FORCE_GLES=1 selects the GLES shader dialect
+/// (and, in `Platform::new`, a GLES context), as on Android and the web.
+pub fn force_gles() -> bool {
+    std::env::var_os("ENGINE_FORCE_GLES").is_some()
+}
+
 fn to_gles(src: &str) -> String {
     let body = src.replacen("#version 330 core", "", 1).replace("noperspective ", "");
     format!(
@@ -12,8 +17,13 @@ fn to_gles(src: &str) -> String {
 }
 
 pub fn compile_shader(gl: &glow::Context, kind: u32, src: &str) -> anyhow::Result<glow::Shader> {
-    #[cfg(any(target_os = "emscripten", target_os = "android"))]
-    let src = &to_gles(src);
+    let owned;
+    let src = if cfg!(any(target_os = "emscripten", target_os = "android")) || force_gles() {
+        owned = to_gles(src);
+        &owned
+    } else {
+        src
+    };
     unsafe {
         let shader = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
         gl.shader_source(shader, src);

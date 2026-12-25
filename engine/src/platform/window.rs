@@ -32,10 +32,17 @@ impl Platform {
             gl_attr.set_context_profile(GLProfile::GLES);
             gl_attr.set_context_version(3, 0);
         }
+        // ENGINE_FORCE_GLES=1 runs the Android/web code path on a desktop (EGL
+        // + Mesa), to debug GLES-only problems without a device.
         #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         {
-            gl_attr.set_context_profile(GLProfile::Core);
-            gl_attr.set_context_version(3, 3);
+            if crate::shader::force_gles() {
+                gl_attr.set_context_profile(GLProfile::GLES);
+                gl_attr.set_context_version(3, 0);
+            } else {
+                gl_attr.set_context_profile(GLProfile::Core);
+                gl_attr.set_context_version(3, 3);
+            }
         }
         gl_attr.set_double_buffer(true);
         gl_attr.set_depth_size(24);
