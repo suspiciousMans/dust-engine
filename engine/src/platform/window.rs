@@ -66,6 +66,19 @@ impl Platform {
             glow::Context::from_loader_function(|s| video.gl_get_proc_address(s) as *const _)
         });
 
+        #[cfg(target_os = "android")]
+        {
+            use glow::HasContext;
+            unsafe {
+                log::info!(
+                    "GL: {} | {} | {}",
+                    gl.get_parameter_string(glow::VERSION),
+                    gl.get_parameter_string(glow::RENDERER),
+                    gl.get_parameter_string(glow::SHADING_LANGUAGE_VERSION)
+                );
+            }
+        }
+
         // Profiling aid: ENGINE_NOVSYNC=1 swaps immediately, so frame time shows
         // the real work instead of the monitor's refresh.
         let interval = if std::env::var_os("ENGINE_NOVSYNC").is_some() {

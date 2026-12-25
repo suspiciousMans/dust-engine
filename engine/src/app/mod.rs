@@ -131,7 +131,9 @@ impl App {
             {
                 heartbeat += 1;
                 if heartbeat % 300 == 0 {
-                    log::info!("frame {heartbeat}");
+                    use glow::HasContext;
+                    let err = unsafe { ctx.platform.gl.get_error() };
+                    log::info!("frame {heartbeat}, GL error 0x{err:x}");
                 }
             }
             #[cfg(not(target_os = "android"))]

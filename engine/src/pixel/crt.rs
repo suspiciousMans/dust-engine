@@ -206,6 +206,10 @@ impl CrtPass {
                 gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
                 gl.clear_color(0.0, 0.0, 0.0, 1.0);
                 gl.clear(glow::COLOR_BUFFER_BIT);
+                let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+                if status != glow::FRAMEBUFFER_COMPLETE {
+                    log::warn!("CRT framebuffer incomplete: 0x{status:x}");
+                }
                 gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 targets.push(Target { fbo, tex });
             }
