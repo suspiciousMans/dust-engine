@@ -73,7 +73,7 @@ jobs:
           target: google_apis
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash -c 'adb install -r app-release.apk && adb logcat -c && adb shell am start -W -n com.dust.phosphor/com.dust.game.MainActivity && sleep 45; adb logcat -d > logcat.txt; adb exec-out screencap -p > screen.png; adb shell pidof com.dust.phosphor | tee pid.txt; test -s pid.txt'
+          script: bash android/ci-smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
