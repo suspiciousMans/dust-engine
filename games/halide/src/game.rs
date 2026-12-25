@@ -316,7 +316,7 @@ impl Game {
             let slot = nsel as u32 + 1;
             if new {
                 if !rows[nsel].empty && !armed {
-                    note = "This slot has a game. ENTER again to overwrite.".into();
+                    note = ui::pk("This slot has a game. ENTER again to overwrite.");
                     armed = true;
                 } else {
                     self.sfx.push(Sfx::Confirm);
