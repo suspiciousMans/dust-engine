@@ -176,6 +176,7 @@ impl App2 {
             c.erase |= pr(Button::X);
             c.pad = true;
         }
+        ui::set_pad(c.pad && i.last_device() == dust_engine::input::Device::Controller);
         // Screenshot scripting.
         if self.opts.shot.is_some() {
             p.raise |= self.opts.raise;

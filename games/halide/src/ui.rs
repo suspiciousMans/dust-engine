@@ -212,14 +212,14 @@ pub fn draw_hud(c: &mut PixelCanvas, sim: &Sim, hint_on: bool) {
             c.text(W - 5 - 36, 13, "FLASH", FLASH);
         }
         if let Some((_, text)) = &sim.prompt {
-            let line = format!("[E] {text}");
+            let line = pk(&format!("[E] {text}"));
             let w = PixelCanvas::text_width(&line) + 8;
             panel(c, (W - w) / 2, 128, w, 13);
             c.text_centered(W / 2, 131, &line, BONE);
         }
         if hint_on {
             if let Some(h) = sim.hint() {
-                let lines = wrap(&h, 48);
+                let lines = wrap(&pk(&h), 48);
                 let hh = lines.len() as i32 * 9 + 5;
                 let y = if sim.prompt.is_some() { 144 } else { 140 };
                 panel(c, 8, y, W - 16, hh);
@@ -232,7 +232,7 @@ pub fn draw_hud(c: &mut PixelCanvas, sim: &Sim, hint_on: bool) {
         draw_viewfinder(c, sim);
     }
     if let Some((t, left)) = &sim.toast {
-        let lines = wrap(t, 50);
+        let lines = wrap(&pk(t), 50);
         let hh = lines.len() as i32 * 9 + 4;
         let y = 20;
         if *left > 0.0 {
@@ -406,11 +406,52 @@ pub fn draw_title(c: &mut PixelCanvas, items: &[String], sel: usize, t: f32) {
         c.set(W / 2 + 70, 18, FLASH);
     }
     draw_menu(c, "", items, sel, 80);
-    c.text_centered(W / 2, H - 11, "ARROWS / STICK + ENTER / A", MOSS);
+    c.text_centered(W / 2, H - 11, &pk("ARROWS / STICK + ENTER / A"), MOSS);
+}
+
+thread_local! {
+    static PAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Called once a frame: whether prompts should name controller buttons.
+pub fn set_pad(on: bool) {
+    PAD.with(|p| p.set(on));
+}
+
+/// Keyboard hint text as the player should read it: swapped for the pad's buttons while a pad is in use.
+pub fn pk(s: &str) -> String {
+    if !PAD.with(|p| p.get()) {
+        return s.to_string();
+    }
+    let mut o = s.to_string();
+    for (k, v) in [
+        ("MOVE with WASD / left stick. LOOK with the mouse / right stick.", "MOVE with the left stick. LOOK with the right stick."),
+        ("HOLD right mouse / LT", "HOLD LT"),
+        ("ZOOM with the mouse wheel / LB RB. Crouch (C / B)", "ZOOM with LB RB. Crouch (B)"),
+        ("HOLD SHIFT / A to steady, then click / RT", "HOLD A to steady, then RT"),
+        ("Press E there", "Press A there"),
+        ("(E at the door)", "(A at the door)"),
+        ("Press Q (or D-pad left)", "Press D-pad left"),
+        ("ENTER again to overwrite", "A again to overwrite"),
+        ("Press X again", "Press X again"),
+        ("ARROWS / STICK + ENTER / A", "D-PAD / STICK + A"),
+        ("Q/E tab   ARROWS select   ESC close", "LB/RB tab   D-PAD select   B close"),
+        ("UP/DOWN pick   ENTER develop   TAB auto   ESC leave", "D-PAD pick   A develop   Y auto   B leave"),
+        ("ENTER choose   ESC back   X erase", "A choose   B back   X erase"),
+        ("LEFT/RIGHT change   ESC back", "D-PAD change   B back"),
+        ("ENTER pull at the green", "A pull at the green"),
+        ("TAB leave it to the bath", "Y leave it to the bath"),
+        ("[ENTER]", "[A]"),
+        ("[E] ", "[A] "),
+        ("ESC leave", "B leave"),
+    ] {
+        o = o.replace(k, v);
+    }
+    o
 }
 
 pub fn draw_hint_bar(c: &mut PixelCanvas, text: &str) {
-    c.text_centered(W / 2, H - 10, text, MOSS);
+    c.text_centered(W / 2, H - 10, &pk(text), MOSS);
 }
 
 pub struct SlotRow {
@@ -453,10 +494,10 @@ pub fn draw_ending(c: &mut PixelCanvas, title: &str, lines: &[String], page: usi
     }
     if page + 1 >= lines.len() {
         if (t * 2.0) as i32 % 2 == 0 {
-            c.text_centered(W / 2, H - 12, "THE END   [ENTER]", AMBER);
+            c.text_centered(W / 2, H - 12, &pk("THE END   [ENTER]"), AMBER);
         }
     } else if (t * 2.0) as i32 % 2 == 0 {
-        c.text_centered(W / 2, H - 12, "[ENTER]", MOSS);
+        c.text_centered(W / 2, H - 12, &pk("[ENTER]"), MOSS);
     }
 }
 
@@ -733,8 +774,8 @@ pub fn draw_darkroom(c: &mut PixelCanvas, sim: &Sim, stage: &DStage, sel: usize,
         let px = bx + 1 + (p * (bw - 2) as f32) as i32;
         c.vline(px, by - 3, by + 14, FLASH);
         c.fill_rect(bx + 1, by + 14, (p * (bw - 2) as f32) as i32, 2, AMBER);
-        c.text_centered(240, 90, "ENTER pull at the green", BONE);
-        c.text_centered(240, 100, "TAB leave it to the bath", MIST);
+        c.text_centered(240, 90, &pk("ENTER pull at the green"), BONE);
+        c.text_centered(240, 100, &pk("TAB leave it to the bath"), MIST);
     } else {
         panel(c, 168, 40, 144, 90);
         c.text_centered(240, 48, "HOW TO PRINT", PALE);
