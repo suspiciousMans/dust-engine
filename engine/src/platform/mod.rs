@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+pub mod android;
 mod window;
 
 pub use window::Platform;
@@ -14,6 +16,11 @@ use std::path::{Path, PathBuf};
 pub fn asset_root(dev_manifest_dir: &str) -> PathBuf {
     if cfg!(target_os = "emscripten") {
         return PathBuf::from("/");
+    }
+    // Android: `android::init` unpacked the APK's assets and made that folder
+    // the working directory.
+    if cfg!(target_os = "android") {
+        return std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     }
     let exe_dir = std::env::current_exe()
         .ok()

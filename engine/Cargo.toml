@@ -24,11 +24,18 @@ egui_dock.workspace = true
 gltf.workspace = true
 bincode.workspace = true
 
-[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+[target.'cfg(not(any(target_os = "emscripten", target_os = "android")))'.dependencies]
 # Vendor SDL2 wherever a system copy can't be assumed (Windows, CI, Linux
 # without libsdl2-dev). Emscripten ships its own via -sUSE_SDL=2, so it is
 # excluded from this table.
 sdl2 = { workspace = true, features = ["bundled", "static-link"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android: SDL2 must stay a separate libSDL2.so, because SDL's Java side
+# (SDLActivity) loads it by name and calls its JNI entry points.
+sdl2 = { workspace = true, features = ["bundled"] }
+
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
 rodio.workspace = true
 notify.workspace = true
 libloading = "0.8"

@@ -25,13 +25,14 @@ impl Platform {
 
         // GL attributes must be set before window/context creation.
         let gl_attr = video.gl_attr();
-        // The browser build runs on WebGL2, which SDL exposes as GLES 3.0.
-        #[cfg(target_os = "emscripten")]
+        // The browser build runs on WebGL2, and Android on OpenGL ES; SDL
+        // exposes both as GLES 3.0.
+        #[cfg(any(target_os = "emscripten", target_os = "android"))]
         {
             gl_attr.set_context_profile(GLProfile::GLES);
             gl_attr.set_context_version(3, 0);
         }
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(not(any(target_os = "emscripten", target_os = "android")))]
         {
             gl_attr.set_context_profile(GLProfile::Core);
             gl_attr.set_context_version(3, 3);
@@ -39,12 +40,16 @@ impl Platform {
         gl_attr.set_double_buffer(true);
         gl_attr.set_depth_size(24);
 
-        let window = video
-            .window(title, width, height)
-            .opengl()
-            .resizable()
-            .position_centered()
-            .build()?;
+        let mut builder = video.window(title, width, height);
+        builder.opengl().resizable().position_centered();
+        // Handhelds and phones: always the whole screen (landscape is set in the
+        // APK manifest).
+        #[cfg(target_os = "android")]
+        {
+            sdl2::hint::set("SDL_ANDROID_TRAP_BACK_BUTTON", "0");
+            builder.fullscreen();
+        }
+        let window = builder.build()?;
 
         let gl_context = window.gl_create_context().map_err(anyhow::Error::msg)?;
         window

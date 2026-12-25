@@ -1,0 +1,61 @@
+//! Android glue. The APK carries every game asset in one `assets.pak` file
+//! (built by `android/make-pak.py`); on first launch (and after an update)
+//! it is unpacked into the app's private storage and the working directory
+//! is moved there, so the games' repo-relative asset paths keep working.
+//!
+//! Pak format: repeated `[u16 path_len][path utf8][u32 size][bytes]`, all
+//! little-endian.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// Unpacks `assets.pak` from the APK (if not already current) and makes the
+/// unpacked folder the working directory. Returns `(asset_root, save_dir)`.
+pub fn init(app_name: &str) -> anyhow::Result<(PathBuf, PathBuf)> {
+    let pref = sdl2::filesystem::pref_path("dust", app_name).map_err(anyhow::Error::msg)?;
+    let pref = PathBuf::from(pref);
+    let root = pref.join("assets");
+    let save = pref.join("saves");
+    std::fs::create_dir_all(&save)?;
+
+    let mut rw = sdl2::rwops::RWops::from_file("assets.pak", "rb").map_err(anyhow::Error::msg)?;
+    let mut data = Vec::new();
+    rw.read_to_end(&mut data)?;
+    let stamp = format!("{}", data.len());
+    let stamp_file = pref.join("assets.stamp");
+    if std::fs::read_to_string(&stamp_file).ok().as_deref() != Some(stamp.as_str()) {
+        log::info!("unpacking {} bytes of assets to {root:?}", data.len());
+        let _ = std::fs::remove_dir_all(&root);
+        unpack(&data, &root)?;
+        std::fs::write(&stamp_file, stamp)?;
+    }
+    std::env::set_current_dir(&root)?;
+    Ok((root, save))
+}
+
+fn unpack(data: &[u8], root: &Path) -> anyhow::Result<()> {
+    let mut i = 0usize;
+    let take = |i: &mut usize, n: usize| -> anyhow::Result<&[u8]> {
+        let s = data
+            .get(*i..*i + n)
+            .ok_or_else(|| anyhow::anyhow!("assets.pak is truncated"))?;
+        *i += n;
+        Ok(s)
+    };
+    while i < data.len() {
+        let plen = u16::from_le_bytes(take(&mut i, 2)?.try_into()?) as usize;
+        let path = std::str::from_utf8(take(&mut i, plen)?)?.to_string();
+        let size = u32::from_le_bytes(take(&mut i, 4)?.try_into()?) as usize;
+        let bytes = take(&mut i, size)?;
+        anyhow::ensure!(
+            !path.starts_with('/') && !path.split('/').any(|c| c == ".."),
+            "bad path in assets.pak: {path}"
+        );
+        let dest = root.join(path);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(dest, bytes)?;
+    }
+    Ok(())
+}
