@@ -74,16 +74,20 @@ pub fn init(app_name: &str) -> anyhow::Result<(PathBuf, PathBuf)> {
     std::fs::create_dir_all(&save)?;
     install_crash_report(pref.clone());
 
-    let mut rw = sdl2::rwops::RWops::from_file("assets.pak", "rb").map_err(anyhow::Error::msg)?;
-    let mut data = Vec::new();
-    rw.read_to_end(&mut data)?;
-    let stamp = format!("{}", data.len());
-    let stamp_file = pref.join("assets.stamp");
-    if std::fs::read_to_string(&stamp_file).ok().as_deref() != Some(stamp.as_str()) {
-        log::info!("unpacking {} bytes of assets to {root:?}", data.len());
-        let _ = std::fs::remove_dir_all(&root);
-        unpack(&data, &root)?;
-        std::fs::write(&stamp_file, stamp)?;
+    // Games that compile everything in (include_str!) ship no pak at all.
+    if let Ok(mut rw) = sdl2::rwops::RWops::from_file("assets.pak", "rb") {
+        let mut data = Vec::new();
+        rw.read_to_end(&mut data)?;
+        let stamp = format!("{}", data.len());
+        let stamp_file = pref.join("assets.stamp");
+        if std::fs::read_to_string(&stamp_file).ok().as_deref() != Some(stamp.as_str()) {
+            log::info!("unpacking {} bytes of assets to {root:?}", data.len());
+            let _ = std::fs::remove_dir_all(&root);
+            unpack(&data, &root)?;
+            std::fs::write(&stamp_file, stamp)?;
+        }
+    } else {
+        std::fs::create_dir_all(&root)?;
     }
     std::env::set_current_dir(&root)?;
     Ok((root, save))

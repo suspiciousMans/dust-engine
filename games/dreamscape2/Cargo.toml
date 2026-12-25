@@ -1,0 +1,22 @@
+[package]
+name = "dreamscape2"
+version = "0.2.0"
+edition = "2021"
+description = "Dreamscape, rebuilt from scratch on the Dust engine."
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+anyhow = "1.0"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+ron = "0.8"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lib]
+name = "main"
+path = "src/android_lib.rs"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"

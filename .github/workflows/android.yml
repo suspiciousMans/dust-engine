@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-io2pvd]
+    paths-ignore: ['games/dreamscape2/**','android-ds2/**','.github/workflows/android-ds2.yml']
 
 concurrency:
   group: android-${{ github.ref }}

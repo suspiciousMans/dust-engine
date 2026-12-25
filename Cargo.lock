@@ -706,6 +706,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "dreamscape2"
+version = "0.2.0"
+dependencies = [
+ "android_logger",
+ "anyhow",
+ "dust_engine",
+ "env_logger",
+ "image",
+ "log",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "duplicate"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -732,8 +746,10 @@ dependencies = [
  "gltf",
  "hecs",
  "image",
+ "jni",
  "libloading",
  "log",
+ "ndk-context",
  "notify",
  "rodio",
  "ron",

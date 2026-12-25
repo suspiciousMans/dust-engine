@@ -7,3 +7,8 @@ android/app/src/main/java/org/
 android/app/build/
 android/.gradle/
 android/local.properties
+android-ds2/app/src/main/jniLibs/
+android-ds2/app/src/main/assets/
+android-ds2/app/src/main/java/org/
+android-ds2/app/build/
+android-ds2/.gradle/

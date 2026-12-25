@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.dust.game'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.dust.dreamscape2'
+        minSdk 24            // Android 7: OpenGL ES 3.0 and the Ayaneo's Android are both well above
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters((project.findProperty('abi') ?: 'arm64-v8a') as String) }
+    }
+    // A fixed key (kept in the repo; this is a private sideload build, not a store
+    // release) so each new build installs over the last instead of needing an uninstall.
+    signingConfigs {
+        dust {
+            storeFile file('../dust.keystore')
+            storePassword 'dustgames'
+            keyAlias 'dust'
+            keyPassword 'dustgames'
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.dust; minifyEnabled false }
+    }
+    // The asset pak is already one big blob; don't let aapt try to compress it twice.
+    androidResources { noCompress 'pak' }
+}
