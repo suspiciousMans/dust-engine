@@ -7,8 +7,10 @@ adb shell am start -W -n $PKG/com.dust.game.MainActivity
 sleep 45
 adb logcat -d > logcat.txt
 adb exec-out screencap -p > screen.png
-echo "=== focus ==="; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3
+echo "=== focus ==="; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | tee focus.txt | head -3
 echo "=== pid ==="; adb shell pidof $PKG | tee pid.txt
 echo "=== log (game, SDL, crashes) ==="
-grep -iE "phosphor|dreamscape|SDL|AndroidRuntime|FATAL|DEBUG|F libc|panic|EGL|GLES|UnsatisfiedLink" logcat.txt | tail -120
+grep -iE "phosphor|dreamscape|SDL|AndroidRuntime|FATAL|DEBUG|F libc|panic|EGL|GLES|UnsatisfiedLink" logcat.txt | grep -v "EGL_emulation\|HostConnection\|libEGL\|Bugle\|FA  \|GAv4\|NetworkSecurity" | tail -80
+# the game must be alive AND not showing its own crash dialog / an ANR
+if grep -qiE "crashed|game stopped|could not start|not responding|has stopped" focus.txt; then echo "FAIL: crash dialog is showing"; exit 1; fi
 test -s pid.txt
