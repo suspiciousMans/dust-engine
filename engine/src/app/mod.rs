@@ -121,8 +121,21 @@ impl App {
         }
 
         #[cfg(not(target_os = "emscripten"))]
+        let mut heartbeat = 0u64;
+        #[cfg(not(target_os = "emscripten"))]
         'running: loop {
             ctx.input.begin_frame();
+            // Handhelds have no console: a steady "frame N" line in logcat is
+            // how a smoke test (or a bug report) can tell the loop is alive.
+            #[cfg(target_os = "android")]
+            {
+                heartbeat += 1;
+                if heartbeat % 300 == 0 {
+                    log::info!("frame {heartbeat}");
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            let _ = &mut heartbeat;
 
             let events: Vec<Event> = ctx.platform.event_pump.poll_iter().collect();
             for event in events {
