@@ -671,6 +671,7 @@ impl Scald {
 
     /// Advances the game one frame in whichever mode we are in.
     fn tick(&mut self, ctx: &mut Context, dt: f32, paused: bool) {
+        PAD.with(|p| p.set(ctx.input.last_device() == dust_engine::input::Device::Controller));
         let shots_on = self.shots.is_some();
         let mut si = self.read_input(ctx, dt, paused);
         if shots_on {
@@ -801,12 +802,45 @@ const BLOOD: Color32 = Color32::from_rgb(190, 24, 36);
 const NEON: Color32 = Color32::from_rgb(40, 255, 110);
 const MAG: Color32 = Color32::from_rgb(255, 30, 190);
 
+thread_local! {
+    static PAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Rewrites keyboard hints as controller buttons while a pad is the last device used.
+fn pk(s: &str) -> std::borrow::Cow<'_, str> {
+    if !PAD.with(|p| p.get()) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut o = s.to_string();
+    for (k, v) in [
+        ("WASD move  E act  F unlock  Q quack  G shove  R soap  SHIFT run  CTRL crouch", "STICK move  A act  X unlock  Y quack  RB shove  D-PAD LEFT soap  LB run  B crouch"),
+        ("[E] STRUGGLE", "[A] STRUGGLE"),
+        ("[E] lower the guest    [F] unlock the shackles", "[A] lower the guest    [X] unlock the shackles"),
+        ("[E] lower the guest    [F] shackles (key needed)", "[A] lower the guest    [X] shackles (key needed)"),
+        ("[R] drop soap", "[D-PAD LEFT] drop soap"),
+        ("[G] shove", "[RB] shove"),
+        ("[Q] quack", "[Y] quack"),
+        ("Press R to drop", "Press D-PAD LEFT to drop"),
+        ("[E] close", "[A] close"),
+        ("[E] begin", "[A] begin"),
+        ("[E] return to title", "[A] return to title"),
+        ("[ENTER] start the night", "[A] start the night"),
+        ("host to press ENTER", "host to press A"),
+        ("ESC back", "B back"),
+    ] {
+        o = o.replace(k, v);
+    }
+    std::borrow::Cow::Owned(o)
+}
+
 fn text(p: &Painter, pos: Pos2, a: Align2, s: &str, size: f32, c: Color32) {
+    let s = &*pk(s);
     p.text(pos + EVec::new(1.5, 1.5), a, s, FontId::monospace(size), Color32::BLACK);
     p.text(pos, a, s, FontId::monospace(size), c);
 }
 
 fn wrapped(p: &Painter, pos: Pos2, s: &str, size: f32, c: Color32, width: f32) -> f32 {
+    let s = &*pk(s);
     let g = p.layout(s.to_string(), FontId::monospace(size), c, width);
     let h = g.size().y;
     p.galley(pos, g, c);
