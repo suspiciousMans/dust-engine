@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 description = "GRAFT: program grafting arms to splice a dying orchard back to life."
 
+[lib]
+name = "main"
+path = "src/android_lib.rs"
+crate-type = ["cdylib"]
+
 [dependencies]
 dust_engine = { path = "../../engine" }
 sdl2.workspace = true
@@ -13,3 +18,6 @@ log.workspace = true
 env_logger.workspace = true
 serde.workspace = true
 ron.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"

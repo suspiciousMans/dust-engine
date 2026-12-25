@@ -187,6 +187,31 @@ fn settings(c: &mut PixelCanvas, g: &Game, cursor: usize) {
 fn controls(c: &mut PixelCanvas) {
     status(c, "CONTROLS", "");
     let inner = kit::panel(c, Rect::new(10, 22, 300, 160), "THE BENCH", true);
+    if kit::pad_prompts() {
+        let rows = [
+            ("DPAD", "MOVE THE CURSOR / PICK"),
+            ("A", "PLACE / CONFIRM"),
+            ("B", "CLEAR A SLOT / BACK"),
+            ("LB / RB", "PREVIOUS / NEXT INSTRUCTION"),
+            ("X", "RUN, PAUSE AND RESUME"),
+            ("Y", "STOP THE RUN, BACK TO EDITING"),
+            ("RT", "HOLD FOR FAST PLAYBACK"),
+            ("LT+LEFT/RT", "STEP A RUN BACK / FORWARD"),
+            ("LT+UP/DOWN", "INSERT / REMOVE A COLUMN"),
+            ("LT+A", "PLACE A WAIT"),
+            ("L3", "MOUNT, CHANGE OR REMOVE ARMS"),
+            ("R3", "THE KEEPER'S NOTES (A HINT)"),
+            ("VIEW", "THE KEEPERS' LEDGER"),
+            ("LT+X", "SANDBOX: EDIT THE BOARD"),
+            ("START", "MENU"),
+        ];
+        for (i, (k, v)) in rows.iter().enumerate() {
+            let y = inner.y + i as i32 * 9;
+            c.text(inner.x, y, k, BRIGHT);
+            c.text(inner.x + 66, y, v, MID);
+        }
+        return;
+    }
     let rows = [
         ("ARROWS", "MOVE THE CURSOR ON THE PROGRAM"),
         ("1-9 0", "PLACE THAT INSTRUCTION, STEP RIGHT"),

@@ -1,4 +1,4 @@
-//! GRAFT: program grafting arms to splice a dying orchard back to life.
+// GRAFT: program grafting arms to splice a dying orchard back to life.
 
 mod art;
 mod audio;
@@ -123,6 +123,7 @@ struct Shell {
     win: (u32, u32),
     /// How long each arrow key has been held, for key repeat.
     held_for: [f32; 4],
+    lt_was: bool,
 }
 
 impl Shell {
@@ -164,6 +165,23 @@ impl Shell {
             if rt {
                 push(&mut inp.held, Key::Fast);
             }
+            // The left trigger is a modifier for the keys a pad has no button for:
+            // LT+LEFT/RIGHT step a run back/forward (or pick the board tool),
+            // LT+UP/DOWN insert/delete a column, LT+A places a wait, LT+X edits the sandbox board.
+            let lt = i.pad_axis(Axis::TriggerLeft) > 0.5;
+            if lt || self.lt_was {
+                let map = [(Key::Left, Key::StepBack), (Key::Right, Key::StepFwd), (Key::Up, Key::Insert), (Key::Down, Key::Delete), (Key::Enter, Key::Wait), (Key::Act, Key::Board)];
+                for (from, to) in map {
+                    if let Some(n) = inp.pressed.iter().position(|k| *k == from) {
+                        inp.pressed.remove(n);
+                        if lt {
+                            push(&mut inp.pressed, to);
+                        }
+                    }
+                    inp.held.retain(|k| *k != from);
+                }
+            }
+            self.lt_was = lt;
             let (sx, sy) = i.left_stick();
             inp.stick = Vec2::new(sx, sy);
         }
@@ -366,8 +384,32 @@ impl EngineGame for Shell {
     }
 }
 
+/// Android entry point: SDL's Java activity loads this library and calls
+/// `SDL_main`. Point the saves at app storage, then run the game.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn SDL_main(_argc: std::os::raw::c_int, _argv: *mut *mut std::os::raw::c_char) -> std::os::raw::c_int {
+    android_logger::init_once(android_logger::Config::default().with_tag("graft").with_max_level(log::LevelFilter::Info));
+    match dust_engine::platform::android::init("graft") {
+        Ok((_, saves)) => std::env::set_var("GRAFT_HOME", saves),
+        Err(e) => {
+            log::error!("asset setup failed: {e:#}");
+            dust_engine::platform::android::show_error("Could not start", &format!("{e:#}"));
+            return 1;
+        }
+    }
+    match main() {
+        Ok(()) => 0,
+        Err(e) => {
+            log::error!("game exited with error: {e:#}");
+            dust_engine::platform::android::show_error("The game stopped", &format!("{e:#}"));
+            1
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
     let opts = parse_args();
     let dir = settings::data_dir();
     let spath = dir.join("settings.ron");
@@ -380,6 +422,6 @@ fn main() -> anyhow::Result<()> {
         game.settings_path = Some(spath);
     }
     let audio = audio::AudioOut::new(!opts.nosound && opts.shot.is_none());
-    let shell = Shell { audio, opts, canvas: PixelCanvas::new(W as u32, H as u32), crt: None, game, frame: 0, time: 0.0, win: (1280, 800), held_for: [0.0; 4] };
+    let shell = Shell { audio, opts, canvas: PixelCanvas::new(W as u32, H as u32), crt: None, game, frame: 0, time: 0.0, win: (1280, 800), held_for: [0.0; 4], lt_was: false };
     App::run("GRAFT", 1280, 800, shell)
 }

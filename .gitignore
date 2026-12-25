@@ -12,3 +12,8 @@ android-ds2/app/src/main/assets/
 android-ds2/app/src/main/java/org/
 android-ds2/app/build/
 android-ds2/.gradle/
+android-graft/app/src/main/jniLibs/
+android-graft/app/src/main/assets/
+android-graft/app/src/main/java/org/
+android-graft/app/build/
+android-graft/.gradle/

@@ -1217,6 +1217,15 @@ impl Game {
                 sfx.push(Sfx::Blip);
             }
         }
+        // LT+LEFT/RIGHT on a pad (the "," and "." keys): previous / next tool.
+        let tools = [Tool::Stock, Tool::Sun, Tool::Frost, Tool::Wall, Tool::Mount, Tool::Erase];
+        for (k, d) in [(Key::StepBack, tools.len() - 1), (Key::StepFwd, 1)] {
+            if inp.pressed(k) {
+                let i = tools.iter().position(|t| *t == b.tool).unwrap_or(0);
+                b.tool = tools[(i + d) % tools.len()];
+                sfx.push(Sfx::Blip);
+            }
+        }
         if inp.pressed(Key::Prev) {
             b.stock = (b.stock + STOCKS - 1) % STOCKS;
             sfx.push(Sfx::Blip);

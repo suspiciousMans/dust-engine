@@ -25,28 +25,38 @@ pub fn pad_prompts() -> bool {
 }
 
 /// The controller button for a keyboard prompt (see `main.rs` for the mapping).
-pub fn pad_label(key: &str) -> &str {
+/// `what` tells the two uses of ESC apart: the menu is START, backing out is B.
+pub fn pad_label<'a>(key: &'a str, what: &str) -> &'a str {
     match key {
-        "ENTER" | "CLICK" => "A",
+        "ENTER" | "CLICK" | "1-0" => "A",
         "HOLD ENTER" => "HOLD A",
-        "ESC" => "B",
-        "R-CLICK" | "C" | "BKSP" => "X",
+        "ESC" => {
+            if what == "MENU" {
+                "START"
+            } else {
+                "B"
+            }
+        }
+        "R-CLICK" | "C" | "BKSP" => "B",
         "TAB" | "1-3" => "Y",
-        "SPC" | "SPACE" => "RT",
-        "SHIFT" => "LT",
-        "F1-F4" => "LB/RB",
+        "SPC" | "SPACE" => "X",
+        "SHIFT" => "RT",
+        "," => "LT+LEFT",
+        "." => "LT+RIGHT",
+        "B" => "LT+X",
+        "F1-F4" | "Q/E" => "LB/RB",
         "N" => "VIEW",
-        "P" => "R3",
-        "UP/DN" | "L/R" | "LEFT/RIGHT" => "DPAD",
-        "ARW" | "ARROWS" => "STICK",
+        "M" => "L3",
+        "H" | "P" => "R3",
+        "UP/DN" | "L/R" | "LEFT/RIGHT" | "ARW" | "ARROWS" => "DPAD",
         other => other,
     }
 }
 
 /// `key` as the player should read it right now.
-pub fn key_label(key: &str) -> &str {
+pub fn key_label<'a>(key: &'a str, what: &str) -> &'a str {
     if pad_prompts() {
-        pad_label(key)
+        pad_label(key, what)
     } else {
         key
     }
@@ -160,7 +170,7 @@ pub fn row(c: &mut PixelCanvas, r: Rect, selected: bool, label: &str, right: &st
 
 /// A keycap followed by what it does: `[SPACE] PULSE`. Returns the next x.
 pub fn hint(c: &mut PixelCanvas, x: i32, y: i32, key: &str, what: &str) -> i32 {
-    let key = key_label(key);
+    let key = key_label(key, what);
     let kw = PixelCanvas::text_width(key) + 5;
     c.rect(x, y - 1, kw, 9, DIM);
     c.text(x + 3, y, key, MID);
