@@ -13,12 +13,13 @@ use crate::shader::link_program;
 
 const VERTEX_SRC: &str = r#"
 #version 330 core
+// A real vertex buffer (one oversized triangle) rather than gl_VertexID, so the
+// draw doesn't depend on attribute-less rendering being supported.
+layout(location = 0) in vec2 aPos;
 out vec2 vUV;
 void main() {
-    vec2 positions[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    vec2 uvs[3] = vec2[3](vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 2.0));
-    gl_Position = vec4(positions[gl_VertexID], 0.0, 1.0);
-    vUV = uvs[gl_VertexID];
+    gl_Position = vec4(aPos, 0.0, 1.0);
+    vUV = aPos * 0.5 + 0.5;
 }
 "#;
 
@@ -176,6 +177,22 @@ pub struct CrtPass {
     primed: bool,
 }
 
+/// A VAO holding one triangle that covers the whole screen (attribute 0, clip space).
+unsafe fn make_triangle_vao(gl: &glow::Context) -> anyhow::Result<glow::VertexArray> {
+    let vao = gl.create_vertex_array().map_err(anyhow::Error::msg)?;
+    let vbo = gl.create_buffer().map_err(anyhow::Error::msg)?;
+    let verts: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+    let bytes: Vec<u8> = verts.iter().flat_map(|v| v.to_le_bytes()).collect();
+    gl.bind_vertex_array(Some(vao));
+    gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
+    gl.enable_vertex_attrib_array(0);
+    gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
+    gl.bind_vertex_array(None);
+    gl.bind_buffer(glow::ARRAY_BUFFER, None);
+    Ok(vao)
+}
+
 fn make_texture(gl: &glow::Context, w: i32, h: i32, filter: u32) -> anyhow::Result<glow::Texture> {
     unsafe {
         let tex = gl.create_texture().map_err(anyhow::Error::msg)?;
@@ -223,7 +240,7 @@ impl CrtPass {
             latest: 0,
             persist: link_program(gl, VERTEX_SRC, PERSIST_FRAG)?,
             composite: link_program(gl, VERTEX_SRC, CRT_FRAG)?,
-            vao: unsafe { gl.create_vertex_array().map_err(anyhow::Error::msg)? },
+            vao: unsafe { make_triangle_vao(gl)? },
             primed: false,
         })
     }
@@ -345,6 +362,28 @@ impl CrtPass {
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.targets[self.latest].fbo));
         gl.read_pixels(0, 0, self.w, self.h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut canvas));
         gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        // Is the uploaded canvas texture itself lit? (read back through a scratch FBO)
+        let scratch = gl.create_framebuffer().ok();
+        let mut ctex = vec![0u8; (self.w * self.h * 4) as usize];
+        if let Some(f) = scratch {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(f));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.canvas_tex), 0);
+            gl.read_pixels(0, 0, self.w, self.h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut ctex));
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.delete_framebuffer(f);
+        }
+        let (tl, tm) = lit(&ctex);
+        // Can a render target be cleared and read back at all?
+        let other = &self.targets[1 - self.latest];
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(other.fbo));
+        gl.clear_color(1.0, 0.0, 1.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        let mut one = [0u8; 4];
+        gl.read_pixels(0, 0, 1, 1, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(&mut one));
+        gl.clear_color(0.0, 0.0, 0.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        log::info!("CRT probe: canvas texture {tl} lit px (max {tm}); clear-to-magenta reads back {one:?}, GL error 0x{:x}", gl.get_error());
         let (wl, wm) = lit(&win);
         let (cl, cm) = lit(&canvas);
         log::info!(
