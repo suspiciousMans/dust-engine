@@ -1,0 +1,340 @@
+// NIGHTWICK: every spoken scene. Flags (all integers):
+//   vane_trust, vane_doubt   Vane's offer at the Gasworks, weighed again in the Glasshouse
+//   quill_trust              forgiving Quill at the Locks
+//   hush_pity                how kindly you speak of the Hush
+//   mother_known             you learned whose flame the wick carries
+//   mother_freed             the Glasshouse choice: give the First Dim back her evening
+//   evenings                 kept evenings gathered (set by the game)
+//   plaque_seen, ledger_seen the two truths found on the way
+// "" as a speaker is narration.
+(
+    scenes: [
+        // ------------------------------------------------------------ STREET 1: COBBLER'S ROW
+        (id: "l1_intro", when: "intro",
+         lines: [
+            ("", "Dusk. The Great Lamp on Lantern Hill has gone out, for the first time in two hundred and twelve years."),
+            ("IONE", "Every lamp on the Row went with it. Like somebody pinched a wick."),
+            ("IONE", "Master Quill said: if it ever happens, light the lamps from the Row to the Hill. One street at a time."),
+            ("IONE", "He didn't say what to do if I was the only one left to do it."),
+            ("", "Something small and pale unfolds from your collar. A moth, dusted with ash. Taper."),
+            ("IONE", "All right. The two of us, then."),
+         ]),
+        (id: "mags_1", when: "npc",
+         lines: [
+            ("MAGS", "Ione Pell? Is that Quill's pole? Thank the ovens, somebody's out there."),
+            ("MAGS", "Mind the dark between the lamps, love. It drinks your flame, and the Hush can smell when it's low."),
+         ],
+         choices: [
+            (text: "What are the Hush?", set: [("hush_pity", 1)], reply: [("MAGS", "Nobody's seen one close and stayed to say. They don't like light. That's all anyone knows."), ("MAGS", "Funny thing. They never touched a window until tonight.")]),
+            (text: "Where is Master Quill?", reply: [("MAGS", "Went up the Row at dusk with his lantern lit. Never came back down."), ("MAGS", "He kissed my doorframe. Quill. Who does that?")]),
+            (text: "I'll manage.", reply: [("MAGS", "Course you will. Take the oil by the drain, it's Tuesday's batch, it burns sweet.")]),
+         ]),
+        (id: "mags_1_again", when: "npc_again",
+         lines: [("MAGS", "Go on, light them. I'll keep the shutters open a crack, so you know somebody's watching.")]),
+        (id: "l1_drain", when: "zone",
+         lines: [("IONE", "The old drain. Quill always said: jump it, don't swim it. Water puts a wick out like a thumb.")]),
+        (id: "l1_hush", when: "zone",
+         lines: [
+            ("IONE", "That shape by the wall. It isn't a shadow. It's looking at me."),
+            ("IONE", "Light. Mags said they hate the light. Stay close to a lamp, or hold the wick out."),
+         ]),
+        (id: "l1_gate", when: "zone",
+         lines: [("IONE", "The dawn gate. It won't lift till enough of the Row is burning. Light seven, and it knows.")]),
+        (id: "l1_outro", when: "outro",
+         lines: [
+            ("", "Windows along Cobbler's Row begin to glow, one, then three, then all of them."),
+            ("", "Somebody opens a shutter and starts to clap. Then another."),
+            ("IONE", "That's one street. Taper, how many streets to the Hill?"),
+            ("", "Taper opens six wings' worth of dust. Six."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 2: THE WASH STEPS
+        (id: "l2_intro", when: "intro",
+         lines: [
+            ("", "The Wash Steps climb the hill in terraces, rooftop over rooftop, laundry lines slung between."),
+            ("IONE", "These are too high to jump. Quill took them with a ladder and a lot of swearing."),
+            ("", "Taper lands on your hat and beats her ash-dusted wings. They are wider than they were."),
+            ("IONE", "You can carry me? Taper, you weigh nothing."),
+            ("", "Hold JUMP in the air and Taper will lift you, slowly, for a short while."),
+         ]),
+        (id: "fennick_1", when: "npc",
+         lines: [
+            ("FENNICK", "Halt! Who goes... oh. It's the Pell girl. Don't creep up like that, I'm armed with a rolling pin."),
+            ("FENNICK", "Night Watch, Constable Fennick. I have been watching this chimney for four hours. It has not moved."),
+         ],
+         choices: [
+            (text: "Have you seen the Hush?", reply: [("FENNICK", "Seen? They walked straight through the washing. Not one pegged sheet disturbed."), ("FENNICK", "Do you know, girl, they looked at us like people looking in a shop window.")], set: [("hush_pity", 1)]),
+            (text: "Lamps here have name plates?", set: [("plaque_seen", 1)], reply: [("FENNICK", "Every lamp in Halloway. Brass, on the base. Edda Roke, Thom Alder, Bess Quint."), ("FENNICK", "Never asked who they were. Do you ask who a street lamp is?")]),
+            (text: "Stay inside, Constable.", reply: [("FENNICK", "I'll stay on this roof. It's a good roof.")]),
+         ]),
+        (id: "fennick_1_again", when: "npc_again",
+         lines: [("FENNICK", "Still here. Still watching the chimney. It knows I'm watching.")]),
+        (id: "l2_chase", when: "zone",
+         lines: [("IONE", "The dark is moving up the Steps behind me. It's keeping pace, and it's not tired."), ("IONE", "Run, Ione. Don't stop to be clever.")]),
+        (id: "l2_plaque", when: "zone",
+         lines: [
+            ("", "The last lamp on the Steps is old, older than the others. Brass on its base, worn smooth by thumbs."),
+            ("", "It reads: IONE PELL. AGE 4. A BEDTIME SONG."),
+            ("IONE", "That's my name."),
+            ("IONE", "That's my name on a lamp."),
+         ]),
+        (id: "l2_outro", when: "outro",
+         lines: [
+            ("IONE", "Every lamp has a name. Whose Tuesday is burning in this one? Whose song?"),
+            ("IONE", "The Guild told us gas. Quill told us gas."),
+            ("IONE", "If the lamps are people's evenings, then I've been lighting things that were given away. Or taken."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 3: THE GASWORKS
+        (id: "l3_intro", when: "intro",
+         lines: [
+            ("", "The Gasworks: iron lungs, brass throats, green haze. The pipes breathe out. Nothing in here has been told the lamps went out."),
+            ("", "A flicker on the first gantry. A pole, shorter than yours, with a clear-glass flame."),
+            ("IONE", "That's Quill's spare. He kept it for me. He left it for me."),
+            ("", "Press F to throw a spark from the wick. Sparks light lamps from a distance, and sting the Hush."),
+         ]),
+        (id: "vane_1", when: "npc",
+         lines: [
+            ("VANE", "Ione Pell. Quill's girl. Stop where you are, you're about to put your foot in a valve."),
+            ("VANE", "Cressida Vane, Warden of the Guild. I have been trying to reach someone with a pole for three hours."),
+            ("VANE", "Listen to me carefully. The lamps do not burn gas."),
+            ("VANE", "They burn evenings. Every person in this city gave one once, an evening, willingly, at the Guild hall. The lamps keep them lit. That is what keeping means."),
+         ],
+         choices: [
+            (text: "You burn people's memories?", set: [("vane_doubt", 1)], reply: [("VANE", "We keep people's evenings bright. The alternative is a city that forgets how to be warm."), ("VANE", "The Great Lamp is hungry, child. It is always hungry.")]),
+            (text: "Then why hide it?", set: [("vane_trust", 1)], reply: [("VANE", "Because gratitude is a poor fuel. Fear is better, and shame is best. Not mine. The Guild's. I inherited it."), ("VANE", "I'm telling you now because there is no one else.")]),
+            (text: "Where is Quill?", reply: [("VANE", "I wish I knew. I mean that."), ("VANE", "He found something in the canal district. Go on to the Locks. But hear me, Ione.")]),
+         ]),
+        (id: "vane_2", when: "npc",
+         requires: [("seen:vane_1", 1)],
+         lines: [
+            ("VANE", "Your wick. The flame on it. It isn't oil, and it isn't an evening. Not one of ours."),
+            ("VANE", "It belonged to someone. And it came to you."),
+            ("VANE", "Come to the Hill, Ione. I need a keeper. The Great Lamp will not take me, I have given it too much."),
+         ],
+         choices: [
+            (text: "I'll think about it.", set: [("vane_trust", 1)], reply: [("VANE", "Do. Do it quickly. It's a long night.")]),
+            (text: "Not while it eats people.", set: [("vane_doubt", 1)], reply: [("VANE", "Then you will make the same choice she did. And you will not like where it leaves you.")]),
+         ]),
+        (id: "vane_1_again", when: "npc_again",
+         lines: [("VANE", "Go on. The boiler room is that way. Do not open the third valve.")]),
+        (id: "l3_boss", when: "zone",
+         lines: [
+            ("IONE", "The boiler room is black. Every lamp in it is out, and something has pulled the dark in like a sleeve."),
+            ("IONE", "It's snuffing them as I light them. I have to keep all of them burning at once. Guard the lamps, Ione."),
+         ]),
+        (id: "l3_outro", when: "outro",
+         lines: [
+            ("", "The Hollow comes apart like wet paper, and for a moment you see what it was: a gas lamplighter, in a Guild coat, with no face."),
+            ("IONE", "The Hush were people."),
+            ("", "Taper lands on the pole, very still."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 4: CANAL LOCKS
+        (id: "l4_intro", when: "intro",
+         lines: [
+            ("", "The Locks, where the canals fall four steps down to the river. The water is black and very, very quiet."),
+            ("IONE", "Water puts out a wick. If I fall in, it's the last dry thing I do tonight."),
+            ("", "Taper's wings open wide. They fit the whole width of the canal. She is looking at something on the far lock."),
+            ("", "A single lamp, high on the gate, burning bright amber. The only one lit in the district."),
+         ]),
+        (id: "tobin_1", when: "npc",
+         lines: [
+            ("TOBIN", "Ferry's closed. Water's too still. A canal ought to move, that's how you know it's alive."),
+            ("TOBIN", "Tobin Reeve. I steer the lock-boats. I've steered them thirty years and I don't know any more about this city than a pike."),
+         ],
+         choices: [
+            (text: "The lamp on the gate?", reply: [("TOBIN", "Ah. That one never went out. It has not stopped burning since dusk."), ("TOBIN", "Old Quill walked up to it, put his hand on the rail, and was gone before the flame settled.")]),
+            (text: "Can you take me across?", reply: [("TOBIN", "I could. But the levers rule the water here, not me. Pull the wrong one and the locks drown you."), ("TOBIN", "Red lever, red door. Green, green. It isn't hard.")]),
+         ]),
+        (id: "tobin_1_again", when: "npc_again",
+         lines: [("TOBIN", "The lamp on the gate. I keep looking at it. It looks back like a man who's waiting.")]),
+        (id: "quill_lamp", when: "zone",
+         lines: [
+            ("", "The lamp on the gate is a brass lantern, and in the glass, where a flame should be, there is a face."),
+            ("QUILL", "Ione. Don't weep. It makes the oil smoke."),
+            ("QUILL", "I'm sorry, girl. I lit myself. When the Great Lamp failed, the canals began to drown the Locks. Somebody had to burn."),
+            ("QUILL", "A lamp is a man who agrees to be a lamp. That's the secret. They told you gas. They told me gas, too, once."),
+         ],
+         choices: [
+            (text: "You could have told me.", set: [("quill_trust", 0)], reply: [("QUILL", "Yes. I could have. I thought gas was kinder."), ("QUILL", "It wasn't. I see that now.")]),
+            (text: "Thank you for holding the Locks.", set: [("quill_trust", 1)], reply: [("QUILL", "Girl. Girl. Thank you. That's the first thing anybody's given me in a hundred and ninety years. Of an evening.")]),
+            (text: "Tell me about the wick.", set: [("mother_known", 1)], reply: [("QUILL", "It isn't mine. It was never mine. It's your mother's, Ione. Marrow lit it before she went up the Hill."), ("QUILL", "She never said why. I never asked. That's my oldest regret.")]),
+         ]),
+        (id: "l4_outro", when: "outro",
+         lines: [
+            ("QUILL", "Go up. The Clock Spine's next. Gideon Marl has the ledger. Mind his tea, it is not tea."),
+            ("QUILL", "Ione. When you get to the Hill... don't choose in a hurry. Everybody who has ever chosen in a hurry is a lamp."),
+            ("", "The brass lantern settles and warms, and the canals begin, very slowly, to move."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 5: THE CLOCK SPINE
+        (id: "l5_intro", when: "intro",
+         lines: [
+            ("", "The Clock Spine: a tower so tall it has weather. Gears the size of ballrooms, turning for nobody."),
+            ("IONE", "The tower is climbing, and I have to climb with it."),
+            ("", "Brick with pale pegs, along the walls. Pressed against it, you can kick off and climb. Taper holds the pole while you kick."),
+         ]),
+        (id: "gideon_1", when: "npc",
+         lines: [
+            ("GIDEON", "Mind the weights. And don't say what time it is. It's never what the dial says."),
+            ("GIDEON", "Gideon Marl, clockwinder. I wound the Great Lamp's escapement for forty years. Forty and one tonight."),
+            ("GIDEON", "She was right, you know. Your mother. She told me the tower would stop one day, and she'd be the reason."),
+         ],
+         choices: [
+            (text: "What did she do?", set: [("mother_known", 1)], reply: [("GIDEON", "Marrow Pell was the best lamplighter the Guild ever had. Then she read the ledger in Vane's office, page for page, and walked up the Hill and put it out."), ("GIDEON", "I thought the tower would fall. It didn't. It just stopped asking for evenings.")]),
+            (text: "Where is the ledger?", set: [("ledger_seen", 1)], reply: [("GIDEON", "In the weighing room, at the top. Vane keeps it there. Open it, read the last page, and mind the blue ink."), ("GIDEON", "She underlined her own name twice.")]),
+         ]),
+        (id: "gideon_1_again", when: "npc_again",
+         lines: [("GIDEON", "Seven past forever, near enough. Go up.")]),
+        (id: "l5_ledger", when: "zone",
+         lines: [
+            ("", "The Warden's ledger lies open on the weighing table. Two hundred and twelve years of names, columned like debts."),
+            ("", "Beside each name, a count of evenings. Beside the Hush-cases, a different count: EVENINGS REMAINING."),
+            ("", "The last page, in blue ink. 'THE UNKEPT ARE NOT LOST. THEY ARE WAITING FOR THEIR LIGHTS. THEY ARE WAITING IN THE HILL. -- M.P.'"),
+            ("IONE", "She wrote this. My mother wrote this. The Hush are the people the lamps used up, and she put out the Lamp so nobody else would be."),
+         ]),
+        (id: "l5_boss", when: "zone",
+         lines: [("IONE", "The escapement room. A Hollow in the gears, and the lamps up here are hanging by chains."), ("IONE", "Light them all. Hold them. And don't look down.")]),
+        (id: "l5_outro", when: "outro",
+         lines: [
+            ("", "The dial stops. Then it starts, and the minute hand is shaking. It's telling a time no one has ever seen: first light."),
+            ("IONE", "That's the bell. Quill said the Dawn Bell rings when the sun has had enough of waiting."),
+            ("IONE", "Two streets to the Hill. I don't know what I'll find at the top."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 6: THE GLASSHOUSE
+        (id: "l6_intro", when: "intro",
+         lines: [
+            ("", "The Glasshouse. A hundred years of palms under panes of glass, all fogged by breath that isn't there."),
+            ("", "The Hush are everywhere. They stand between the ferns like patients in a ward. They do not move."),
+            ("IONE", "They aren't attacking. They're waiting."),
+         ]),
+        (id: "l6_first_dim", when: "zone",
+         requires: [("evenings", 5)],
+         lines: [
+            ("", "At the heart of the glasshouse, among the palms, a woman sits on an iron bench. She is made of the same stuff as the Hush, but she is lit from within. Faintly. Lilac."),
+            ("MARROW", "Ione."),
+            ("MARROW", "Look at you. You've got my coat's buttons. And your father's walk. And the pole, oh, the pole."),
+            ("IONE", "Mum?"),
+            ("MARROW", "Don't relight it, love. If you relight the Lamp, it starts feeding again. They go on being used up."),
+            ("MARROW", "I held them here. It's all I could do. Every night I counted them. Four thousand and sixty-one."),
+            ("", "Your pocket is warm. The evenings you gathered, small pink lights, are pulling toward her."),
+         ],
+         choices: [
+            (text: "Give her the evenings back.", set: [("mother_freed", 1), ("hush_pity", 1)], reply: [("MARROW", "Oh. Oh, those are mine. That's the night we went to the river."), ("MARROW", "Ione. Thank you. Oh, thank you. Go. Do what you choose. I'll hold the door.")]),
+            (text: "I need them for the Lamp.", set: [("vane_trust", 1)], reply: [("MARROW", "...All right. All right. I understand. I'd have said the same."), ("MARROW", "Go. Whatever you choose, I'll be here.")]),
+         ]),
+        (id: "l6_first_dim_b", when: "zone",
+         lines: [
+            ("", "At the heart of the glasshouse, a woman sits on an iron bench. She is made of the same stuff as the Hush, but lit from within, faintly, lilac."),
+            ("MARROW", "Ione."),
+            ("IONE", "Mum?"),
+            ("MARROW", "Don't relight it, love. If you relight the Lamp it starts feeding again. They go on being used up."),
+            ("MARROW", "I wish you had more of them. More evenings to give back. They'd come home, one by one."),
+            ("IONE", "I only found a few."),
+            ("MARROW", "Then go on up. Choose well. I'll hold the door as long as I can."),
+         ]),
+        (id: "l6_boss", when: "zone",
+         lines: [("IONE", "The orangery. The Hush are watching. I think this one is not like the others."), ("IONE", "It's wearing a Guild coat, and it's carrying a lamp.")]),
+        (id: "l6_outro", when: "outro",
+         lines: [
+            ("", "The Hollow comes apart, and a thousand pale lights drift out of the glasshouse, upward, looking for windows."),
+            ("", "Taper follows them to the vent and back. Her wings are almost clean."),
+            ("IONE", "The Hill. Last street."),
+         ]),
+
+        // ------------------------------------------------------------ STREET 7: LANTERN HILL
+        (id: "l7_intro", when: "intro",
+         lines: [
+            ("", "Lantern Hill. White steps, white railings, and at the top, the Great Lamp, a hundred feet of dark glass."),
+            ("", "The Hush stand on every step, patient as pews. They part for you."),
+            ("IONE", "They're letting me through."),
+         ]),
+        (id: "vane_final", when: "zone",
+         lines: [
+            ("VANE", "You came. I hoped you would. I'd have despaired if you hadn't."),
+            ("VANE", "Look at me, Ione. Look. I've given it so many evenings I can see through my hand."),
+            ("VANE", "I'm not wicked. I'm frightened. The lamps are the only warmth I have left."),
+         ],
+         choices: [
+            (text: "I'm sorry, Warden.", set: [("vane_trust", 1)], reply: [("VANE", "Don't be. Be quick. Be a keeper.")]),
+            (text: "You could have stopped.", set: [("vane_doubt", 1)], reply: [("VANE", "I could. And I would have stopped being.")]),
+         ]),
+        (id: "vane_final_n", when: "npc",
+         lines: [
+            ("VANE", "Go on up. I'll be here. I'm always here."),
+         ]),
+        (id: "vane_final_n_again", when: "npc_again",
+         lines: [
+            ("VANE", "The Lamp is waiting, Ione."),
+         ]),
+        (id: "l7_boss", when: "zone",
+         lines: [("", "The plaza at the foot of the Great Lamp. Six lanterns in a ring, all dark. The wind has teeth."), ("IONE", "Whatever stands between me and the Lamp has been waiting. Keep six lights lit, together, and the way opens.")]),
+        // The last scene before the ending: the Great Lamp.
+        (id: "final_share", when: "final",
+         requires: [("mother_freed", 1), ("evenings", 20)],
+         lines: [
+            ("", "The Great Lamp is dark, and inside it, small and lilac, hang four thousand and sixty-one lights that were once people."),
+            ("", "In your pocket and on every street behind you, the evenings you freed are glowing. The city's windows are lit by choice."),
+            ("MARROW", "There's a third way, Ione. Not you in the glass. Not me in the dark. Everyone, a little."),
+            ("IONE", "Everyone, a little. Lit by their own evenings. Nobody burned for the rest."),
+            ("", "Taper lands on the pole for the last time. The wick brightens, and it is not only amber."),
+         ],
+         choices: [
+            (text: "Light it together.", set: [("final_share", 1)], reply: [("", "You lift the pole. The evenings rise. The city lights itself.")]),
+            (text: "Light it, and keep it.", set: [("final_keep", 1)], reply: [("", "You lift the pole. The Lamp takes the flame.")]),
+            (text: "Leave it dark.", set: [("final_dark", 1)], reply: [("", "You lower the pole. The Hush bow their heads.")]),
+            (text: "Give it to the Warden.", set: [("final_warden", 1)], reply: [("", "You hold the pole out. Vane takes it, and for a moment she is solid.")]),
+         ]),
+        (id: "final_b", when: "final",
+         lines: [
+            ("", "The Great Lamp is dark. Inside it, small and lilac, hang four thousand and sixty-one lights that were once people."),
+            ("IONE", "Mum said not to. Quill said not in a hurry. Vane said keep it."),
+            ("", "Taper lands on the pole for the last time. The first wisps of dawn are already in the glass."),
+         ],
+         choices: [
+            (text: "Light it, and keep it.", set: [("final_keep", 1)], reply: [("", "You lift the pole. The Lamp takes the flame.")]),
+            (text: "Leave it dark.", set: [("final_dark", 1)], reply: [("", "You lower the pole. The Hush bow their heads.")]),
+            (text: "Give it to the Warden.", set: [("final_warden", 1)], reply: [("", "You hold the pole out. Vane takes it, and for a moment she is solid.")]),
+         ]),
+    ],
+    endings: [
+        (id: "every_window", title: "EVERY WINDOW", requires: [("final_share", 1)],
+         lines: [
+            "The evenings rose out of the Hill and out of every lamp and every window, and went home.",
+            "The Hush woke, one by one, as the people they had been. They were very confused, and very cold, and somebody put the kettle on.",
+            "The Great Lamp lit, but not as one flame: as a hundred thousand small ones, behind a hundred thousand curtains.",
+            "At six minutes to five, the sun came up over Halloway, and found every street already awake.",
+            "Marrow Pell walked down the Hill beside her daughter, and told her everything, slowly, because they had time.",
+            "Quill's lantern is still on the Locks. It burns when it likes. Taper sleeps in it.",
+         ]),
+        (id: "dawn", title: "THE KEEPER", requires: [("final_keep", 1)],
+         lines: [
+            "The wick touched the Great Lamp, and the Great Lamp took it, and then it took her.",
+            "Halloway woke to the brightest dawn in its history. Every window bloomed. The Hush walked out of the Glasshouse and went home, as if they'd only been out for a long walk.",
+            "They don't remember the night. It's kinder that way.",
+            "On Lantern Hill, a lamp burns, and in it a girl in a coat with too many buttons keeps the city warm.",
+            "Taper circles it every night. The people of Halloway say it's only a moth.",
+         ]),
+        (id: "blue_hour", title: "THE BLUE HOUR", requires: [("final_dark", 1)],
+         lines: [
+            "The Great Lamp stayed dark. The Hush lowered their heads and, one by one, were people again, rubbing their faces, asking whose coat this was.",
+            "The lamps went out, one by one, down every street, and it was a long time before anyone found the matches.",
+            "Halloway learned to carry its own light: candles, torches, a lantern on a pole. It was slower. It was colder. It was theirs.",
+            "The sun rose late, over a city of small, trembling flames.",
+            "Ione and her mother walked home on the cobbles, with Taper in a hat.",
+            "Nobody, ever again, was asked to give away an evening.",
+         ]),
+        (id: "warden", title: "THE WARDEN'S LAMP", requires: [("final_warden", 1)],
+         lines: [
+            "Vane lifted the pole, and the Lamp took her, and held. The lamps burned. The Hush went back to the Glasshouse and stood there, in rows.",
+            "The Guild reopened its hall at dawn. Nobody stopped them. Nobody remembered why they might.",
+            "There are four thousand and sixty-one in the Glasshouse. There will be more.",
+            "Ione kept the pole. She walks the streets every night, now, a little ahead of the others, with a moth for company, and counts.",
+            "Someday she'll count enough.",
+         ]),
+        (id: "dawn_fallback", title: "THE LONG WALK HOME", requires: [],
+         lines: ["The night ends. The sun comes up. Nobody is sure what to say."]),
+    ],
+)

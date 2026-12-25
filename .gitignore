@@ -17,3 +17,8 @@ android-graft/app/src/main/assets/
 android-graft/app/src/main/java/org/
 android-graft/app/build/
 android-graft/.gradle/
+android-nightwick/app/src/main/jniLibs/
+android-nightwick/app/src/main/assets/
+android-nightwick/app/src/main/java/org/
+android-nightwick/app/build/
+android-nightwick/.gradle/

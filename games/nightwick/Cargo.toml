@@ -1,0 +1,23 @@
+[package]
+name = "nightwick"
+version = "0.1.0"
+edition = "2021"
+description = "NIGHTWICK: a lamplighter relights a dark city before dawn."
+
+[lib]
+name = "main"
+path = "src/android_lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+dust_engine = { path = "../../engine" }
+sdl2.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde.workspace = true
+ron.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"
