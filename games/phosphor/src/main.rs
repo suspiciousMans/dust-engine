@@ -408,8 +408,37 @@ impl EngineGame for App2 {
     }
 }
 
+/// Android entry point: SDL's Java activity loads this library and calls
+/// `SDL_main`. Unpack the assets, point the save at app storage, run the game.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn SDL_main(
+    _argc: std::os::raw::c_int,
+    _argv: *mut *mut std::os::raw::c_char,
+) -> std::os::raw::c_int {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_tag("phosphor")
+            .with_max_level(log::LevelFilter::Info),
+    );
+    match dust_engine::platform::android::init("phosphor") {
+        Ok((_, saves)) => std::env::set_var("PHOSPHOR_SAVE", saves.join("save.ron")),
+        Err(e) => {
+            log::error!("asset setup failed: {e:#}");
+            return 1;
+        }
+    }
+    match main() {
+        Ok(()) => 0,
+        Err(e) => {
+            log::error!("game exited with error: {e:#}");
+            1
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
     let opts = parse_args();
     let root = dust_engine::platform::asset_root(env!("CARGO_MANIFEST_DIR"));
     let story = Story::load(&root);
