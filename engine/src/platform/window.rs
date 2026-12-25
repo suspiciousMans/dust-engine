@@ -47,6 +47,11 @@ impl Platform {
         #[cfg(target_os = "android")]
         {
             sdl2::hint::set("SDL_ANDROID_TRAP_BACK_BUTTON", "0");
+            // Built-in handheld pads arrive through Android's own input stack;
+            // keep SDL from also opening them via HIDAPI (double controllers)
+            // and from presenting the accelerometer as a joystick.
+            sdl2::hint::set("SDL_JOYSTICK_HIDAPI", "0");
+            sdl2::hint::set("SDL_ACCELEROMETER_AS_JOYSTICK", "0");
             builder.fullscreen();
         }
         let window = builder.build()?;
