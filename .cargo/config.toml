@@ -12,3 +12,11 @@ CFLAGS = "-std=gnu11"
 rustflags = [
     "-C", "link-args=-sUSE_SDL=2 -sUSE_SDL_MIXER=2 -sSTACK_SIZE=4MB -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sEXIT_RUNTIME=0",
 ]
+
+# Android: oboe (the audio backend) is C++ and its symbols (std::runtime_error,
+# exceptions) live in libc++_shared.so, which the APK ships. Without this the
+# game library fails to load on the device ("cannot locate symbol").
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-lc++_shared"]
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-lc++_shared"]
