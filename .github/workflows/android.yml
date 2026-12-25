@@ -12,6 +12,9 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -37,3 +40,13 @@ jobs:
           name: PHOSPHOR-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
+      # Also publish it as a release, so it can be downloaded in the phone's
+      # browser (signed in to GitHub) and installed without a computer.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk PHOSPHOR.apk
+          gh release delete android-latest --cleanup-tag -y || true
+          gh release create android-latest PHOSPHOR.apk --prerelease --target "$GITHUB_SHA" \
+            --title "PHOSPHOR for Android (latest build)" --notes "Sideload build for arm64 Android. Download PHOSPHOR.apk and open it."

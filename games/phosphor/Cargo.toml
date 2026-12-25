@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 description = "PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt."
 
+[lib]
+name = "main"
+path = "src/android_lib.rs"
+crate-type = ["cdylib"]
+
 [dependencies]
 dust_engine = { path = "../../engine" }
 sdl2.workspace = true

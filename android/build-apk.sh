@@ -11,8 +11,8 @@ JNI=$APP/jniLibs/arm64-v8a
 mkdir -p "$JNI" "$APP/assets"
 
 # 1. the game, as libmain.so (SDL's activity calls SDL_main in it)
-cargo ndk -t arm64-v8a rustc --release -p phosphor --bin phosphor --crate-type cdylib
-cp target/aarch64-linux-android/release/libphosphor.so "$JNI/libmain.so"
+cargo ndk -t arm64-v8a build --release -p phosphor --lib
+cp target/aarch64-linux-android/release/libmain.so "$JNI/libmain.so"
 
 # 2. SDL2 itself, built by the sdl2-sys crate as a shared library
 SDL_SO=$(ls -t target/aarch64-linux-android/release/build/sdl2-sys-*/out/lib/libSDL2.so | head -1)
