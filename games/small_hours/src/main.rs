@@ -386,6 +386,7 @@ impl Game for Hours {
             self.banner = None;
         }
         self.pad = ctx.input.last_device() == dust_engine::input::Device::Controller;
+        ui::set_pad(self.pad);
         if self.shot.is_some() && !self.shot_setup {
             self.setup_shot();
         }

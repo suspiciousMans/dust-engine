@@ -637,7 +637,7 @@ pub fn draw_hub(c: &mut PixelCanvas, g: &Game) {
         }
         x += w + 6;
     }
-    c.text_right(394, 206, "ENTER OPEN  TAB JOURNAL", MID);
+    c.text_right(394, 206, k("ENTER OPEN  TAB JOURNAL"), MID);
     if g.toast_t > 0.0 {
         let w = PixelCanvas::text_width(&g.toast) + 8;
         c.fill_rect(200 - w / 2, 20, w, 9, PALE);
@@ -750,7 +750,7 @@ pub fn draw_dialogue(c: &mut PixelCanvas, g: &Game) {
         c.text(382, 198, ">", BRIGHT);
     }
     if v.choices.is_empty() {
-        c.text(60, 200, "ENTER NEXT  BACKSPACE FASTER", MID);
+        c.text(60, 200, k("ENTER NEXT  BACKSPACE FASTER"), MID);
     }
 }
 
@@ -804,7 +804,7 @@ pub fn draw_result(c: &mut PixelCanvas, g: &Game) {
     }
     c.text_centered(200, 172, if r.first { "THE ORGAN KEEPS YOUR WORK. THE NEXT COMMISSION IS OPEN." } else { "YOUR BEST BARS ARE KEPT." }, MID);
     c.text_centered(200, 184, "LOWER IS BETTER. GOLD IS YOU, WHITE MARKS THE CHOIR MASTER'S PAR.", MID);
-    c.text_centered(200, 212, "ENTER CONTINUE     BACKSPACE KEEP TUNING", BRIGHT);
+    c.text_centered(200, 212, k("ENTER CONTINUE     BACKSPACE KEEP TUNING"), BRIGHT);
 }
 
 // ================================================================ journal
@@ -926,7 +926,7 @@ pub fn draw_journal(c: &mut PixelCanvas, g: &Game) {
             c.text(134, 118, &format!("SETTLED {solved}/{COUNT}    TIME {}:{:02}:{:02}", t / 3600, (t / 60) % 60, t % 60), MID);
         }
     }
-    c.text_centered(200, 214, "Q/E TABS   UP/DOWN PAGE   ESC BACK", MID);
+    c.text_centered(200, 214, k("Q/E TABS   UP/DOWN PAGE   ESC BACK"), MID);
 }
 
 fn roster_name(g: &Game, i: usize) -> String {
@@ -985,7 +985,7 @@ pub fn draw_slots(c: &mut PixelCanvas, g: &Game, new: bool) {
             }
         }
     }
-    c.text_centered(200, 214, if new { "ENTER START   ESC BACK" } else { "ENTER LOAD   X DELETE   ESC BACK" }, MID);
+    c.text_centered(200, 214, if new { k("ENTER START   ESC BACK") } else { k("ENTER LOAD   X DELETE   ESC BACK") }, MID);
 }
 
 pub fn draw_settings(c: &mut PixelCanvas, g: &Game) {
@@ -1009,7 +1009,7 @@ pub fn draw_settings(c: &mut PixelCanvas, g: &Game) {
             c.text_right(324, y, &vals[i], BRIGHT);
         }
     }
-    c.text_centered(200, 214, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   ESC BACK", MID);
+    c.text_centered(200, 214, k("UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   ESC BACK"), MID);
 }
 
 pub fn draw_controls(c: &mut PixelCanvas) {
@@ -1076,7 +1076,7 @@ pub fn draw_ending(c: &mut PixelCanvas, g: &Game) {
         c.text(40, 130 + k as i32 * 10, &seg, BRIGHT);
         used += n + 1;
     }
-    c.text_right(392, 214, &format!("{}/{}  ENTER", page + 1, e.lines.len()), MID);
+    c.text_right(392, 214, &format!("{}/{}  {}", page + 1, e.lines.len(), k("ENTER")), MID);
 }
 
 pub fn draw_credits(c: &mut PixelCanvas, g: &Game) {
@@ -1106,7 +1106,31 @@ pub fn draw_credits(c: &mut PixelCanvas, g: &Game) {
     }
 }
 
+thread_local! {
+    static PAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A keyboard hint line as the player should read it: swapped for the controller's buttons
+/// when a pad is in use.
+fn k(kb: &'static str) -> &'static str {
+    if !PAD.with(|p| p.get()) {
+        return kb;
+    }
+    match kb {
+        "ENTER OPEN  TAB JOURNAL" => "A OPEN  VIEW JOURNAL",
+        "ENTER NEXT  BACKSPACE FASTER" => "A NEXT  X FASTER",
+        "ENTER CONTINUE     BACKSPACE KEEP TUNING" => "A CONTINUE     X KEEP TUNING",
+        "Q/E TABS   UP/DOWN PAGE   ESC BACK" => "LB/RB TABS   D-PAD PAGE   B BACK",
+        "ENTER START   ESC BACK" => "A START   B BACK",
+        "ENTER LOAD   X DELETE   ESC BACK" => "A LOAD   X DELETE   B BACK",
+        "ENTER" => "A",
+        "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   ESC BACK" => "D-PAD CHOOSE / CHANGE   B BACK",
+        other => other,
+    }
+}
+
 pub fn render(c: &mut PixelCanvas, g: &Game, pad: bool) {
+    PAD.with(|p| p.set(pad));
     match g.screen {
         Screen::Title => draw_title(c, g),
         Screen::Slots { new } => draw_slots(c, g, new),

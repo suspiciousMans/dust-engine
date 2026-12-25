@@ -17,6 +17,20 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+thread_local! {
+    static PAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Called once a frame: whether prompts should show controller buttons.
+pub fn set_pad(on: bool) {
+    PAD.with(|p| p.set(on));
+}
+
+/// Keyboard wording, or controller wording while a pad is in use.
+fn pk(kb: &'static str, pad: &'static str) -> &'static str {
+    if PAD.with(|p| p.get()) { pad } else { kb }
+}
+
 pub struct M {
     pub w: f32,
     pub h: f32,
@@ -268,7 +282,7 @@ pub fn draw_title(p: &Painter, m: &M, items: &[&str], cursor: usize, title: &str
         let sel = i == cursor;
         text(p, Pos2::new(m.w * 0.5, m.h * 0.52 + 36.0 * u * i as f32), Align2::CENTER_CENTER, &format!("{}{}{}", if sel { "> " } else { "  " }, s, if sel { " <" } else { "  " }), 28.0 * u, if sel { CYAN } else { AMBER });
     }
-    text(p, Pos2::new(m.w * 0.5, m.h - 18.0 * u), Align2::CENTER_BOTTOM, "WASD / STICK + E / A     ESC / START: PAUSE", 16.0 * u, DIM);
+    text(p, Pos2::new(m.w * 0.5, m.h - 18.0 * u), Align2::CENTER_BOTTOM, pk("WASD + E     ESC: PAUSE", "LEFT STICK + A     START: PAUSE"), 16.0 * u, DIM);
 }
 
 pub fn draw_slots(p: &Painter, m: &M, rows: &[SlotRow], cursor: usize, new_game: bool) {
@@ -281,7 +295,7 @@ pub fn draw_slots(p: &Painter, m: &M, rows: &[SlotRow], cursor: usize, new_game:
         text(p, Pos2::new(rect.min.x + 14.0 * u, rect.center().y), Align2::LEFT_CENTER, &format!("SLOT {}", r.n), 24.0 * u, if i == cursor { CYAN } else { AMBER });
         text(p, Pos2::new(rect.min.x + 120.0 * u, rect.center().y), Align2::LEFT_CENTER, r.label.as_deref().unwrap_or("EMPTY"), 24.0 * u, AMBER);
     }
-    text(p, Pos2::new(m.w * 0.5, m.h - 24.0 * u), Align2::CENTER_BOTTOM, "ENTER: CHOOSE    DEL: ERASE    ESC: BACK", 16.0 * u, DIM);
+    text(p, Pos2::new(m.w * 0.5, m.h - 24.0 * u), Align2::CENTER_BOTTOM, pk("ENTER: CHOOSE    DEL: ERASE    ESC: BACK", "A: CHOOSE    X: ERASE    B: BACK"), 16.0 * u, DIM);
 }
 
 pub fn draw_menu(p: &Painter, m: &M, title: &str, items: &[String], cursor: usize) {
@@ -307,7 +321,7 @@ pub fn draw_card(p: &Painter, m: &M, kicker: &str, title: &str, lines: &[String]
         text(p, Pos2::new(m.w * 0.5, m.h * 0.5 + 34.0 * u * i as f32), Align2::CENTER_CENTER, l, 26.0 * u, col);
     }
     if t > 1.0 + lines.len() as f32 * 0.7 {
-        text(p, Pos2::new(m.w * 0.5, m.h - 40.0 * u), Align2::CENTER_BOTTOM, "PRESS SPACE / A", 18.0 * u, DIM);
+        text(p, Pos2::new(m.w * 0.5, m.h - 40.0 * u), Align2::CENTER_BOTTOM, pk("PRESS SPACE", "PRESS A"), 18.0 * u, DIM);
     }
 }
 
@@ -331,7 +345,7 @@ pub fn draw_report(p: &Painter, m: &M, r: &ReportView) {
         text(p, Pos2::new(m.w * 0.5 - 20.0 * u, 110.0 * u + 24.0 * u * i as f32), Align2::RIGHT_CENTER, b, 21.0 * u, AMBER);
     }
     if r.last {
-        text(p, Pos2::new(m.w * 0.5, m.h - 40.0 * u), Align2::CENTER_BOTTOM, "PRESS SPACE / A", 20.0 * u, CYAN);
+        text(p, Pos2::new(m.w * 0.5, m.h - 40.0 * u), Align2::CENTER_BOTTOM, pk("PRESS SPACE", "PRESS A"), 20.0 * u, CYAN);
         return;
     }
     head(p, Pos2::new(m.w * 0.5 + 200.0 * u, 100.0 * u), Align2::CENTER_CENTER, &format!("SHOP ${}", r.money), 12.0 * u, AMBER);
@@ -365,7 +379,7 @@ pub fn draw_ledger(p: &Painter, m: &M, entries: &[(String, String, String)], pag
         }
         text(p, Pos2::new(m.w * 0.5, m.h - 70.0 * u), Align2::CENTER_CENTER, &format!("{} / {}", page.min(entries.len() - 1) + 1, entries.len()), 20.0 * u, DIM);
     }
-    text(p, Pos2::new(m.w * 0.5, m.h - 30.0 * u), Align2::CENTER_CENTER, "LEFT / RIGHT: PAGE     ESC: CLOSE", 16.0 * u, DIM);
+    text(p, Pos2::new(m.w * 0.5, m.h - 30.0 * u), Align2::CENTER_CENTER, pk("LEFT / RIGHT: PAGE     ESC: CLOSE", "D-PAD: PAGE     B: CLOSE"), 16.0 * u, DIM);
 }
 
 pub fn draw_ending(p: &Painter, m: &M, title: &str, lines: &[String], t: f32) {
@@ -380,6 +394,6 @@ pub fn draw_ending(p: &Painter, m: &M, title: &str, lines: &[String], t: f32) {
         }
     }
     if t > 2.0 + lines.len() as f32 * 1.6 {
-        text(p, Pos2::new(m.w * 0.5, m.h - 30.0 * u), Align2::CENTER_BOTTOM, "PRESS SPACE / A", 18.0 * u, DIM);
+        text(p, Pos2::new(m.w * 0.5, m.h - 30.0 * u), Align2::CENTER_BOTTOM, pk("PRESS SPACE", "PRESS A"), 18.0 * u, DIM);
     }
 }
