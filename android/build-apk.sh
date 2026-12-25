@@ -10,13 +10,18 @@ APP=android/app/src/main
 JNI=$APP/jniLibs/arm64-v8a
 mkdir -p "$JNI" "$APP/assets"
 
+# sdl2-sys copies SDL into target/<triple>/release/deps without creating it
+mkdir -p target/aarch64-linux-android/release/deps
+
 # 1. the game, as libmain.so (SDL's activity calls SDL_main in it)
 cargo ndk -t arm64-v8a build --release -p phosphor --lib
 cp target/aarch64-linux-android/release/libmain.so "$JNI/libmain.so"
 
 # 2. SDL2 itself, built by the sdl2-sys crate as a shared library
-SDL_SO=$(ls -t target/aarch64-linux-android/release/build/sdl2-sys-*/out/lib/libSDL2.so | head -1)
+SDL_SO=$(find target/aarch64-linux-android/release/build -path '*/out/lib/libSDL2.so' | head -1)
 cp "$SDL_SO" "$JNI/libSDL2.so"
+HID_SO=$(find target/aarch64-linux-android/release/build -path '*/out/lib/libhidapi.so' | head -1 || true)
+[ -n "$HID_SO" ] && cp "$HID_SO" "$JNI/libhidapi.so" || true
 cp "$(find "$ANDROID_NDK_HOME" -path '*aarch64-linux-android/libc++_shared.so' | head -1)" "$JNI/"
 
 # 3. SDL's Java glue, from the same SDL source the crate built
