@@ -9,6 +9,31 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+/// Shows an error dialog (the app has no console on a handheld).
+pub fn show_error(title: &str, message: &str) {
+    let msg: String = message.chars().take(1500).collect();
+    let _ = sdl2::messagebox::show_simple_message_box(
+        sdl2::messagebox::MessageBoxFlag::ERROR,
+        title,
+        &msg,
+        None::<&sdl2::video::Window>,
+    );
+}
+
+/// From now on a panic is written to `last_crash.txt` in the app's storage
+/// and shown in a dialog before the app closes, so it can be photographed.
+pub fn install_crash_report(dir: PathBuf) {
+    std::panic::set_hook(Box::new(move |info| {
+        let text = format!(
+            "{info}\n\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+        log::error!("PANIC: {text}");
+        let _ = std::fs::write(dir.join("last_crash.txt"), &text);
+        show_error("The game crashed", &text);
+    }));
+}
+
 /// Unpacks `assets.pak` from the APK (if not already current) and makes the
 /// unpacked folder the working directory. Returns `(asset_root, save_dir)`.
 pub fn init(app_name: &str) -> anyhow::Result<(PathBuf, PathBuf)> {
@@ -17,6 +42,7 @@ pub fn init(app_name: &str) -> anyhow::Result<(PathBuf, PathBuf)> {
     let root = pref.join("assets");
     let save = pref.join("saves");
     std::fs::create_dir_all(&save)?;
+    install_crash_report(pref.clone());
 
     let mut rw = sdl2::rwops::RWops::from_file("assets.pak", "rb").map_err(anyhow::Error::msg)?;
     let mut data = Vec::new();
