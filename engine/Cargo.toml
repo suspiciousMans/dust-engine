@@ -34,6 +34,8 @@ sdl2 = { workspace = true, features = ["bundled", "static-link"] }
 # Android: SDL2 must stay a separate libSDL2.so, because SDL's Java side
 # (SDLActivity) loads it by name and calls its JNI entry points.
 sdl2 = { workspace = true, features = ["bundled"] }
+jni = "0.21"
+ndk-context = "0.1"
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 rodio.workspace = true

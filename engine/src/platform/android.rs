@@ -9,6 +9,35 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+extern "C" {
+    // In libSDL2.so; the pregenerated sdl2-sys bindings leave them out.
+    fn SDL_AndroidGetJNIEnv() -> *mut std::ffi::c_void;
+    fn SDL_AndroidGetActivity() -> *mut std::ffi::c_void;
+}
+
+/// Gives `ndk_context` (which the `cpal`/`oboe` audio backend reads to reach
+/// Java) the JavaVM and the activity. SDL owns both here, so nothing else
+/// would ever set them and opening the audio device would panic with
+/// "android context was not initialized".
+fn init_jni_context() -> anyhow::Result<()> {
+    unsafe {
+        let env_ptr = SDL_AndroidGetJNIEnv() as *mut jni::sys::JNIEnv;
+        let activity = SDL_AndroidGetActivity() as jni::sys::jobject;
+        anyhow::ensure!(!env_ptr.is_null() && !activity.is_null(), "SDL has no JNI environment or activity");
+        let mut env = jni::JNIEnv::from_raw(env_ptr)?;
+        let vm = env.get_java_vm()?;
+        let activity = jni::objects::JObject::from_raw(activity);
+        let global = env.new_global_ref(&activity)?;
+        ndk_context::initialize_android_context(
+            vm.get_java_vm_pointer().cast(),
+            global.as_obj().as_raw().cast(),
+        );
+        // The context must outlive the process; never drop the global ref.
+        std::mem::forget(global);
+    }
+    Ok(())
+}
+
 /// Shows an error dialog (the app has no console on a handheld).
 pub fn show_error(title: &str, message: &str) {
     let msg: String = message.chars().take(1500).collect();
@@ -37,6 +66,7 @@ pub fn install_crash_report(dir: PathBuf) {
 /// Unpacks `assets.pak` from the APK (if not already current) and makes the
 /// unpacked folder the working directory. Returns `(asset_root, save_dir)`.
 pub fn init(app_name: &str) -> anyhow::Result<(PathBuf, PathBuf)> {
+    init_jni_context()?;
     let pref = sdl2::filesystem::pref_path("dust", app_name).map_err(anyhow::Error::msg)?;
     let pref = PathBuf::from(pref);
     let root = pref.join("assets");
