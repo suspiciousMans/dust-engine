@@ -1,4 +1,4 @@
-//! PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt.
+// PHOSPHOR: a green-phosphor night shift at the edge of an asteroid belt.
 
 mod art;
 mod audio;
