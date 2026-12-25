@@ -247,6 +247,19 @@ impl CrtPass {
                 glow::TEXTURE_2D, 0, 0, 0, self.w, self.h, glow::RGBA, glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(canvas.pixels()),
             );
+            #[cfg(target_os = "android")]
+            {
+                use std::sync::atomic::{AtomicU32, Ordering};
+                static N: AtomicU32 = AtomicU32::new(0);
+                if N.fetch_add(1, Ordering::Relaxed) % 300 == 5 {
+                    let px = canvas.pixels();
+                    let lit = px.chunks(4).filter(|p| p[0] | p[1] | p[2] != 0).count();
+                    log::info!(
+                        "CRT upload: canvas {}x{} has {lit} lit px ({} bytes), GL error 0x{:x}, decay {decay}",
+                        self.w, self.h, px.len(), gl.get_error()
+                    );
+                }
+            }
 
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.targets[next].fbo));
             gl.viewport(0, 0, self.w, self.h);
