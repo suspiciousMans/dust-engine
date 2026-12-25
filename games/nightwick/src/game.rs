@@ -880,7 +880,7 @@ impl Game {
     fn hint_text(&self, id: &str) -> String {
         let jump = self.key("SPACE", "A");
         let act = self.key("E", "X");
-        let spark = self.key("F", "Y");
+        let spark = self.key("F", "Y OR RT");
         match id {
             "move" => format!("{}: RUN", self.key("A / D OR ARROWS", "LEFT STICK")),
             "jump" => format!("{jump}: JUMP. HOLD FOR HEIGHT, TAP FOR A HOP"),
@@ -898,7 +898,7 @@ impl Game {
             "note" => format!("{act}: READ"),
             "vent" => "STEAM LIFTS YOU WHILE IT BLOWS. WAIT FOR THE GUST".to_string(),
             "awning" => "AWNINGS BOUNCE. LAND ON ONE FROM HIGH FOR A BIGGER LEAP".to_string(),
-            "pause" => format!("{}: PAUSE. THE LEDGER ({}) HOLDS YOUR MAP AND KEPT EVENINGS", self.key("ESC", "START"), self.key("M", "VIEW")),
+            "pause" => format!("{}: PAUSE. THE LEDGER ({}) HOLDS YOUR MAP. STUCK? PAUSE, THEN BACK TO LAST LAMP", self.key("ESC", "START"), self.key("M", "VIEW")),
             _ => String::new(),
         }
     }
@@ -1222,7 +1222,7 @@ impl Game {
             c.text(268, y, p, if self.pad { AMBER_HI } else { PALE });
         }
         ui::centered(c, 202 - 22, "THE FLAME DRAINS IN THE DARK AND REFILLS IN LAMPLIGHT.", DIM);
-        ui::centered(c, 202 - 12, "ANY KEY: BACK", DIM);
+        ui::centered(c, 202 - 12, &self.key("ANY KEY: BACK", "ANY BUTTON: BACK"), DIM);
     }
 
     fn draw_endings(&mut self, c: &mut PixelCanvas) {
@@ -1240,7 +1240,7 @@ impl Game {
             c.text(58, y, if seen { name } else { "???" }, if seen { AMBER_HI } else { DIM });
             c.text(58, y + 12, if seen { hint } else { "NOT YET SEEN" }, if seen { MID } else { DIM });
         }
-        ui::centered(c, 190, "ANY KEY: BACK", DIM);
+        ui::centered(c, 190, &self.key("ANY KEY: BACK", "ANY BUTTON: BACK"), DIM);
     }
 
     fn draw_intro(&mut self, c: &mut PixelCanvas, page: usize, t: f32) {

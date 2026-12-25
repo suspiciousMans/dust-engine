@@ -91,7 +91,7 @@
             ("", "The Gasworks: iron lungs, brass throats, green haze. The pipes breathe out. Nothing in here has been told the lamps went out."),
             ("", "A flicker on the first gantry. A pole, shorter than yours, with a clear-glass flame."),
             ("IONE", "That's Quill's spare. He kept it for me. He left it for me."),
-            ("", "Press F to throw a spark from the wick. Sparks light lamps from a distance, and sting the Hush."),
+            ("", "Press F (Y or RT on a pad) to throw a spark from the wick. Sparks light lamps from a distance, and sting the Hush."),
          ]),
         (id: "vane_1", when: "npc",
          lines: [

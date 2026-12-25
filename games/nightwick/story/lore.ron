@@ -3,8 +3,8 @@
     notes: [
         ("l1_roof", "QUILL'S CHALK", "Lamps up high need a jump, or a spark. A hanging one needs both. Keep the pole dry."),
         ("l1_move", "QUILL'S CHALK", "A and D, or the stick: run. Mind the cobbles. They bite."),
-        ("l1_jump", "QUILL'S CHALK", "SPACE to jump. Hold it for a high one. Let go for a short one. Crates are a kind of staircase."),
-        ("l1_light", "QUILL'S CHALK", "Stand beside a lamp and press E. The pole does the rest. Every lamp you light is a place to rest."),
+        ("l1_jump", "QUILL'S CHALK", "SPACE (A on a pad) jumps. Hold it for a high one. Let go for a short one. Crates are a kind of staircase."),
+        ("l1_light", "QUILL'S CHALK", "Stand beside a lamp and press E (X on a pad). The pole does the rest. Every lamp you light is a place to rest."),
         ("l1_flame", "QUILL'S CHALK", "Your flame drains in the dark and fills in the light. Don't wander. Oil flasks help. So does not being brave."),
         ("l2_a", "WASHING-LINE NOTICE", "Sheets for sale. Honest sheets. No questions about whose they were."),
         ("l2_b", "NAME PLATE", "EDDA ROKE. A TUESDAY IN MARCH, WITH A DOG."),
