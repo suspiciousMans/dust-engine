@@ -31,10 +31,15 @@ jobs:
         with: { key: android }
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-ndk }
+      # SDL 2.32's Android sensor code still calls ALooper_pollAll, which NDK 27
+      # removed; NDK 25 builds it fine.
+      - name: Install NDK 25
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.2.9519653" >/dev/null
       - name: Build the APK
-        run: |
-          echo "NDK: $ANDROID_NDK_HOME"
-          bash android/build-apk.sh
+        env:
+          ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/25.2.9519653
+          ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/25.2.9519653
+        run: bash android/build-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: PHOSPHOR-apk
